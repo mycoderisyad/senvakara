@@ -269,9 +269,6 @@ pub(crate) async fn run_node(
     let settings = preamble(&without_secrets(&node.params), &BTreeMap::new())
         .map_err(|e| err(ErrorCode::InvalidInput, e))?;
     let timeout = Duration::from_secs(module.manifest.timeout_secs.into());
-    let apply = script_text(&node.id, ctx, &node.module, "apply.sh")
-        .ok_or_else(|| err(ErrorCode::InvalidInput, "this step has no apply script"))?;
-    let check = script_text(&node.id, ctx, &node.module, "check.sh");
 
     let Hosts {
         by_id,
@@ -280,6 +277,12 @@ pub(crate) async fn run_node(
     } = hosts;
     let host = prepare(ctx, by_id, host_id).await?;
     check_os(host, module).await?;
+    if module.is_monitor() {
+        return super::health::monitor_step(ctx, host, node, &ctx.title(&node.id)).await;
+    }
+    let apply = script_text(&node.id, ctx, &node.module, "apply.sh")
+        .ok_or_else(|| err(ErrorCode::InvalidInput, "this step has no apply script"))?;
+    let check = script_text(&node.id, ctx, &node.module, "check.sh");
     if node.needs_root {
         check_sudo(ctx, host).await?;
     }

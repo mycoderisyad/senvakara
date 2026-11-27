@@ -171,3 +171,71 @@ fn port_lists_are_normalised_and_bounded() {
     let many: Vec<String> = (1..=33).map(|n| n.to_string()).collect();
     assert!(check(&many.join(",")).is_err());
 }
+
+fn one(kind: ParamKind, value: &str) -> Result<ParamValue, String> {
+    check_params(&[spec("v", kind)], &given(&[("v", json!(value))]))
+        .map(|mut m| m.remove("v").unwrap())
+}
+
+#[test]
+fn a_web_address_is_http_or_https_with_a_host_and_no_credentials() {
+    for ok in [
+        "https://app.example.com/health",
+        "http://127.0.0.1:8081/",
+        "HTTPS://Example.com/a?b=c#d",
+        "http://[::1]:3000/ping",
+        "http://localhost",
+    ] {
+        assert!(one(ParamKind::Url, ok).is_ok(), "{ok}");
+    }
+    assert_eq!(
+        one(ParamKind::Url, "HTTPS://Example.com/x").unwrap(),
+        ParamValue::Text("https://Example.com/x".into())
+    );
+    for bad in [
+        "ftp://example.com",
+        "example.com",
+        "https://",
+        "https://user:pass@example.com/",
+        "https://example.com/a b",
+        "https://example.com:0/",
+        "https://example.com:99999/",
+        "http://[::1/",
+        "https://exa'mple.com/",
+        "https://example.com/\u{e9}",
+    ] {
+        assert!(one(ParamKind::Url, bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn unit_and_container_names_cannot_start_like_an_option() {
+    for ok in [
+        "nginx.service",
+        "getty@tty1.service",
+        "docker",
+        "sys-kernel-debug.mount",
+    ] {
+        assert!(one(ParamKind::SystemdUnit, ok).is_ok(), "{ok}");
+    }
+    for bad in ["--now", "-x", "a b", "nginx;reboot", "x$(id)"] {
+        assert!(one(ParamKind::SystemdUnit, bad).is_err(), "{bad}");
+    }
+    for ok in ["sv-adminer-adminer-1", "web_1", "3f2a9c1b0d7e"] {
+        assert!(one(ParamKind::ContainerName, ok).is_ok(), "{ok}");
+    }
+    for bad in ["-f", "a", "web/1", "name with space", "_x"] {
+        assert!(one(ParamKind::ContainerName, bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_host_path_is_absolute_and_one_line() {
+    assert_eq!(
+        one(ParamKind::HostPath, " /var/lib ").unwrap(),
+        ParamValue::Text("/var/lib".into())
+    );
+    assert!(one(ParamKind::HostPath, "var/lib").is_err());
+    assert!(one(ParamKind::HostPath, "-h").is_err());
+    assert!(one(ParamKind::HostPath, "/a\n/b").is_err());
+}

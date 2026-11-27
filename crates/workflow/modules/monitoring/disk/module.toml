@@ -1,0 +1,24 @@
+id = "monitoring.disk"
+name = "Disk use"
+category = "monitoring"
+summary = "Reports how full the file system holding a path is: Degraded from your limit on, Stopped when it is full. Installs nothing and needs no sudo."
+version = 1
+executor = "ssh_script"
+os = ["debian>=12", "ubuntu>=22.04"]
+timeout_secs = 60
+docs_url = "https://www.gnu.org/software/coreutils/manual/html_node/df-invocation.html"
+
+[[params]]
+name = "path"
+label = "Path on the host"
+kind = "host_path"
+default = "/"
+help = "Any path on the file system to watch, such as / or /var/lib/docker."
+
+[[params]]
+name = "max_percent"
+label = "Limit (% used)"
+kind = "int"
+default = 90
+min = 1
+max = 99

@@ -5,7 +5,10 @@
 //! stop), plus "UI services" (Docker Engine and Adminer, for health and
 //! Remove) and "UI secret" (a Cloudflare Tunnel node that is never run, for
 //! the secret field), and "UI upstream" (Docker, Adminer and two scripts
-//! joined by "uses the service of", WF-IMPL-09). The host's password goes to Credential Manager like any host's;
+//! joined by "uses the service of", WF-IMPL-09), and "UI monitor" (one node of
+//! each monitoring kind, a script using the HTTP one, WF-IMPL-10; the
+//! container check reads `sv-probe-web` from `wf_monitor_probe`), and "UI watch"
+//! (the test host registered three times, two logged monitors each, WF-IMPL-11). The host's password goes to Credential Manager like any host's;
 //! delete the host in the app afterwards to remove it.
 //!
 //! Run: cargo run -p senvakara-app --example wf_seed -- <data folder>
@@ -15,6 +18,7 @@
 use anyhow::{Context, Result};
 use senvakara_app::workflow::{Binding, Edge, EdgeKind, Node, Permissions, Workflow};
 use senvakara_app::{App, AppPaths, HostUpsert, Protocol, SshAuth};
+use serde_json::json;
 use std::collections::BTreeMap;
 
 fn creds() -> Result<(String, u16, String, String)> {
@@ -61,6 +65,12 @@ fn script(id: &str, title: &str, y: f32, check: Option<&str>, apply: &str, root:
     if root {
         n.params.insert("as_root".into(), serde_json::json!(true));
     }
+    n
+}
+
+fn mon(id: &str, module: &str, y: f32, params: serde_json::Value) -> Node {
+    let mut n = node(id, module, 320.0, y);
+    n.params = serde_json::from_value(params).expect("settings");
     n
 }
 
@@ -116,6 +126,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let (address, port, user, password) = creds()?;
+    let same = (address.clone(), user.clone(), password.clone());
 
     let host = app.host_create(HostUpsert {
         display_name: "WSL test host".into(),
@@ -220,14 +231,123 @@ fn main() -> Result<()> {
         });
     }
     upstream.permissions.install = true;
+    // Phase 4 (WF-IMPL-10): one node of each monitoring kind; Report uses the HTTP check,
+    // whose port nothing listens on, so it is marked.
+    let mut monitor = on_host(
+        &id,
+        vec![
+            mon(
+                "unit",
+                "monitoring.systemd_unit",
+                0.0,
+                json!({ "unit": "ssh.service" }),
+            ),
+            mon(
+                "web",
+                "monitoring.http",
+                120.0,
+                json!({ "url": "http://127.0.0.1:18081/" }),
+            ),
+            mon(
+                "port",
+                "monitoring.tcp_port",
+                240.0,
+                json!({ "port": 2222 }),
+            ),
+            mon("disk", "monitoring.disk", 360.0, json!({ "path": "/" })),
+            mon(
+                "ctr",
+                "monitoring.container",
+                480.0,
+                json!({ "name": "sv-probe-web" }),
+            ),
+            script("report", "Report", 120.0, None, "echo report\n", false),
+        ],
+        &[],
+    );
+    monitor.nodes.last_mut().expect("report").x = 640.0;
+    monitor.edges.push(Edge {
+        from: "web".into(),
+        to: "report".into(),
+        kind: EdgeKind::DependsOn,
+    });
+    // Phase 4 (WF-IMPL-11): the same test host registered three times, so Watch has three
+    // connections to check. Each probe first notes the time and the pid of its batch's
+    // `bash -s` in /tmp/sv-watch.log: one pid per host and round means one exec.
+    let mut hosts = vec![id.clone()];
+    for n in 2..=3 {
+        let extra = app.host_create(HostUpsert {
+            display_name: format!("WSL test host {n}"),
+            os_family: "linux".into(),
+            protocol: Protocol::Ssh,
+            address: same.0.clone(),
+            port,
+            username: same.1.clone(),
+            auth: SshAuth::Password,
+            group_name: None,
+            tags: Vec::new(),
+            startup_snippet: None,
+        })?;
+        let extra_id = extra.id.clone();
+        backend.block_on(async {
+            app.host_set_password(extra_id.clone(), Some(same.2.clone()))
+                .await?;
+            let key = app.host_check_key(extra_id.clone()).await?;
+            app.host_trust_key(extra_id.clone(), key.presented).await?;
+            anyhow::Ok(())
+        })?;
+        hosts.push(extra_id);
+    }
+    let catalog = senvakara_app::catalog();
+    let mut watch = Workflow {
+        permissions: Permissions {
+            shell: true,
+            ..Permissions::default()
+        },
+        ..Workflow::default()
+    };
+    for (i, host_id) in hosts.iter().enumerate() {
+        let n = i + 1;
+        let y = i as f32 * 300.0;
+        let mut anchor = node(&format!("h{n}"), "host.ssh", 0.0, y + 60.0);
+        anchor.binding = Some(Binding::Host {
+            host_id: host_id.clone(),
+        });
+        watch.nodes.push(anchor);
+        for (k, (module, params)) in [
+            ("monitoring.tcp_port", json!({ "port": 2222 })),
+            ("monitoring.disk", json!({ "path": "/" })),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let nid = format!("h{n}m{k}");
+            let mut m = mon(&nid, module, y + k as f32 * 140.0, params);
+            let body = &catalog.get(module).expect("bundled").files["health.sh"];
+            m.scripts.insert(
+                "health.sh".into(),
+                format!(
+                    "echo \"$(date +%s) h{n} {nid} $(ps -o ppid= -p $PPID | tr -d ' ')\" >> /tmp/sv-watch.log\n{body}"
+                ),
+            );
+            watch.edges.push(Edge {
+                from: nid.clone(),
+                to: format!("h{n}"),
+                kind: EdgeKind::Target,
+            });
+            watch.nodes.push(m);
+        }
+    }
     let a = app.workflow_save(None, "UI run".into(), &run)?;
     let b = app.workflow_save(None, "UI stop".into(), &stop)?;
     let c = app.workflow_save(None, "UI services".into(), &services)?;
     let d = app.workflow_save(None, "UI secret".into(), &secret)?;
     let e = app.workflow_save(None, "UI upstream".into(), &upstream)?;
+    let f = app.workflow_save(None, "UI monitor".into(), &monitor)?;
+    let g = app.workflow_save(None, "UI watch".into(), &watch)?;
     println!(
-        "host {id}\nworkflow UI run {}\nworkflow UI stop {}\nworkflow UI services {}\nworkflow UI secret {}\nworkflow UI upstream {}",
-        a.id, b.id, c.id, d.id, e.id
+        "host {id}\nworkflow UI run {}\nworkflow UI stop {}\nworkflow UI services {}\nworkflow UI secret {}\nworkflow UI upstream {}\nworkflow UI monitor {}\nworkflow UI watch {}",
+        a.id, b.id, c.id, d.id, e.id, f.id, g.id
     );
     Ok(())
 }

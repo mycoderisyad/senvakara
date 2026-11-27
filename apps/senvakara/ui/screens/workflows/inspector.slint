@@ -577,6 +577,28 @@ export component WorkflowInspector inherits Rectangle {
                 }
             }
 
+            if !root.node && Workflows.watch-shown: Section {
+                title: "Watch";
+                CheckBox {
+                    text: "Watch services";
+                    checked: Workflows.watch-on;
+                    toggled(on) => {
+                        Workflows.watch-toggled(on);
+                    }
+                }
+                Select {
+                    label: "How often";
+                    model: Workflows.watch-choices;
+                    index: Workflows.watch-index;
+                    picked(index) => {
+                        Workflows.watch-picked(index);
+                    }
+                }
+                Hint {
+                    text: Workflows.watch-status;
+                }
+            }
+
             if !root.node && Workflows.runs.length > 0: Section {
                 title: "Recent runs";
                 for r in Workflows.runs: VerticalLayout {

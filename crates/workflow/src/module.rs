@@ -245,6 +245,14 @@ pub enum ParamKind {
     /// Ports to open, such as `80/tcp, 443/tcp, 51820/udp`; a bare number
     /// means both protocols.
     PortList,
+    /// An `http://` or `https://` address without a user name or password.
+    Url,
+    /// A systemd unit name such as `nginx.service`.
+    SystemdUnit,
+    /// A Docker container name or id.
+    ContainerName,
+    /// An absolute path on the Linux host (`/var/lib`), typed, not browsed.
+    HostPath,
 }
 
 /// A manifest with the files that ship next to it.
@@ -277,6 +285,12 @@ impl Module {
     /// Whether the module can report the health of what it installed.
     pub fn has_health(&self) -> bool {
         self.files.contains_key("health.sh")
+    }
+
+    /// A monitoring node (WF-IMPL-10): it installs nothing and only reports, through
+    /// `health.sh`, on something already on the host.
+    pub fn is_monitor(&self) -> bool {
+        self.manifest.category == Category::Monitoring
     }
 }
 
@@ -356,6 +370,9 @@ pub(crate) fn check_manifest(m: &Manifest, files: &BTreeMap<String, String>) -> 
             m.id
         ));
     }
+    if m.category == Category::Monitoring {
+        return check_monitor(m, files);
+    }
     let has_apply = files.contains_key("apply.sh");
     match m.executor {
         Executor::SshScript if !m.user_scripts && !has_apply => Err(format!(
@@ -369,6 +386,37 @@ pub(crate) fn check_manifest(m: &Manifest, files: &BTreeMap<String, String>) -> 
         )),
         _ => Ok(()),
     }
+}
+
+/// A monitoring module only reports: a bundled `health.sh` and nothing else that runs, no
+/// permission to ask for (it never uses sudo) and no secret setting (a probe never gets one).
+fn check_monitor(m: &Manifest, files: &BTreeMap<String, String>) -> Result<(), String> {
+    let scripts: Vec<&str> = files
+        .keys()
+        .map(String::as_str)
+        .filter(|f| f.ends_with(".sh"))
+        .collect();
+    let only_health = scripts == ["health.sh"];
+    let plain = m.executor == Executor::SshScript && !m.user_scripts && m.guard.is_none();
+    if !only_health || !plain {
+        return Err(format!(
+            "module {}: a monitoring module is an ssh_script module with health.sh only",
+            m.id
+        ));
+    }
+    if !m.needs.is_empty() || m.root_switch.is_some() {
+        return Err(format!(
+            "module {}: a monitoring module needs no permissions",
+            m.id
+        ));
+    }
+    if m.params.iter().any(|p| p.kind == ParamKind::Secret) {
+        return Err(format!(
+            "module {}: a monitoring module takes no secrets",
+            m.id
+        ));
+    }
+    Ok(())
 }
 
 fn check_guard(

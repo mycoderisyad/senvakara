@@ -153,6 +153,12 @@ export global Workflows {
     in property <[WfProblem]> sel-problems;
     // Upstream services of the selected node that are not running; "" when none.
     in property <string> sel-upstream;
+    // Watch (ADR-034): shown when the workflow has checked services on SSH hosts.
+    in property <bool> watch-shown;
+    in property <bool> watch-on;
+    in property <[string]> watch-choices;
+    in property <int> watch-index;
+    in property <string> watch-status;
     // Security posture of the selected SSH host node: shown when it has a host.
     in property <bool> security-shown;
     // "Hardened 6/9" | "Not checked yet"
@@ -241,6 +247,8 @@ export global Workflows {
     // Stores a secret setting in Credential Manager / forgets it.
     callback field-secret-save(name: string, value: string);
     callback field-secret-clear(name: string);
+    callback watch-toggled(on: bool);
+    callback watch-picked(index: int);
     // Adds a ready-made workflow ("vps_baseline") to the open one.
     callback add-template(id: string);
 }

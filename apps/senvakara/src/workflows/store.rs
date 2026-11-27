@@ -50,6 +50,7 @@ impl App {
             self.wf.selected.borrow_mut().clear();
             self.wf.script.set(0);
             self.wf.health.borrow_mut().clear();
+            self.workflows_watch_off();
         }
         *self.wf.open.borrow_mut() = pick.map(|w| {
             let v = w.graph.viewport;

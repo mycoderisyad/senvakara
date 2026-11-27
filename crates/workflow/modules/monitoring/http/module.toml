@@ -1,0 +1,39 @@
+id = "monitoring.http"
+name = "HTTP endpoint"
+category = "monitoring"
+summary = "Asks an http:// or https:// address once, from the host itself, and compares the status code and, if you give one, a piece of text in the answer. Sends no credentials and installs nothing; uses curl, or wget when curl is missing."
+version = 1
+executor = "ssh_script"
+os = ["debian>=12", "ubuntu>=22.04"]
+timeout_secs = 60
+docs_url = "https://curl.se/docs/manpage.html"
+
+[[params]]
+name = "url"
+label = "Address"
+kind = "url"
+required = true
+help = "Asked from the host, so http://127.0.0.1:8081/ reaches a service on that host. Redirects are not followed: expect 301 or 302 for an address that redirects. Certificates are checked."
+
+[[params]]
+name = "expect_status"
+label = "Expected status code"
+kind = "int"
+default = 200
+min = 100
+max = 599
+
+[[params]]
+name = "contains"
+label = "Answer contains (optional)"
+kind = "text"
+max_len = 200
+help = "Plain text the answer must contain, compared exactly. Leave it empty to check the status code only."
+
+[[params]]
+name = "timeout"
+label = "Timeout (seconds)"
+kind = "int"
+default = 5
+min = 1
+max = 15

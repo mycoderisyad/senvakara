@@ -14,6 +14,7 @@ mod service;
 mod store;
 mod upstream;
 mod view;
+mod watch;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -83,6 +84,12 @@ pub struct State {
     >,
     /// Hosts whose health check is running.
     health_busy: RefCell<std::collections::HashSet<String>>,
+    /// Watch (ADR-034): the switch, the chosen interval, the round timer (running only while
+    /// the section is on screen) and when the last round started.
+    watch_on: Cell<bool>,
+    watch_choice: Cell<usize>,
+    watch_timer: slint::Timer,
+    watch_last: Cell<Option<std::time::Instant>>,
 }
 
 /// Replaces a model's rows but keeps the row instances when the count is unchanged, so the
@@ -183,6 +190,10 @@ impl App {
             .workflows_secret_save(&name, &value));
         wire!(on_field_secret_clear, |app, name| app
             .workflows_secret_clear(&name));
+        wire!(on_watch_toggled, |app, on| app.workflows_watch_toggle(on));
+        wire!(on_watch_picked, |app, index| app
+            .workflows_watch_pick(index));
+        self.workflows_watch_init();
     }
 
     /// The Workflows section was opened: read the saved workflows and the machines.

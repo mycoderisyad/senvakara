@@ -138,6 +138,7 @@ impl App {
             v.set_selected(selected.into());
         });
         self.workflows_fill_inspector(inspector);
+        self.workflows_fill_watch();
     }
 
     /// Pan or zoom changed: new positions for every card and curve, nothing else.

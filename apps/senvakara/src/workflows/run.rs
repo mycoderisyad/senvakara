@@ -88,7 +88,13 @@ impl App {
                 .node(&step.id)
                 .map(|n| title_of(n, catalog))
                 .unwrap_or_default();
-            let root = if step.needs_root { ", as root" } else { "" };
+            // A monitoring step only reads (WF-IMPL-10); stopped fails it.
+            let monitor = catalog.get(&step.module).is_some_and(|m| m.is_monitor());
+            let root = match (monitor, step.needs_root) {
+                (true, _) => ", read-only check",
+                (false, true) => ", as root",
+                (false, false) => "",
+            };
             facts.push(fact(
                 &format!("Step {}", i + 1),
                 format!("{title} on {}{root}", self.machine_name(&step.target)),

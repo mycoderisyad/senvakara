@@ -43,7 +43,7 @@ fn sentence_of(detail: &str) -> String {
 }
 
 /// The SSH host a node runs on, when its module reports health.
-fn service_host(wf: &senvakara_app::Workflow, node: &Node) -> Option<String> {
+pub(super) fn service_host(wf: &senvakara_app::Workflow, node: &Node) -> Option<String> {
     let module = senvakara_app::catalog().get(&node.module)?;
     if !module.has_health() {
         return None;
@@ -88,7 +88,7 @@ impl App {
             }
         }
         for host in hosts {
-            self.workflows_health_check(host);
+            self.workflows_health_check(host, true);
         }
     }
 
@@ -105,11 +105,13 @@ impl App {
             })
         };
         if let Some(host) = host {
-            self.workflows_health_check(host);
+            self.workflows_health_check(host, true);
         }
     }
 
-    fn workflows_health_check(self: &Rc<Self>, host: String) {
+    /// Checks the open workflow's services on `host`. With `connect` (the user asked) it
+    /// connects when needed; Watch passes false and uses the open connection only.
+    pub(super) fn workflows_health_check(self: &Rc<Self>, host: String, connect: bool) {
         let Some((id, name, graph)) = self
             .wf
             .open
@@ -129,7 +131,13 @@ impl App {
         let backend = self.backend.clone();
         let host_id = host.clone();
         self.run(
-            async move { backend.workflow_health(id, host_id).await },
+            async move {
+                if connect {
+                    backend.workflow_health(id, host_id).await
+                } else {
+                    backend.workflow_health_live(id, host_id).await
+                }
+            },
             move |app, result| {
                 app.wf.health_busy.borrow_mut().remove(&host);
                 let now = Instant::now();

@@ -187,6 +187,54 @@ fn check_one(spec: &ParamSpec, v: &Value) -> Result<ParamValue, String> {
                 )
             })
         }
+        ParamKind::Url => {
+            let s = text(spec, v)?.trim();
+            web_url(s).map(ParamValue::Text).ok_or_else(|| {
+                format!(
+                    "{label} must be an http:// or https:// address such as https://app.example.com/health, without a user name or password"
+                )
+            })
+        }
+        ParamKind::SystemdUnit => {
+            let s = text(spec, v)?.trim();
+            let ok = s.len() <= 256
+                && s.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '.' | '@' | '-'));
+            if ok {
+                Ok(ParamValue::Text(s.into()))
+            } else {
+                Err(format!(
+                    "{label} must be a systemd unit name such as nginx.service"
+                ))
+            }
+        }
+        ParamKind::ContainerName => {
+            let s = text(spec, v)?.trim();
+            // Docker's own rule for names: [a-zA-Z0-9][a-zA-Z0-9_.-]+; an id fits it too.
+            let ok = (2..=128).contains(&s.len())
+                && s.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
+            if ok {
+                Ok(ParamValue::Text(s.into()))
+            } else {
+                Err(format!(
+                    "{label} must be a Docker container name such as sv-adminer-adminer-1"
+                ))
+            }
+        }
+        ParamKind::HostPath => {
+            let s = text(spec, v)?.trim();
+            single_line(spec, s, MAX_PATH_LEN)?;
+            if s.starts_with('/') {
+                Ok(ParamValue::Text(s.into()))
+            } else {
+                Err(format!(
+                    "{label} must be a full path on the host, starting with / (for example /var/lib)"
+                ))
+            }
+        }
         ParamKind::Secret => {
             let s = text(spec, v)?.trim();
             if s.starts_with("secret-") && single_line(spec, s, 128).is_ok() {
@@ -269,6 +317,44 @@ fn port_list(s: &str) -> Option<String> {
         }
     }
     Some(out.join(" "))
+}
+
+const MAX_URL_LEN: usize = 2048;
+
+/// An `http://` or `https://` address with a host, scheme in lower case; `None` when it is
+/// not one. A user name or password (`user:pass@`) is refused: a probe never holds a secret,
+/// and the address shows in logs. Only visible ASCII is taken, so the address is one word.
+fn web_url(s: &str) -> Option<String> {
+    if s.len() > MAX_URL_LEN || !s.chars().all(|c| c.is_ascii_graphic()) {
+        return None;
+    }
+    let lower = s.to_ascii_lowercase();
+    let scheme = ["http://", "https://"]
+        .into_iter()
+        .find(|p| lower.starts_with(p))?;
+    let rest = &s[scheme.len()..];
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('@') {
+        return None;
+    }
+    let (host, port) = match authority.strip_prefix('[') {
+        // [2001:db8::1]:8080
+        Some(v6) => {
+            let (addr, after) = v6.split_once(']')?;
+            let ok = !addr.is_empty() && addr.chars().all(|c| c.is_ascii_hexdigit() || c == ':');
+            (ok.then_some(addr)?, after.strip_prefix(':'))
+        }
+        None => match authority.split_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (authority, None),
+        },
+    };
+    let host_ok = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'));
+    let port_ok = port.is_none_or(|p| p.parse::<u16>().is_ok_and(|n| n > 0));
+    (host_ok && port_ok).then(|| format!("{scheme}{rest}"))
 }
 
 /// Android application id, as accepted by the device actions.

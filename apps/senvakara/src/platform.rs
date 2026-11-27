@@ -34,23 +34,42 @@ pub(crate) enum FileEvent {
     Dropped(std::path::PathBuf),
 }
 
-/// Hear about files dragged onto `window` from Explorer. Slint 1.18.1 has `DropArea` for drags
-/// that start inside the app, but its winit backend does not hand drops from other programs
-/// to it, so they are read from the winit window events instead. The events go on to Slint
-/// untouched. With a backend other than winit nothing is reported.
+/// Hear about files dragged onto `window` from Explorer, and about the window being moved or
+/// resized (`placed`). Slint 1.18.1 has `DropArea` for drags that start inside the app, but its
+/// winit backend does not hand drops from other programs to it, so they are read from the winit
+/// window events instead. Minimising and restoring on Windows arrive only as a move or resize
+/// (winit has no occlusion event there), and a `changed minimized` handler in Slint was not
+/// called on a restore (seen 2026-11-27), so `placed` is how the app learns of both; it then
+/// asks [`is_minimized`]. The events
+/// go on to Slint untouched. With a backend other than winit nothing is reported.
 ///
-/// `handler` runs on the UI thread, inside the event loop: it should only note the event.
-pub(crate) fn on_file_events(window: &slint::Window, handler: impl Fn(FileEvent) + 'static) {
+/// Both handlers run on the UI thread, inside the event loop: they should only note the event.
+pub(crate) fn on_window_events(
+    window: &slint::Window,
+    files: impl Fn(FileEvent) + 'static,
+    placed: impl Fn() + 'static,
+) {
     use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
     window.on_winit_window_event(move |_, event| {
         match event {
-            WindowEvent::HoveredFile(_) => handler(FileEvent::Hovered),
-            WindowEvent::HoveredFileCancelled => handler(FileEvent::Left),
-            WindowEvent::DroppedFile(path) => handler(FileEvent::Dropped(path.clone())),
+            WindowEvent::HoveredFile(_) => files(FileEvent::Hovered),
+            WindowEvent::HoveredFileCancelled => files(FileEvent::Left),
+            WindowEvent::DroppedFile(path) => files(FileEvent::Dropped(path.clone())),
+            WindowEvent::Resized(_) | WindowEvent::Moved(_) => placed(),
             _ => {}
         }
         EventResult::Propagate
     });
+}
+
+/// Whether the window is minimised, asked of winit itself (Slint's own flag can lag behind a
+/// restore). False when it cannot tell.
+pub(crate) fn is_minimized(window: &slint::Window) -> bool {
+    use slint::winit_030::WinitWindowAccessor;
+    window
+        .with_winit_window(|w| w.is_minimized())
+        .flatten()
+        .unwrap_or_else(|| window.is_minimized())
 }
 
 /// Puts the per-file events of one drag back together: whether files are being held over the

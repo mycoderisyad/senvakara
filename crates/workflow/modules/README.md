@@ -32,6 +32,19 @@ other platforms, and no third-party logo or branding ships with a module.
 - Engine names (`SV_SESSION_*`, `SV_GUARD_*`, `SV_MODULE_DIR`, `SV_HEALTH_WAIT`) cannot be
   parameter names.
 
+## Monitoring modules
+
+Category `monitoring` (WF-IMPL-10) watches something already on the host: a systemd unit, an
+HTTP(S) address, a TCP port, disk use, a Docker container. Such a module ships `health.sh`
+and nothing else that runs, asks for no permission and takes no secret; the catalog refuses
+it otherwise. Its probe joins the per-host health batch like any other. In a run it is a
+step that runs the probe once: `stopped` fails the step, so the steps that use it through
+"uses the service of" are skipped. Its settings are checked in Rust (`url`,
+`systemd_unit`, `container_name`, `host_path`) before they reach the script. The HTTP probe
+may use curl, or wget when curl is missing, and the container probe the docker CLI: both
+only read, and say Unknown when neither curl nor wget is there or the signed-in user is not
+in the docker group.
+
 ## Conventions
 
 - apt: `export DEBIAN_FRONTEND=noninteractive LC_ALL=C`, `apt-get -o DPkg::Lock::Timeout=300`.

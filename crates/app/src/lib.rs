@@ -686,7 +686,23 @@ impl App {
         workflow_id: String,
         host_id: String,
     ) -> CmdResult<Vec<(String, workflow::Health)>> {
-        on_rt!(self, wfrun::health::workflow_health(workflow_id, host_id))
+        on_rt!(
+            self,
+            wfrun::health::workflow_health(workflow_id, host_id, true)
+        )
+    }
+
+    /// The same check for Watch (ADR-034): only over the host's open
+    /// connection, never connecting; `HostOffline` when it is not connected.
+    pub async fn workflow_health_live(
+        self: &Arc<Self>,
+        workflow_id: String,
+        host_id: String,
+    ) -> CmdResult<Vec<(String, workflow::Health)>> {
+        on_rt!(
+            self,
+            wfrun::health::workflow_health(workflow_id, host_id, false)
+        )
     }
 
     /// Stores a secret setting in Credential Manager; returns the reference

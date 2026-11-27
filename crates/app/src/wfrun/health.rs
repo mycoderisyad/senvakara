@@ -4,7 +4,7 @@
 //! user opens a workflow (connected hosts) or presses Refresh.
 
 use super::remote::{script_text, HostRun};
-use super::RunCtx;
+use super::{Outcome, RunCtx};
 use crate::state::{db_err, CmdResult};
 use crate::workflows::catalog;
 use crate::App;
@@ -70,12 +70,15 @@ pub(super) async fn run_batch(
     Ok(results)
 }
 
-/// Checks every service node of `workflow_id` that runs on `host_id`
-/// (connecting when needed: the user asked). Returns `(node id, health)`.
+/// Checks every service node of `workflow_id` that runs on `host_id`. Returns
+/// `(node id, health)`. With `connect` it connects when needed (the user asked);
+/// without it (Watch, ADR-034) it uses the host's open connection only and fails
+/// with `HostOffline` when there is none.
 pub(crate) async fn workflow_health(
     app: &Arc<App>,
     workflow_id: String,
     host_id: String,
+    connect: bool,
 ) -> CmdResult<Vec<(String, Health)>> {
     let record = app
         .state
@@ -105,7 +108,16 @@ pub(crate) async fn workflow_health(
     if mine.is_empty() {
         return Ok(out);
     }
-    let conn = app.state.connection(&host_id).await?;
+    let conn = if connect {
+        app.state.connection(&host_id).await?
+    } else {
+        app.state.live(&host_id).ok_or_else(|| {
+            CoreError::new(
+                ErrorCode::HostOffline,
+                "the host is not connected, and Watch never connects it",
+            )
+        })?
+    };
     let pairs: Vec<(&str, &str)> = mine
         .iter()
         .map(|p| (p.head.as_str(), p.body.as_str()))
@@ -139,6 +151,32 @@ pub(super) async fn health_after(
         health.detail
     ));
     Some((health.state, health.detail))
+}
+
+/// A monitoring node as a run step (WF-IMPL-10): its probe runs once, as the signed-in user
+/// and without waiting. What it watches being stopped fails the step, so the steps that use
+/// it are skipped; Degraded and Unknown pass with their word, as after an apply.
+pub(super) async fn monitor_step(
+    ctx: &RunCtx,
+    host: &HostRun,
+    node: &CheckedNode,
+    title: &str,
+) -> CmdResult<Outcome> {
+    match health_after(ctx, host, node, title, 0).await {
+        Some((HealthState::Stopped, detail)) => Err(CoreError::new(
+            ErrorCode::InternalError,
+            format!("stopped: {detail}"),
+        )),
+        Some((state, detail)) => Ok(Outcome {
+            detail: format!("{}: {detail}", state.label()),
+            changed: Some(false),
+            exit_code: Some(0),
+        }),
+        None => Err(CoreError::new(
+            ErrorCode::InvalidInput,
+            "this monitoring node has no health check",
+        )),
+    }
 }
 
 fn host_of<'a>(graph: &'a Workflow, node_id: &str) -> Option<&'a str> {
