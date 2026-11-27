@@ -102,6 +102,18 @@ impl App {
                 false,
             ));
         }
+        // A step whose service upstream was not running at its last check (WF-IMPL-09).
+        let upstream = self.workflows_upstream(&graph);
+        for step in &plan.steps {
+            let Some(issues) = upstream.get(&step.id) else {
+                continue;
+            };
+            facts.push(fact(
+                "Upstream",
+                super::upstream::run_fact(&graph, catalog, &step.id, issues),
+                false,
+            ));
+        }
         // Guarded steps (SSH, firewall) and a moving SSH port are named before the run (plan
         // WF §4): confirming the run is the confirmation that Hosts follows the new port.
         for step in &plan.steps {

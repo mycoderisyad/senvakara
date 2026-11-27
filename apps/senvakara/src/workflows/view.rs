@@ -204,6 +204,8 @@ pub fn edge_row(wf: &Workflow, index: usize, view: &View) -> WfEdge {
             EdgeKind::DependsOn => "depends_on",
         }
         .into(),
+        // Health is not part of the drawing; `App::workflows_edge_row` sets it.
+        down: false,
     }
 }
 

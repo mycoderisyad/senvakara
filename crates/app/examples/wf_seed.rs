@@ -4,7 +4,8 @@
 //! (an idempotent marker plus a root check) and "UI stop" (a long script to
 //! stop), plus "UI services" (Docker Engine and Adminer, for health and
 //! Remove) and "UI secret" (a Cloudflare Tunnel node that is never run, for
-//! the secret field). The host's password goes to Credential Manager like any host's;
+//! the secret field), and "UI upstream" (Docker, Adminer and two scripts
+//! joined by "uses the service of", WF-IMPL-09). The host's password goes to Credential Manager like any host's;
 //! delete the host in the app afterwards to remove it.
 //!
 //! Run: cargo run -p senvakara-app --example wf_seed -- <data folder>
@@ -195,13 +196,38 @@ fn main() -> Result<()> {
     );
     secret.permissions.install = true;
     secret.permissions.network = true;
+    // Phase 4 (WF-IMPL-09): Adminer uses Docker, Report uses Adminer and
+    // Dashboard uses Report, so a stopped Adminer marks both scripts.
+    let mut upstream = on_host(
+        &id,
+        vec![
+            node("docker", "runtime.docker", 320.0, 0.0),
+            node("adminer", "app.adminer", 320.0, 140.0),
+            script("report", "Report", 280.0, None, "echo report\n", false),
+            script("dash", "Dashboard", 420.0, None, "echo dashboard\n", false),
+        ],
+        &[],
+    );
+    for (from, to) in [
+        ("docker", "adminer"),
+        ("adminer", "report"),
+        ("report", "dash"),
+    ] {
+        upstream.edges.push(Edge {
+            from: from.into(),
+            to: to.into(),
+            kind: EdgeKind::DependsOn,
+        });
+    }
+    upstream.permissions.install = true;
     let a = app.workflow_save(None, "UI run".into(), &run)?;
     let b = app.workflow_save(None, "UI stop".into(), &stop)?;
     let c = app.workflow_save(None, "UI services".into(), &services)?;
     let d = app.workflow_save(None, "UI secret".into(), &secret)?;
+    let e = app.workflow_save(None, "UI upstream".into(), &upstream)?;
     println!(
-        "host {id}\nworkflow UI run {}\nworkflow UI stop {}\nworkflow UI services {}\nworkflow UI secret {}",
-        a.id, b.id, c.id, d.id
+        "host {id}\nworkflow UI run {}\nworkflow UI stop {}\nworkflow UI services {}\nworkflow UI secret {}\nworkflow UI upstream {}",
+        a.id, b.id, c.id, d.id, e.id
     );
     Ok(())
 }

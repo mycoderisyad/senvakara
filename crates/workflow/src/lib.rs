@@ -16,6 +16,7 @@ mod posture;
 mod secrets;
 mod session;
 mod template;
+mod upstream;
 mod validate;
 
 pub use catalog::Catalog;
@@ -38,4 +39,5 @@ pub use posture::{control_info, Control, ControlInfo, Posture, Status, CONTROLS,
 pub use secrets::{secret_block, secret_refs, without_secrets};
 pub use session::{session_exports, Session};
 pub use template::{add_vps_baseline, VPS_BASELINE};
+pub use upstream::{upstream_edge_down, upstream_issues, Upstream};
 pub use validate::{validate, CheckedNode, Problem};

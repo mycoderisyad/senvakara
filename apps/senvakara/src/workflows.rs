@@ -12,6 +12,7 @@ mod posture;
 mod run;
 mod service;
 mod store;
+mod upstream;
 mod view;
 
 use std::cell::{Cell, RefCell};

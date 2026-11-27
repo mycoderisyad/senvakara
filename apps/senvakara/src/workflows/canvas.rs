@@ -11,8 +11,7 @@ use super::edit;
 use super::geometry::{curve, grid, node_rect, out_port, step_zoom, NODE_H, NODE_W};
 use super::service::health_mark;
 use super::view::{
-    edge_row, last_run_state, node_row, palette_rows, problems_by_node, sentence, title_of,
-    zoom_text,
+    last_run_state, node_row, palette_rows, problems_by_node, sentence, title_of, zoom_text,
 };
 use crate::{App, WfEdge, WfProblem};
 
@@ -32,6 +31,7 @@ impl App {
             Some(o) => {
                 let problems = workflow_problems(&o.graph);
                 let by_node = problems_by_node(&problems);
+                let upstream = self.workflows_upstream(&o.graph);
                 let machines = self.wf.machines.borrow();
                 let nodes: Vec<_> = o
                     .graph
@@ -47,22 +47,38 @@ impl App {
                         // An action without problems shows its service's health when it was
                         // checked, else how its step ended last time.
                         let health = self.workflows_health_of(&n.id);
+                        let mut own_known = health.is_some();
                         if let (false, "idle", Some(h)) = (row.anchor, row.tone.as_str(), &health) {
                             let (tone, word) = health_mark(h.state);
                             row.tone = tone.into();
                             row.state_text = word.into();
                         } else if !row.anchor && row.tone == "idle" {
                             if let Some((status, changed)) = self.wf.last_run.borrow().get(&n.id) {
+                                own_known = true;
                                 let (tone, word) = last_run_state(status, *changed);
                                 row.tone = tone.into();
                                 row.state_text = word.into();
+                            }
+                        }
+                        // A service it uses is not running (WF-IMPL-09): said after the node's
+                        // own state, or instead of it when nothing is known of its own yet, so
+                        // the service's name fits on the card.
+                        if let Some(issues) = upstream.get(&n.id).filter(|_| !row.anchor) {
+                            let text = super::upstream::card_text(&o.graph, catalog, issues);
+                            row.state_text = if !own_known && row.tone == "idle" {
+                                text.into()
+                            } else {
+                                format!("{} · {text}", row.state_text).into()
+                            };
+                            if matches!(row.tone.as_str(), "live" | "idle") {
+                                row.tone = "attention".into();
                             }
                         }
                         row
                     })
                     .collect();
                 let edges: Vec<_> = (0..o.graph.edges.len())
-                    .map(|i| edge_row(&o.graph, i, &view))
+                    .map(|i| self.workflows_edge_row(&o.graph, i, &view))
                     .collect();
                 (problems, nodes, edges)
             }
@@ -137,7 +153,9 @@ impl App {
             }
         }
         for i in 0..o.graph.edges.len() {
-            self.wf.edges.set_row_data(i, edge_row(&o.graph, i, &view));
+            self.wf
+                .edges
+                .set_row_data(i, self.workflows_edge_row(&o.graph, i, &view));
         }
         drop(open);
         let (w, h) = self.wf.size.get();
@@ -269,7 +287,9 @@ impl App {
         }
         for (e, edge) in o.graph.edges.iter().enumerate() {
             if edge.from == id || edge.to == id {
-                self.wf.edges.set_row_data(e, edge_row(&o.graph, e, &view));
+                self.wf
+                    .edges
+                    .set_row_data(e, self.workflows_edge_row(&o.graph, e, &view));
             }
         }
     }
@@ -306,6 +326,7 @@ impl App {
                 h: c.h,
                 commands: c.commands.into(),
                 kind: SharedString::from("after"),
+                down: false,
             })
         });
     }

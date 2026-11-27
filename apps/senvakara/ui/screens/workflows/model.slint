@@ -34,6 +34,8 @@ export struct WfEdge {
     commands: string,
     // "target" | "after" | "depends_on"
     kind: string,
+    // A "depends_on" connection whose service was not running at its last check.
+    down: bool,
 }
 
 // A palette row: a category heading or a module.
@@ -149,6 +151,8 @@ export global Workflows {
     // Other nodes the selected one can be connected to; the first entry means none.
     in property <[string]> connect-options;
     in property <[WfProblem]> sel-problems;
+    // Upstream services of the selected node that are not running; "" when none.
+    in property <string> sel-upstream;
     // Security posture of the selected SSH host node: shown when it has a host.
     in property <bool> security-shown;
     // "Hardened 6/9" | "Not checked yet"

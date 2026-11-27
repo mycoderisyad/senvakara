@@ -311,6 +311,10 @@ export component WorkflowInspector inherits Rectangle {
                 items: Workflows.sel-problems;
             }
 
+            if root.node && Workflows.sel-upstream != "": Notice {
+                text: Workflows.sel-upstream;
+            }
+
             if root.node && Workflows.security-shown: Section {
                 title: "Security";
                 HorizontalLayout {
