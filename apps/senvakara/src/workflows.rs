@@ -8,6 +8,7 @@ mod canvas;
 mod edit;
 mod geometry;
 mod inspector;
+mod layout;
 mod posture;
 mod run;
 mod service;
@@ -42,7 +43,7 @@ pub struct State {
     list: RefCell<Vec<(String, String)>>,
     open: RefCell<Option<Open>>,
     view: Cell<View>,
-    /// Canvas size in pixels, for the grid.
+    /// Canvas size in pixels, for the grid and for cutting curves to what is visible.
     size: Cell<(f32, f32)>,
     /// Selected node id, "" for none.
     selected: RefCell<String>,
@@ -53,12 +54,17 @@ pub struct State {
     machines: RefCell<Machines>,
     /// The view when the empty canvas was pressed: panning moves from there.
     pan_from: Cell<Option<View>>,
+    /// A card moved since it was pressed; a plain click changes nothing.
+    dragged: Cell<bool>,
     /// Saves the open workflow a moment after the last change.
     save_timer: slint::Timer,
     /// Sudo password for the next run; memory only, handed to that run.
     sudo: RefCell<Option<Secret>>,
     nodes: Rc<VecModel<WfNode>>,
     edges: Rc<VecModel<WfEdge>>,
+    /// Where the grid lines are: x of the vertical ones, y of the horizontal ones.
+    grid_x: Rc<VecModel<f32>>,
+    grid_y: Rc<VecModel<f32>>,
     modules: Rc<VecModel<WfModule>>,
     names: Rc<VecModel<SharedString>>,
     fields: Rc<VecModel<WfField>>,
@@ -90,6 +96,8 @@ pub struct State {
     watch_choice: Cell<usize>,
     watch_timer: slint::Timer,
     watch_last: Cell<Option<std::time::Instant>>,
+    /// Where the cards were before the last Auto layout (WF-IMPL-12).
+    layout_undo: RefCell<Option<layout::Undo>>,
 }
 
 /// Replaces a model's rows but keeps the row instances when the count is unchanged, so the
@@ -112,6 +120,8 @@ impl App {
         let s = &self.wf;
         w.set_nodes(s.nodes.clone().into());
         w.set_edges(s.edges.clone().into());
+        w.set_grid_x(s.grid_x.clone().into());
+        w.set_grid_y(s.grid_y.clone().into());
         w.set_modules(s.modules.clone().into());
         w.set_names(s.names.clone().into());
         w.set_fields(s.fields.clone().into());
@@ -154,6 +164,10 @@ impl App {
             .workflows_link_drop(&from, x, y));
         wire!(on_key_move, |app, dx, dy| app.workflows_key_move(dx, dy));
         wire!(on_delete_selected, |app| app.workflows_delete_selected());
+        wire!(on_auto_layout, |app| app.workflows_auto_layout());
+        wire!(on_undo_layout, |app| app.workflows_undo_layout());
+        wire!(on_canvas_shortcut, |app, text| app
+            .workflows_canvas_shortcut(&text));
         wire!(on_select_node, |app, id| app.workflows_select(&id));
         wire!(on_set_title, |app, text| app.workflows_set_title(&text));
         wire!(on_pick_machine, |app, index| app

@@ -8,8 +8,11 @@
 //! joined by "uses the service of", WF-IMPL-09), and "UI monitor" (one node of
 //! each monitoring kind, a script using the HTTP one, WF-IMPL-10; the
 //! container check reads `sv-probe-web` from `wf_monitor_probe`), and "UI watch"
-//! (the test host registered three times, two logged monitors each, WF-IMPL-11). The host's password goes to Credential Manager like any host's;
-//! delete the host in the app afterwards to remove it.
+//! (the test host registered three times, two logged monitors each, WF-IMPL-11), and "UI
+//! layout" (three machines and scripts piled up in a corner, joined across machines), "UI 50
+//! nodes" and "UI 100 nodes" (five machines, 45 or 95 scripts), for Auto layout (WF-IMPL-12)
+//! and the Phase 4 budget check (WF-IMPL-13). The host's password goes to Credential Manager
+//! like any host's; delete the host in the app afterwards to remove it.
 //!
 //! Run: cargo run -p senvakara-app --example wf_seed -- <data folder>
 //! Clean up: the same with `--remove` after the folder name, before deleting
@@ -338,6 +341,60 @@ fn main() -> Result<()> {
             watch.nodes.push(m);
         }
     }
+    // Phase 4 (WF-IMPL-12): graphs to arrange. Cards start piled up near the corner, so Auto
+    // layout has to spread them; connections cross machines.
+    let scripts = |count: usize, machines: usize, seed: usize| {
+        let mut wf = Workflow::default();
+        for m in 0..machines {
+            let mut anchor = node(
+                &format!("m{m}"),
+                "host.ssh",
+                (m * 37 % 90) as f32,
+                (m * 53 % 70) as f32,
+            );
+            anchor.binding = Some(Binding::Host {
+                host_id: hosts[m % hosts.len()].clone(),
+            });
+            wf.nodes.push(anchor);
+        }
+        for i in 0..count {
+            let sid = format!("s{i}");
+            let mut s = node(
+                &sid,
+                "automation.custom_script",
+                ((i * seed) % 160) as f32,
+                ((i * 29) % 120) as f32,
+            );
+            s.title = format!("Step {}", i + 1);
+            s.scripts.insert("apply.sh".into(), "true\n".into());
+            wf.nodes.push(s);
+            // Every seventh script has no machine yet.
+            if i % 7 != 6 {
+                wf.edges.push(Edge {
+                    from: sid.clone(),
+                    to: format!("m{}", i % machines),
+                    kind: EdgeKind::Target,
+                });
+            }
+            for k in 1..=2 {
+                if i >= k * 2 {
+                    wf.edges.push(Edge {
+                        from: format!("s{}", (i * 7 + k) % (i - k)),
+                        to: sid.clone(),
+                        kind: if k == 2 {
+                            EdgeKind::DependsOn
+                        } else {
+                            EdgeKind::After
+                        },
+                    });
+                }
+            }
+        }
+        wf
+    };
+    let layout = scripts(11, 3, 53);
+    let fifty = scripts(45, 5, 47);
+    let hundred = scripts(95, 5, 41);
     let a = app.workflow_save(None, "UI run".into(), &run)?;
     let b = app.workflow_save(None, "UI stop".into(), &stop)?;
     let c = app.workflow_save(None, "UI services".into(), &services)?;
@@ -345,9 +402,12 @@ fn main() -> Result<()> {
     let e = app.workflow_save(None, "UI upstream".into(), &upstream)?;
     let f = app.workflow_save(None, "UI monitor".into(), &monitor)?;
     let g = app.workflow_save(None, "UI watch".into(), &watch)?;
+    let h = app.workflow_save(None, "UI layout".into(), &layout)?;
+    let f50 = app.workflow_save(None, "UI 50 nodes".into(), &fifty)?;
+    let k = app.workflow_save(None, "UI 100 nodes".into(), &hundred)?;
     println!(
-        "host {id}\nworkflow UI run {}\nworkflow UI stop {}\nworkflow UI services {}\nworkflow UI secret {}\nworkflow UI upstream {}\nworkflow UI monitor {}\nworkflow UI watch {}",
-        a.id, b.id, c.id, d.id, e.id, f.id, g.id
+        "host {id}\nworkflow UI run {}\nworkflow UI stop {}\nworkflow UI services {}\nworkflow UI secret {}\nworkflow UI upstream {}\nworkflow UI monitor {}\nworkflow UI watch {}\nworkflow UI layout {}\nworkflow UI 50 nodes {}\nworkflow UI 100 nodes {}",
+        a.id, b.id, c.id, d.id, e.id, f.id, g.id, h.id, f50.id, k.id
     );
     Ok(())
 }

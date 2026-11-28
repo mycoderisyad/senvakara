@@ -102,7 +102,7 @@ impl App {
 
     /// A connection row, marked when it starts at a service that is not running.
     pub(super) fn workflows_edge_row(&self, wf: &Workflow, index: usize, view: &View) -> WfEdge {
-        let mut row = edge_row(wf, index, view);
+        let mut row = edge_row(wf, index, view, self.wf.size.get());
         let edge = &wf.edges[index];
         row.down = edge.kind == EdgeKind::DependsOn
             && upstream_edge_down(self.workflows_state_of(&edge.from));

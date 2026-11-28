@@ -292,6 +292,8 @@ impl App {
 
     /// Applies `change` to the open graph and saves it soon.
     pub(super) fn workflows_edit(self: &Rc<Self>, change: impl FnOnce(&mut Workflow)) {
+        // Undo layout only puts back what Auto layout moved, never a later change.
+        self.workflows_forget_layout();
         if let Some(open) = self.wf.open.borrow_mut().as_mut() {
             change(&mut open.graph);
         } else {

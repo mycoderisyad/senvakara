@@ -25,12 +25,14 @@ export struct WfNode {
     custom: bool,
 }
 
-// One connection, drawn by a Path sized to its own box.
+// One connection, drawn by a Path sized to its own box: the piece of the curve inside the
+// canvas, which starts `dash` along the whole curve.
 export struct WfEdge {
     x: length,
     y: length,
     w: length,
     h: length,
+    dash: length,
     commands: string,
     // "target" | "after" | "depends_on"
     kind: string,
@@ -123,12 +125,16 @@ export global Workflows {
     // Canvas.
     in property <[WfNode]> nodes;
     in property <[WfEdge]> edges;
-    in property <string> grid;
+    // Grid lines: x of the vertical ones, y of the horizontal ones.
+    in property <[length]> grid-x;
+    in property <[length]> grid-y;
     // The connection being dragged; empty commands when none.
     in property <WfEdge> preview;
     in property <float> zoom: 1;
     // "100 %"
     in property <string> zoom-text;
+    // Auto layout can be undone: no other change was made since (WF-IMPL-12).
+    in property <bool> layout-undo;
 
     // Inspector of the selected node ("" = the workflow itself).
     in property <string> selected;
@@ -219,6 +225,10 @@ export global Workflows {
     callback link-released(from: string, x: length, y: length);
     callback key-move(dx: int, dy: int);
     callback delete-selected();
+    callback auto-layout();
+    callback undo-layout();
+    // Ctrl+L and Ctrl+Z on the canvas; returns whether the key was used.
+    callback canvas-shortcut(text: string) -> bool;
     callback select-node(id: string);
 
     callback set-title(text: string);

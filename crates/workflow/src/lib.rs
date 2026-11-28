@@ -8,6 +8,7 @@
 mod catalog;
 mod graph;
 mod health;
+mod layout;
 mod legacy;
 mod module;
 mod params;
@@ -28,6 +29,7 @@ pub use health::{
     batch_script, parse_batch, parse_result, probe_head, probes, Health, HealthState, Probe,
     AFTER_APPLY_WAIT_SECS, PROBE_SECS,
 };
+pub use layout::{auto_layout, Placed, LAYOUT_GAP_X, LAYOUT_GAP_Y, LAYOUT_LANE_GAP};
 pub use legacy::{from_recipe, RecipeStepIn};
 pub use module::{
     parse_os_release, BindKind, Category, Executor, Guard, Manifest, Module, ParamKind, ParamSpec,
