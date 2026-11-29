@@ -4,6 +4,8 @@ Changes to documentation and (later) shipped product are tracked separately. For
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
 ### Added — Workflows canvas (WF-IMPL-01, in progress)
 
 - **Workflows** section next to Automations: create, rename and delete workflows; add nodes from a searchable palette (SSH host, This PC, Android device, Android actions, Flutter build and deploy, Wait, Custom script); drag cards; drag from a card's right handle onto another card to connect (action to machine = "runs on", action to action = "runs after", switchable to "uses the service of"; loops are refused). The inspector edits a node's title, machine, settings and scripts (bundled scripts show "Custom script" when edited and can be restored) and lists every problem that blocks a run, worded on the node and the card. Pan by dragging the canvas or the wheel, zoom with Ctrl+wheel or the toolbar (50–200 %, around the pointer). Changes are saved half a second after they are made, view position included. Running a workflow is not available yet (the run engine waits for WF-SPIKE-02); Run says so.
