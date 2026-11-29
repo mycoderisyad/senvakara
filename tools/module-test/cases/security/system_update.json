@@ -1,0 +1,11 @@
+{
+  "module": "security.system_update",
+  "params": {
+    "full_upgrade": true
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": null,
+  "notes": "apt update and full upgrade of a fresh image."
+}

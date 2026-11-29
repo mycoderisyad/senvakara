@@ -1,0 +1,11 @@
+{
+  "module": "monitoring.tcp_port",
+  "params": {
+    "port": 22
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "notes": "Port 22, where the image (like every VPS) has sshd listening."
+}

@@ -1,0 +1,9 @@
+{
+  "module": "security.fail2ban",
+  "params": {},
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": null,
+  "notes": "fail2ban with the sshd jail at default limits."
+}

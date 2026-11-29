@@ -29,7 +29,7 @@ other platforms, and no third-party logo or branding ships with a module.
 - Health states: `running` = it serves; `degraded` = up but not fully (unit active while its
   port is silent, still starting, one of two ports answers); `stopped` = not running, failed,
   or not installed (an app whose port stays silent counts as stopped); `unknown` = cannot tell
-  without root. Right after an apply, `stopped` fails the step.
+  without root. Right after an apply, `stopped` fails the step. A module that is not installed must report `stopped`, never `unknown`; the test harness checks this after `remove.sh`.
 - Engine names (`SV_SESSION_*`, `SV_GUARD_*`, `SV_MODULE_DIR`, `SV_HEALTH_WAIT`,
   `SV_SOURCE_*`, `SV_DEPLOY_KEY`) cannot be parameter names.
 
@@ -80,3 +80,10 @@ in the docker group.
   Published ports bind to a `bind` setting that defaults to `127.0.0.1`: Docker's published
   ports bypass ufw, so exposing an app is an explicit choice (or put Caddy/Nginx in front).
 - Scripts run with `set -euo pipefail`; messages are plain sentences, no colours.
+- Under `pipefail` a failing command inside `$(...)` ends the script silently. `sshd -T` can fail (for example before `/run/sshd` exists), so give it `|| true` or an explicit message when its output is only a hint; `networking.firewall` and `security.fail2ban` still have this gap.
+- Guarded modules (`rollback.sh`, ADR-031) are `security.ssh_hardening`, `networking.firewall` and `networking.tailscale`.
+
+## Tests
+
+- Every module that runs something on a host needs a case file `tools/module-test/cases/<category>/<id>.json` (see `tools/module-test/README.md`); `tools/module-test/lint.sh` fails without it. Run it before you push.
+- Bump `version` in `module.toml` whenever any file of the module changes; `lint.sh --base <ref>` enforces it (CI passes the pull request base).

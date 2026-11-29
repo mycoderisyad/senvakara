@@ -1,0 +1,16 @@
+{
+  "module": "app.vaultwarden",
+  "params": {
+    "domain": "https://vault.example.test"
+  },
+  "secrets": {
+    "admin_token": "test-admin-token-not-real-0123"
+  },
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "needs": [
+    "docker"
+  ],
+  "notes": "Vaultwarden behind a test domain with signups off and an admin token as a secret."
+}

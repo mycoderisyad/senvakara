@@ -1,0 +1,11 @@
+{
+  "module": "monitoring.systemd_unit",
+  "params": {
+    "unit": "systemd-journald.service"
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "notes": "A unit every systemd host runs."
+}

@@ -1,0 +1,11 @@
+{
+  "module": "runtime.nodejs",
+  "params": {
+    "major": "24"
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": null,
+  "notes": "Node.js 24 from NodeSource."
+}

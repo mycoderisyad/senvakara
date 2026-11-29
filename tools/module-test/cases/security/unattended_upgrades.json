@@ -1,0 +1,9 @@
+{
+  "module": "security.unattended_upgrades",
+  "params": {},
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": null,
+  "notes": "unattended-upgrades with security updates switched on."
+}

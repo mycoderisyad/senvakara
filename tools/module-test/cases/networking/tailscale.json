@@ -1,0 +1,10 @@
+{
+  "module": "networking.tailscale",
+  "params": { "accept_routes": false, "ssh": false },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "skip_steps": ["rollback"],
+  "expect_health": "degraded",
+  "notes": "Installs without an auth key, so the machine stays signed out and health reports degraded. The rollback step is left out: rollback.sh only puts the Tailscale settings back (tailscale down for a machine that was signed out) and keeps the package, so check.sh does not go back to 10 as the harness expects; signing in and the rollback of a signed-in machine need a real tailnet."
+}

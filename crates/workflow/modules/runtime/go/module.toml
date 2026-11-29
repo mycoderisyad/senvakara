@@ -1,0 +1,18 @@
+id = "runtime.go"
+name = "Go"
+category = "runtime"
+summary = "Installs the Go toolchain from the official go.dev archive into /usr/local/go, checked against its SHA-256 checksum, and adds it to PATH for login shells through /etc/profile.d."
+version = 1
+executor = "ssh_script"
+os = ["debian>=12", "ubuntu>=22.04"]
+needs = ["root", "install"]
+timeout_secs = 900
+docs_url = "https://go.dev/doc/install"
+
+[[params]]
+name = "version"
+label = "Version"
+kind = "choice"
+options = ["1.27.4", "1.26.11"]
+default = "1.27.4"
+help = "The two Go releases go.dev supports (1.27 is the newest). Changing the version later replaces /usr/local/go; your GOPATH (~/go) and module cache stay."

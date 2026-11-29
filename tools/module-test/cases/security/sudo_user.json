@@ -1,0 +1,12 @@
+{
+  "module": "security.sudo_user",
+  "params": {
+    "username": "deploy",
+    "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAqQu+Z5SaubsES/l1+D/Pw12FYDhrwVNMWZAke2Kobt harness@test"
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": null,
+  "notes": "A new sudo user with a test public key and password sudo."
+}

@@ -17,6 +17,6 @@ elif [ "$n" -gt 0 ]; then
 elif systemctl cat postgresql >/dev/null 2>&1; then
   echo "SV_HEALTH stopped no PostgreSQL cluster is running"
 else
-  echo "SV_HEALTH unknown PostgreSQL service not found"
+  echo "SV_HEALTH stopped PostgreSQL is not installed"
 fi
 exit 0

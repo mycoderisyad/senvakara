@@ -1,0 +1,25 @@
+name: sv-n8n
+
+services:
+  n8n:
+    image: n8nio/n8n:2.49.8
+    restart: unless-stopped
+    environment:
+      N8N_ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_HOST: ${PUBLIC_HOST}
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: ${PUBLIC_PROTOCOL}
+      N8N_EDITOR_BASE_URL: ${PUBLIC_URL}
+      N8N_WEBHOOK_URL: ${PUBLIC_URL}
+      N8N_PROXY_HOPS: ${PROXY_HOPS}
+      NODE_ENV: production
+      GENERIC_TIMEZONE: ${TIMEZONE}
+      TZ: ${TIMEZONE}
+    volumes:
+      - data:/home/node/.n8n
+    ports:
+      - "${BIND}:${PORT}:5678"
+
+volumes:
+  data:

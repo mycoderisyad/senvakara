@@ -1,0 +1,9 @@
+{
+  "module": "monitoring.memory",
+  "params": { "warn_percent": 99, "stop_percent": 100, "swap_warn_percent": 0 },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "notes": "Works offline: limits are set so high that any host with memory to spare reads running, while the probe still reads the container's /proc/meminfo."
+}

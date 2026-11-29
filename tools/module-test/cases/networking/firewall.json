@@ -1,0 +1,11 @@
+{
+  "module": "networking.firewall",
+  "params": {
+    "allow": "80/tcp, 443/tcp"
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": null,
+  "notes": "ufw with SSH plus web ports, guarded: the real arm script schedules rollback.sh, which must restore the previous state when the timer fires."
+}

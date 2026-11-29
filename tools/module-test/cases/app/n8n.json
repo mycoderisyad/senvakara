@@ -1,0 +1,10 @@
+{
+  "module": "app.n8n",
+  "params": { "port": 5678, "timezone": "UTC" },
+  "secrets": { "encryption_key": "test-key-not-real-0123456789abcdef" },
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "needs": ["docker"],
+  "notes": "Needs Docker inside the test container and outbound network once to pull n8nio/n8n:2.49.8; health may need up to 90 s after apply while n8n starts."
+}

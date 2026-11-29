@@ -1,0 +1,11 @@
+{
+  "module": "database.mariadb",
+  "params": {
+    "series": "11.8"
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "notes": "MariaDB 11.8 from the vendor repository."
+}

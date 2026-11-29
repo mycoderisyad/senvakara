@@ -1,0 +1,20 @@
+{
+  "module": "deployment.github_deploy",
+  "params": {
+    "name": "harness-app",
+    "mode": "command",
+    "command": "true"
+  },
+  "secrets": {},
+  "source": {
+    "repo": "octo-org/harness-app",
+    "branch": "main"
+  },
+  "skip": null,
+  "skip_on": [],
+  "skip_steps": [
+    "apply"
+  ],
+  "expect_health": null,
+  "notes": "key.sh and the first check run; apply needs the printed deploy key registered on a real GitHub repository, which a container test cannot do."
+}
