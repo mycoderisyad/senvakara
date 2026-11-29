@@ -5,6 +5,7 @@
 //! transaction (docs/DATABASE.md §5).
 
 mod devices;
+mod github;
 mod graphs;
 mod hosts;
 mod keychain;
@@ -14,6 +15,7 @@ mod workflows;
 mod workspaces;
 
 pub use devices::DeviceRouteRecord;
+pub use github::{GithubAccountRecord, GithubAccountSave, GithubTokenRefs, MAX_GITHUB_LOGIN_LEN};
 pub use graphs::{WorkflowRecord, WorkflowSave, MAX_WORKFLOW_NAME_LEN};
 pub use hosts::{
     HostRecord, HostUpsert, Protocol, RdpEndpoint, SshAuth, SshEndpoint, VpnEndpoint,
@@ -36,6 +38,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_credentials.sql"),
     include_str!("../migrations/0006_workflow_graphs.sql"),
     include_str!("../migrations/0007_host_posture.sql"),
+    include_str!("../migrations/0008_github_accounts.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -116,9 +119,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("svk-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.db");
-        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 7);
+        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 8);
         // Re-opening must not re-run migrations.
-        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 7);
+        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 8);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -174,6 +177,38 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM ssh_settings", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn upgrading_from_v7_adds_github_accounts_and_keeps_what_was_there() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        for sql in &MIGRATIONS[..7] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 7).unwrap();
+        conn.execute_batch(
+            "INSERT INTO hosts(id, display_name, os_family, trust_state) VALUES('h1','VPS','linux','trusted');",
+        )
+        .unwrap();
+
+        let mut db = Db::init(conn).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 8);
+        assert_eq!(db.get_host("h1").unwrap().display_name, "VPS");
+        assert!(db.list_github_accounts().unwrap().is_empty());
+        let (account, _) = db
+            .upsert_github_account(&GithubAccountSave {
+                login: "mona".into(),
+                user_id: 7,
+                tokens: GithubTokenRefs {
+                    access_ref: "secret-a".into(),
+                    refresh_ref: Some("secret-r".into()),
+                    expires_at: Some(1),
+                    refresh_expires_at: Some(2),
+                },
+            })
+            .unwrap();
+        assert_eq!(db.list_github_accounts().unwrap(), vec![account]);
     }
 
     #[test]

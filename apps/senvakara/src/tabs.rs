@@ -88,6 +88,8 @@ impl App {
             index.max(-1)
         };
         self.active.set(index);
+        // Watch runs only while Home shows Workflows (ADR-034).
+        self.workflows_watch_sync();
         // A desktop is only asked for its screen while its tab is the one on screen, and a
         // mirror (also one in a workspace) only makes pictures then.
         self.each_pane(|pane, place| match pane {
@@ -223,6 +225,8 @@ impl App {
 
     /// The user went to a section of Home: read what it shows.
     pub fn section_opened(self: &Rc<Self>, section: &str) {
+        // Watch runs only while Workflows is on screen (ADR-034).
+        self.workflows_watch_sync();
         match section {
             "keychain" => self.keychain_reload(),
             "workspaces" => self.workspaces_reload(),

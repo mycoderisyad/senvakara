@@ -171,3 +171,170 @@ fn port_lists_are_normalised_and_bounded() {
     let many: Vec<String> = (1..=33).map(|n| n.to_string()).collect();
     assert!(check(&many.join(",")).is_err());
 }
+
+fn one(kind: ParamKind, value: &str) -> Result<ParamValue, String> {
+    check_params(&[spec("v", kind)], &given(&[("v", json!(value))]))
+        .map(|mut m| m.remove("v").unwrap())
+}
+
+#[test]
+fn a_web_address_is_http_or_https_with_a_host_and_no_credentials() {
+    for ok in [
+        "https://app.example.com/health",
+        "http://127.0.0.1:8081/",
+        "HTTPS://Example.com/a?b=c#d",
+        "http://[::1]:3000/ping",
+        "http://localhost",
+    ] {
+        assert!(one(ParamKind::Url, ok).is_ok(), "{ok}");
+    }
+    assert_eq!(
+        one(ParamKind::Url, "HTTPS://Example.com/x").unwrap(),
+        ParamValue::Text("https://Example.com/x".into())
+    );
+    for bad in [
+        "ftp://example.com",
+        "example.com",
+        "https://",
+        "https://user:pass@example.com/",
+        "https://example.com/a b",
+        "https://example.com:0/",
+        "https://example.com:99999/",
+        "http://[::1/",
+        "https://exa'mple.com/",
+        "https://example.com/\u{e9}",
+    ] {
+        assert!(one(ParamKind::Url, bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn unit_and_container_names_cannot_start_like_an_option() {
+    for ok in [
+        "nginx.service",
+        "getty@tty1.service",
+        "docker",
+        "sys-kernel-debug.mount",
+    ] {
+        assert!(one(ParamKind::SystemdUnit, ok).is_ok(), "{ok}");
+    }
+    for bad in ["--now", "-x", "a b", "nginx;reboot", "x$(id)"] {
+        assert!(one(ParamKind::SystemdUnit, bad).is_err(), "{bad}");
+    }
+    for ok in ["sv-adminer-adminer-1", "web_1", "3f2a9c1b0d7e"] {
+        assert!(one(ParamKind::ContainerName, ok).is_ok(), "{ok}");
+    }
+    for bad in ["-f", "a", "web/1", "name with space", "_x"] {
+        assert!(one(ParamKind::ContainerName, bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_host_path_is_absolute_and_one_line() {
+    assert_eq!(
+        one(ParamKind::HostPath, " /var/lib ").unwrap(),
+        ParamValue::Text("/var/lib".into())
+    );
+    assert!(one(ParamKind::HostPath, "var/lib").is_err());
+    assert!(one(ParamKind::HostPath, "-h").is_err());
+    assert!(one(ParamKind::HostPath, "/a\n/b").is_err());
+}
+
+#[test]
+fn a_repository_is_owner_slash_name_and_nothing_more() {
+    for ok in [
+        "octo-org/shop-api",
+        "a/b",
+        "Octo1/.github",
+        "x/my_repo.v2",
+        &format!("{}/{}", "o".repeat(39), "n".repeat(100)),
+    ] {
+        assert_eq!(
+            one(ParamKind::GithubRepo, ok).unwrap(),
+            ParamValue::Text(ok.to_string()),
+            "{ok}"
+        );
+    }
+    assert_eq!(
+        one(ParamKind::GithubRepo, " octo/shop ").unwrap(),
+        ParamValue::Text("octo/shop".into())
+    );
+    for bad in [
+        "../x",
+        "a/b/c",
+        "octo",
+        "/shop",
+        "octo/",
+        "octo/.",
+        "octo/..",
+        "-octo/shop",
+        "octo-/shop",
+        "oc_to/shop",
+        "octo/sh op",
+        "octo/shop\nid",
+        "octo/$(id)",
+        "octo/'shop'",
+        "octo/\"shop\"",
+        "octo/shop;reboot",
+        &format!("{}/x", "o".repeat(40)),
+        &format!("x/{}", "n".repeat(101)),
+    ] {
+        assert!(one(ParamKind::GithubRepo, bad).is_err(), "{bad:?}");
+    }
+    let url = one(ParamKind::GithubRepo, "https://github.com/octo/shop").unwrap_err();
+    assert!(url.contains("type it as octo-org/shop-api"), "{url}");
+    let ssh = one(ParamKind::GithubRepo, "git@github.com:octo/shop.git").unwrap_err();
+    assert!(ssh.contains("not an address"), "{ssh}");
+    let dot_git = one(ParamKind::GithubRepo, "octo/shop.git").unwrap_err();
+    assert!(dot_git.contains("leave the .git out"), "{dot_git}");
+}
+
+#[test]
+fn a_branch_follows_the_git_ref_rules() {
+    for ok in [
+        "main",
+        "release/2.0",
+        "feature/x-y_z",
+        "v1.2.3",
+        "a@b",
+        "dependabot/npm/lodash-4.17.21",
+    ] {
+        assert_eq!(
+            one(ParamKind::GitBranch, ok).unwrap(),
+            ParamValue::Text(ok.to_string()),
+            "{ok}"
+        );
+    }
+    for bad in [
+        "../x",
+        "a..b",
+        "-main",
+        "--upload-pack=x",
+        "/main",
+        "main/",
+        "a//b",
+        "a/.hidden",
+        ".main",
+        "main.lock",
+        "a/b.lock/c",
+        "main.",
+        "@",
+        "a@{1}",
+        "a b",
+        "a\nb",
+        "a\tb",
+        "a~1",
+        "a^",
+        "a:b",
+        "a?",
+        "a*",
+        "a[b",
+        "a\\b",
+        "a\u{7f}b",
+        "$(id)",
+        "'main'",
+        &"b".repeat(256),
+    ] {
+        assert!(one(ParamKind::GitBranch, bad).is_err(), "{bad:?}");
+    }
+}

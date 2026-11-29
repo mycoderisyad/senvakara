@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 use senvakara_app::workflow::{Binding, Edge, EdgeKind, Node};
 use senvakara_app::{Catalog, Workflow};
 
+use super::repo::needs_no_machine;
+
 /// A fresh node id: `n1`, `n2`, ... skipping ids in use.
 pub fn new_node_id(wf: &Workflow) -> String {
     let used: BTreeSet<&str> = wf.nodes.iter().map(|n| n.id.as_str()).collect();
@@ -53,6 +55,20 @@ fn is_anchor(wf: &Workflow, catalog: &Catalog, id: &str) -> Option<bool> {
     Some(catalog.get(&node.module).is_some_and(|m| m.is_anchor()))
 }
 
+/// Whether `id` is a node that runs on no machine (a GitHub repository).
+fn no_machine(wf: &Workflow, catalog: &Catalog, id: &str) -> bool {
+    wf.node(id)
+        .and_then(|n| catalog.get(&n.module))
+        .is_some_and(needs_no_machine)
+}
+
+/// Whether connecting `a` and `b` would be a "runs on" link between a machine and a node that
+/// runs on none, which no one may make.
+pub fn runs_on_refused(wf: &Workflow, catalog: &Catalog, a: &str, b: &str) -> bool {
+    let anchor = |id: &str| is_anchor(wf, catalog, id) == Some(true);
+    (anchor(a) && no_machine(wf, catalog, b)) || (anchor(b) && no_machine(wf, catalog, a))
+}
+
 /// Whether `to` already runs (directly or not) before `from`, so `from` → `to` would close a
 /// loop.
 fn reaches(wf: &Workflow, start: &str, goal: &str) -> bool {
@@ -88,6 +104,9 @@ pub fn connect(wf: &mut Workflow, catalog: &Catalog, from: &str, to: &str) -> Re
     let edge = match (from_anchor, to_anchor) {
         (true, true) => {
             return Err("Hosts and devices do not connect to each other. Connect an action to the machine it runs on.".into())
+        }
+        (false, true) | (true, false) if runs_on_refused(wf, catalog, from, to) => {
+            return Err("A GitHub repository runs on no machine: Senvakara asks GitHub from this PC. Connect it to the node that deploys from it instead, with \"uses the service of\".".into())
         }
         (false, true) | (true, false) => {
             let (action, anchor) = if to_anchor { (from, to) } else { (to, from) };
@@ -237,6 +256,25 @@ mod tests {
         assert!(connect(&mut wf, &c, "n1", "n4")
             .unwrap_err()
             .contains("do not connect"));
+    }
+
+    #[test]
+    fn a_github_repository_cannot_be_linked_to_a_machine_either_way() {
+        let (mut wf, c) = graph();
+        let repo = add_node(&mut wf, "integration.github_repo", 0.0, 300.0); // n5
+        for (from, to) in [(repo.as_str(), "n1"), ("n1", repo.as_str())] {
+            let error = connect(&mut wf, &c, from, to).unwrap_err();
+            assert!(error.contains("runs on no machine"), "{error}");
+            assert!(runs_on_refused(&wf, &c, from, to));
+        }
+        assert!(wf.edges.is_empty());
+        // Between actions it is an ordinary connection, and no machine is involved.
+        assert!(!runs_on_refused(&wf, &c, &repo, "n2"));
+        assert_eq!(
+            connect(&mut wf, &c, &repo, "n2").unwrap().kind,
+            EdgeKind::After
+        );
+        assert!(!runs_on_refused(&wf, &c, "n1", "n2"));
     }
 
     #[test]

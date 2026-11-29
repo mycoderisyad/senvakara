@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use senvakara_app::workflow::{Binding, EdgeKind, Node};
 use senvakara_app::{Catalog, Workflow, WorkflowProblem};
 
-use super::geometry::{curve, in_port, node_rect, out_port, View};
+use super::geometry::{in_port, node_rect, out_port, visible_curve, View};
 use crate::{WfEdge, WfModule, WfNode};
 
 /// A machine as the inventory knows it: name, colour and whether it can be reached now.
@@ -114,7 +114,10 @@ pub fn node_row(
             .and_then(|t| t.binding.as_ref())
             .and_then(|b| machines.of(b))
     };
+    // A GitHub node runs on no machine: its line is the repository, until it is asked.
+    let no_machine = module.is_some_and(super::repo::needs_no_machine);
     let detail = match (&machine, anchor) {
+        _ if no_machine => super::repo::card_line(node, None),
         (Some(m), _) => m.name.clone(),
         (None, true) if node.binding.is_some() => "No longer in the inventory".into(),
         (None, true) => "Not chosen".into(),
@@ -133,6 +136,8 @@ pub fn node_row(
             Some(m) => ("idle", m.state.clone()),
             None => ("attention", "Needs setup".into()),
         }
+    } else if no_machine {
+        ("idle", "Not checked yet".to_string())
     } else {
         ("idle", "Not run yet".into())
     };
@@ -178,7 +183,7 @@ pub fn last_run_state(status: &str, changed: Option<bool>) -> (&'static str, &'s
 
 /// One connection curve. "Runs on" links are drawn from the machine to the action, so a
 /// machine's actions fan out to its right; order links go from the earlier action.
-pub fn edge_row(wf: &Workflow, index: usize, view: &View) -> WfEdge {
+pub fn edge_row(wf: &Workflow, index: usize, view: &View, canvas: (f32, f32)) -> WfEdge {
     let e = &wf.edges[index];
     let (from, to) = match e.kind {
         EdgeKind::Target => (&e.to, &e.from),
@@ -187,16 +192,18 @@ pub fn edge_row(wf: &Workflow, index: usize, view: &View) -> WfEdge {
     let (Some(a), Some(b)) = (wf.node(from), wf.node(to)) else {
         return WfEdge::default();
     };
-    let c = curve(
+    let c = visible_curve(
         out_port(&node_rect(view, a.x, a.y)),
         in_port(&node_rect(view, b.x, b.y)),
         view.zoom,
+        canvas,
     );
     WfEdge {
         x: c.x,
         y: c.y,
         w: c.w,
         h: c.h,
+        dash: c.dash,
         commands: c.commands.into(),
         kind: match e.kind {
             EdgeKind::Target => "target",
@@ -204,6 +211,8 @@ pub fn edge_row(wf: &Workflow, index: usize, view: &View) -> WfEdge {
             EdgeKind::DependsOn => "depends_on",
         }
         .into(),
+        // Health is not part of the drawing; `App::workflows_edge_row` sets it.
+        down: false,
     }
 }
 
@@ -330,6 +339,35 @@ mod tests {
     }
 
     #[test]
+    fn a_repository_card_names_the_repository_and_needs_no_machine() {
+        let (mut wf, catalog, machines) = setup();
+        let id = add_node(&mut wf, "integration.github_repo", 0.0, 100.0);
+        let none = HashMap::new();
+        let view = View::default();
+        let card = |wf: &Workflow| {
+            let node = wf.node(&id).unwrap();
+            node_row(wf, node, &catalog, &machines, &none, &view, "")
+        };
+        let row = card(&wf);
+        assert_eq!(
+            (
+                row.detail.as_str(),
+                row.state_text.as_str(),
+                row.tone.as_str()
+            ),
+            ("Repository not set", "Not checked yet", "idle")
+        );
+        assert_eq!(row.kind, "Integration");
+        wf.nodes[2]
+            .params
+            .insert("repo".into(), serde_json::json!("octo-org/shop-api"));
+        wf.nodes[2]
+            .params
+            .insert("branch".into(), serde_json::json!("release/2.0"));
+        assert_eq!(card(&wf).detail, "octo-org/shop-api · release/2.0");
+    }
+
+    #[test]
     fn runs_on_links_are_drawn_from_the_machine() {
         let (mut wf, catalog, _) = setup();
         connect(&mut wf, &catalog, "n2", "n1").unwrap();
@@ -338,7 +376,7 @@ mod tests {
             pan_y: 0.0,
             zoom: 1.0,
         };
-        let e = edge_row(&wf, 0, &view);
+        let e = edge_row(&wf, 0, &view, (0.0, 0.0));
         assert_eq!(e.kind, "target");
         // Starts at the host's right edge (x 220), ends at the script's left edge (x 300).
         assert!(e.x <= 220.0 && e.x + e.w >= 300.0);

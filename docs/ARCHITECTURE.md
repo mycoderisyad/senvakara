@@ -8,7 +8,7 @@
 apps/senvakara   Slint UI: .slint files draw view models; Rust controllers own all state and logic
 crates/app       headless service layer (no UI toolkit): hosts, terminals, files, Android, mirroring,
                  remote desktop, workflows; session streams as callbacks, refresh hints on a broadcast channel
-crates/*         adapters (ssh, adb, pty, scrcpy), storage, secrets, metrics
+crates/*         adapters (ssh, adb, pty, scrcpy, github), storage, secrets, metrics, workflow
 ```
 
 In the Slint app the pieces a web view used to provide are native: terminal emulation (`alacritty_terminal`), H.264 decoding for mirroring (`openh264`, ADR-024) and the VNC client (`vnc-rs` directly over the SSH `direct-tcpip` channel, so no WebSocket bridge).
@@ -43,6 +43,7 @@ Android uses existing ADB permission and debugging models; no custom phone-side 
 - **Host agent:** reports capabilities/metrics/ADB devices, executes strictly authorized operations on the host; not an unrestricted remotely callable root shell.
 - **Protocol adapters:** SSH/SFTP, desktop sessions, ADB/scrcpy; independent state, cancellation and errors.
 - **Workflow engine:** planned DAG/sequential execution, validated targets, statuses and cancellation.
+- **GitHub (ADR-032):** `crates/adapters-github` is the one HTTPS client (blocking `ureq` over rustls, `api.github.com` plus the two device-flow sign-in addresses, no redirects); `crates/app` calls it on the blocking pool for the GitHub repository node (access check, newest commit and Actions run) and registers a Deploy from GitHub node's read-only deploy key from the PC. The token comes per call from the node's personal token or, else, from the GitHub account the app signed in to as a GitHub App (device flow, `crates/app/src/github/token.rs`; refreshed under one lock; references in `github_accounts`, the secrets in Credential Manager) and never reaches a host.
 
 ## 3. Host vs device vs route
 

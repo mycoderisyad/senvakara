@@ -6,6 +6,7 @@ import { Theme } from "../../theme.slint";
 import { Icon, IconButton } from "../../components/controls.slint";
 import { Button, Card, CheckBox, GroupTitle, Hint, Labeled, Notice, Segmented, Select, StatusMark, TextArea, TextField } from "../../components/widgets.slint";
 import { Workflows, WfControl, WfField, WfLink, WfProblem, WfRun } from "model.slint";
+import { RepositorySection } from "repository.slint";
 
 component Section inherits Card {
     in property <string> title;
@@ -311,6 +312,10 @@ export component WorkflowInspector inherits Rectangle {
                 items: Workflows.sel-problems;
             }
 
+            if root.node && Workflows.sel-upstream != "": Notice {
+                text: Workflows.sel-upstream;
+            }
+
             if root.node && Workflows.security-shown: Section {
                 title: "Security";
                 HorizontalLayout {
@@ -390,6 +395,8 @@ export component WorkflowInspector inherits Rectangle {
                     text: Workflows.service-remove-reason;
                 }
             }
+
+            if root.node && Workflows.repo-shown: RepositorySection { }
 
             if root.node: Section {
                 title: "Node";
@@ -570,6 +577,28 @@ export component WorkflowInspector inherits Rectangle {
                 }
                 ProblemList {
                     items: Workflows.problems;
+                }
+            }
+
+            if !root.node && Workflows.watch-shown: Section {
+                title: "Watch";
+                CheckBox {
+                    text: Workflows.watch-label;
+                    checked: Workflows.watch-on;
+                    toggled(on) => {
+                        Workflows.watch-toggled(on);
+                    }
+                }
+                Select {
+                    label: "How often";
+                    model: Workflows.watch-choices;
+                    index: Workflows.watch-index;
+                    picked(index) => {
+                        Workflows.watch-picked(index);
+                    }
+                }
+                Hint {
+                    text: Workflows.watch-status;
                 }
             }
 

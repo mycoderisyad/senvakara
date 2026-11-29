@@ -4,6 +4,7 @@
 
 import { Theme } from "../../theme.slint";
 import { Icon } from "../../components/controls.slint";
+import { Button } from "../../components/widgets.slint";
 import { Workflows, WfNode } from "model.slint";
 
 component NodeCard inherits Rectangle {
@@ -164,6 +165,9 @@ export component WorkflowCanvas inherits Rectangle {
 
     keys := FocusScope {
         key-pressed(event) => {
+            if event.modifiers.control {
+                return Workflows.canvas-shortcut(event.text) ? accept : reject;
+            }
             if event.text == Key.Delete || event.text == Key.Backspace {
                 Workflows.delete-selected();
                 return accept;
@@ -208,20 +212,25 @@ export component WorkflowCanvas inherits Rectangle {
         }
     }
 
-    Path {
-        x: 0;
+    // Thin rectangles, not one path: the software renderer rasterizes a path whole on every
+    // repaint that touches it, and the grid lies under everything (WF-IMPL-13).
+    for gx in Workflows.grid-x: Rectangle {
+        x: gx;
         y: 0;
-        width: 100%;
-        height: 100%;
-        viewbox-x: 0;
-        viewbox-y: 0;
-        viewbox-width: max(self.width / 1px, 1);
-        viewbox-height: max(self.height / 1px, 1);
-        commands: Workflows.grid;
-        stroke: Theme.ground;
-        stroke-width: 1px;
+        width: 1px;
+        height: parent.height;
+        background: Theme.ground;
     }
 
+    for gy in Workflows.grid-y: Rectangle {
+        x: 0;
+        y: gy;
+        width: parent.width;
+        height: 1px;
+        background: Theme.ground;
+    }
+
+    // Each connection's box holds the piece of its curve inside the canvas, cut by Rust.
     for edge in Workflows.edges: Rectangle {
         x: edge.x;
         y: edge.y;
@@ -232,26 +241,40 @@ export component WorkflowCanvas inherits Rectangle {
         if edge.kind == "target": Path {
             width: 100%;
             height: 100%;
-            viewbox-x: 0;
-            viewbox-y: 0;
-            viewbox-width: max(edge.w / 1px, 1);
-            viewbox-height: max(edge.h / 1px, 1);
+            // Rust's coordinates as they are: the default (contain) shrinks a thin box's
+            // curve to fit the stroke inside it, so a straight link fell short of its ports.
+            fit: ImageFit.preserve;
             commands: edge.commands;
             stroke: Theme.hairline-strong;
             stroke-width: 1.5px;
             stroke-dash-array: [6px, 4px];
+            stroke-dash-offset: edge.dash;
         }
 
-        if edge.kind != "target": Path {
+        if edge.kind != "target" && !edge.down: Path {
             width: 100%;
             height: 100%;
-            viewbox-x: 0;
-            viewbox-y: 0;
-            viewbox-width: max(edge.w / 1px, 1);
-            viewbox-height: max(edge.h / 1px, 1);
+            // Rust's coordinates as they are: the default (contain) shrinks a thin box's
+            // curve to fit the stroke inside it, so a straight link fell short of its ports.
+            fit: ImageFit.preserve;
             commands: edge.commands;
             stroke: edge.kind == "depends_on" ? Theme.info : Theme.text-faint;
             stroke-width: 2px;
+        }
+
+        // A service that was not running at its last check: dotted as well as coloured, so
+        // it never rests on colour alone (WF-IMPL-09).
+        if edge.down: Path {
+            width: 100%;
+            height: 100%;
+            // Rust's coordinates as they are: the default (contain) shrinks a thin box's
+            // curve to fit the stroke inside it, so a straight link fell short of its ports.
+            fit: ImageFit.preserve;
+            commands: edge.commands;
+            stroke: Theme.warning;
+            stroke-width: 2px;
+            stroke-dash-array: [2px, 4px];
+            stroke-dash-offset: edge.dash;
         }
     }
 
@@ -260,10 +283,7 @@ export component WorkflowCanvas inherits Rectangle {
         y: Workflows.preview.y;
         width: Workflows.preview.w;
         height: Workflows.preview.h;
-        viewbox-x: 0;
-        viewbox-y: 0;
-        viewbox-width: max(Workflows.preview.w / 1px, 1);
-        viewbox-height: max(Workflows.preview.h / 1px, 1);
+        fit: ImageFit.preserve;
         commands: Workflows.preview.commands;
         stroke: Theme.accent;
         stroke-width: 2px;
@@ -274,6 +294,41 @@ export component WorkflowCanvas inherits Rectangle {
         zoom: Workflows.zoom;
         grabbed => {
             keys.focus();
+        }
+    }
+
+    // Canvas tools, over the cards in the top-right corner (the page toolbar is full at 1280 px).
+    // Auto layout arranges the cards by run order, one lane per machine (Ctrl+L); Undo layout
+    // puts them back until another change is made (Ctrl+Z) (WF-IMPL-12).
+    if !Workflows.empty: Rectangle {
+        x: parent.width - self.width - Theme.space-3;
+        y: Theme.space-3;
+        width: tools.preferred-width;
+        height: tools.preferred-height;
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.hairline-strong;
+
+        tools := HorizontalLayout {
+            padding: Theme.space-1;
+            spacing: Theme.space-1;
+            Button {
+                text: "Auto layout";
+                kind: "ghost";
+                clicked => {
+                    Workflows.auto-layout();
+                    keys.focus();
+                }
+            }
+            if Workflows.layout-undo: Button {
+                text: "Undo layout";
+                kind: "ghost";
+                clicked => {
+                    Workflows.undo-layout();
+                    keys.focus();
+                }
+            }
         }
     }
 }

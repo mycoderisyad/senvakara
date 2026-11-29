@@ -34,23 +34,73 @@ pub(crate) enum FileEvent {
     Dropped(std::path::PathBuf),
 }
 
-/// Hear about files dragged onto `window` from Explorer. Slint 1.18.1 has `DropArea` for drags
-/// that start inside the app, but its winit backend does not hand drops from other programs
-/// to it, so they are read from the winit window events instead. The events go on to Slint
-/// untouched. With a backend other than winit nothing is reported.
+/// Hear about files dragged onto `window` from Explorer, and about the window being moved or
+/// resized (`placed`). Slint 1.18.1 has `DropArea` for drags that start inside the app, but its
+/// winit backend does not hand drops from other programs to it, so they are read from the winit
+/// window events instead. Minimising and restoring on Windows arrive only as a move or resize
+/// (winit has no occlusion event there), and a `changed minimized` handler in Slint was not
+/// called on a restore (seen 2026-11-27), so `placed` is how the app learns of both; it then
+/// asks [`is_minimized`]. The events
+/// go on to Slint untouched. With a backend other than winit nothing is reported.
 ///
-/// `handler` runs on the UI thread, inside the event loop: it should only note the event.
-pub(crate) fn on_file_events(window: &slint::Window, handler: impl Fn(FileEvent) + 'static) {
+/// Both handlers run on the UI thread, inside the event loop: they should only note the event.
+pub(crate) fn on_window_events(
+    window: &slint::Window,
+    files: impl Fn(FileEvent) + 'static,
+    placed: impl Fn() + 'static,
+) {
     use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
     window.on_winit_window_event(move |_, event| {
         match event {
-            WindowEvent::HoveredFile(_) => handler(FileEvent::Hovered),
-            WindowEvent::HoveredFileCancelled => handler(FileEvent::Left),
-            WindowEvent::DroppedFile(path) => handler(FileEvent::Dropped(path.clone())),
+            WindowEvent::HoveredFile(_) => files(FileEvent::Hovered),
+            WindowEvent::HoveredFileCancelled => files(FileEvent::Left),
+            WindowEvent::DroppedFile(path) => files(FileEvent::Dropped(path.clone())),
+            WindowEvent::Resized(_) | WindowEvent::Moved(_) => placed(),
             _ => {}
         }
         EventResult::Propagate
     });
+}
+
+/// Whether the window is minimised, asked of winit itself (Slint's own flag can lag behind a
+/// restore). False when it cannot tell.
+pub(crate) fn is_minimized(window: &slint::Window) -> bool {
+    use slint::winit_030::WinitWindowAccessor;
+    window
+        .with_winit_window(|w| w.is_minimized())
+        .flatten()
+        .unwrap_or_else(|| window.is_minimized())
+}
+
+/// Whether `url` is a page on github.com that may be opened in the user's browser: it starts
+/// with `https://github.com/` and holds only visible ASCII without a quote, so the address the
+/// OS receives is one plain argument.
+pub(crate) fn is_github_url(url: &str) -> bool {
+    url.starts_with("https://github.com/") && url.bytes().all(|b| b.is_ascii_graphic() && b != b'"')
+}
+
+/// Opens a github.com page in the user's default browser. Anything else is refused. The OS
+/// handler is started with the address as one argument, never through a shell string.
+pub(crate) fn open_github_page(url: &str) -> Result<(), String> {
+    if !is_github_url(url) {
+        return Err("Senvakara opens only pages on github.com in the browser.".into());
+    }
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = std::process::Command::new("rundll32");
+        command.args(["url.dll,FileProtocolHandler", url]);
+        command
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(url);
+        command
+    };
+    command
+        .spawn()
+        .map(drop)
+        .map_err(|_| format!("Could not open the browser. Open {url} yourself."))
 }
 
 /// Puts the per-file events of one drag back together: whether files are being held over the
@@ -111,5 +161,28 @@ mod tests {
         assert!(drops.ended());
         assert!(!drops.ended());
         assert!(drops.hovered());
+    }
+
+    #[test]
+    fn only_pages_on_github_com_may_be_opened() {
+        assert!(is_github_url("https://github.com/login/device"));
+        assert!(is_github_url(
+            "https://github.com/apps/senvakara/installations/new"
+        ));
+        assert!(!is_github_url("http://github.com/login/device"));
+        assert!(!is_github_url("https://github.com.evil.example/login"));
+        assert!(!is_github_url("https://github.com"));
+        assert!(!is_github_url("https://gist.github.com/x"));
+        assert!(!is_github_url("file:///C:/Windows/System32/calc.exe"));
+        assert!(!is_github_url(""));
+        assert!(!is_github_url("https://github.com/a b"));
+        assert!(!is_github_url("https://github.com/a\"\" --flag"));
+        assert!(!is_github_url("https://github.com/a\nb"));
+    }
+
+    #[test]
+    fn a_refused_address_is_never_handed_to_the_os() {
+        let error = open_github_page("https://example.com/").unwrap_err();
+        assert!(error.contains("github.com"));
     }
 }

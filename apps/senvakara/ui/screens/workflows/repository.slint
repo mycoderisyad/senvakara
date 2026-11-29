@@ -1,0 +1,52 @@
+// The Repository section of the inspector (WF-IMPL-17, ADR-032): what GitHub last said about the
+// selected repository node, under the GitHub account block. It is read-only and asked from this
+// PC, so there is no Remove, no host and no sudo here.
+
+import { Theme } from "../../theme.slint";
+import { Button, Card, GroupTitle, Hint, StatusMark } from "../../components/widgets.slint";
+import { Workflows } from "model.slint";
+import { AccountBlock } from "account.slint";
+
+export component RepositorySection inherits Card {
+    gap: Theme.space-3;
+
+    GroupTitle {
+        text: "Repository";
+    }
+
+    AccountBlock { }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            StatusMark {
+                tone: Workflows.repo-tone;
+                text: Workflows.repo-state;
+            }
+        }
+        Button {
+            text: Workflows.repo-busy ? "Checking..." : "Refresh";
+            kind: "ghost";
+            enabled: !Workflows.repo-busy && Workflows.repo-reason == "";
+            reason: Workflows.repo-reason;
+            clicked => {
+                Workflows.repo-refresh();
+            }
+        }
+    }
+    if Workflows.repo-commit != "": Hint {
+        text: Workflows.repo-commit;
+        ink: Theme.text;
+    }
+    if Workflows.repo-ci != "": Hint {
+        text: Workflows.repo-ci;
+    }
+    if Workflows.repo-detail != "": Hint {
+        text: Workflows.repo-detail;
+    }
+    if Workflows.repo-reason != "": Hint {
+        text: Workflows.repo-reason;
+    }
+}

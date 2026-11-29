@@ -1,5 +1,5 @@
 //! Files dragged from Windows Explorer onto the window. The window hears about them as a whole
-//! (`platform::on_file_events`); this module decides which part of the app takes them, shows
+//! (`platform::on_window_events`); this module decides which part of the app takes them, shows
 //! that part that files are held over it, and hands it the paths of a drop.
 //!
 //! To add a consumer: give it a [`Target`], name when it is on screen in [`target`], and
@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use slint::ComponentHandle;
 
-use crate::platform::{on_file_events, FileEvent};
+use crate::platform::{on_window_events, FileEvent};
 use crate::{App, Confirm, Keychain, Nav, Palette, Wireless};
 
 /// The part of the app that takes dropped files.
@@ -35,12 +35,25 @@ pub fn target(on_home: bool, section: &str, files: bool, modal: bool) -> Option<
 }
 
 impl App {
+    /// Files dropped from Explorer, and (the same winit hook) the window being minimised or
+    /// restored, which starts or stops Workflows Watch (ADR-034).
     pub fn init_file_drops(self: &Rc<Self>, ui: &crate::MainWindow) {
-        on_file_events(ui.window(), |event| {
-            if let Some(app) = crate::app() {
-                app.file_event(event);
-            }
-        });
+        on_window_events(
+            ui.window(),
+            |event| {
+                if let Some(app) = crate::app() {
+                    app.file_event(event);
+                }
+            },
+            || {
+                // After the event, so the window's new state is settled.
+                slint::Timer::single_shot(std::time::Duration::ZERO, || {
+                    if let Some(app) = crate::app() {
+                        app.workflows_watch_sync();
+                    }
+                });
+            },
+        );
     }
 
     fn file_drop_target(&self) -> Option<Target> {

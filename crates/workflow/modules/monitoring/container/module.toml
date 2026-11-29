@@ -1,0 +1,16 @@
+id = "monitoring.container"
+name = "Docker container"
+category = "monitoring"
+summary = "Reports a Docker container's state and, if it has one, its own health check. Installs nothing and never uses sudo, so the signed-in user must be allowed to talk to Docker (the docker group); otherwise the state reads Unknown."
+version = 1
+executor = "ssh_script"
+os = ["debian>=12", "ubuntu>=22.04"]
+timeout_secs = 60
+docs_url = "https://docs.docker.com/reference/cli/docker/inspect/"
+
+[[params]]
+name = "name"
+label = "Container"
+kind = "container_name"
+required = true
+help = "The container's name or id as docker ps shows it. Quick Install apps are named sv-<app>-<service>-1, for example sv-adminer-adminer-1."

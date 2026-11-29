@@ -1,0 +1,180 @@
+// The GitHub account block at the top of the Repository section (ADR-032, point 2): signed out,
+// waiting for the user to enter a code on GitHub, or signed in. Rust decides which of the four
+// the block is (`block`) and words every line; this file only draws and forwards.
+
+import { Theme } from "../../theme.slint";
+import { Button, Hint, Notice, Select, StatusMark } from "../../components/widgets.slint";
+
+export global GithubAccount {
+    // "out" (sign in), "unavailable" (not set up in this build), "signing" (waiting for the
+    // code to be entered on GitHub) or "in".
+    in property <string> block;
+    // The sentence of "out" and "unavailable".
+    in property <string> lead;
+    // "Sign in with GitHub" is pressed and the code has not arrived yet.
+    in property <bool> starting;
+    // The code to enter on GitHub, and the line that says what happens now.
+    in property <string> code;
+    in property <string> waiting;
+    // The code was copied.
+    in property <bool> copied;
+    // "Signed in as octocat until 2027-05-01"
+    in property <string> signed-in-text;
+    // The App can be installed on repositories: a link is known.
+    in property <bool> can-install;
+    in property <string> install-note;
+    // The node keeps a personal access token that wins over the account.
+    in property <string> token-line;
+    // Why the last step failed, or that a sign-in was cancelled; "" when nothing to say.
+    in property <string> note;
+    // The repository list of the signed-in account: loading, failed or empty as a sentence,
+    // and the choices (the first entry is the prompt, which stays shown).
+    in property <bool> listing;
+    in property <string> list-text;
+    in property <[string]> choices;
+
+    callback sign-in();
+    callback cancel();
+    callback copy-code();
+    callback open-github();
+    callback install();
+    callback sign-out();
+    callback list-repositories();
+    callback repository-picked(index: int);
+}
+
+export component AccountBlock inherits VerticalLayout {
+    spacing: Theme.space-3;
+
+    if GithubAccount.block == "out" || GithubAccount.block == "unavailable": Hint {
+        text: GithubAccount.lead;
+    }
+    if GithubAccount.block == "out": HorizontalLayout {
+        alignment: start;
+        Button {
+            text: GithubAccount.starting ? "Starting..." : "Sign in with GitHub";
+            kind: "primary";
+            enabled: !GithubAccount.starting;
+            clicked => {
+                GithubAccount.sign-in();
+            }
+        }
+    }
+
+    if GithubAccount.block == "signing": VerticalLayout {
+        spacing: Theme.space-2;
+        Rectangle {
+            height: 52px;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.hairline-strong;
+            background: Theme.field;
+            // Read-only text can still be selected and copied by hand.
+            TextInput {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                read-only: true;
+                single-line: true;
+                text: GithubAccount.code;
+                color: Theme.text;
+                font-size: Theme.text-display;
+                font-weight: Theme.weight-strong;
+                font-family: Theme.mono;
+                selection-background-color: Theme.accent.with-alpha(0.35);
+                selection-foreground-color: Theme.text;
+                accessible-label: "GitHub code";
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            alignment: start;
+            Button {
+                text: GithubAccount.copied ? "Copied" : "Copy code";
+                clicked => {
+                    GithubAccount.copy-code();
+                }
+            }
+            Button {
+                text: "Open GitHub";
+                clicked => {
+                    GithubAccount.open-github();
+                }
+            }
+        }
+        Hint {
+            text: GithubAccount.waiting;
+        }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: "Cancel";
+                kind: "ghost";
+                clicked => {
+                    GithubAccount.cancel();
+                }
+            }
+        }
+    }
+
+    if GithubAccount.block == "in": VerticalLayout {
+        spacing: Theme.space-2;
+        HorizontalLayout {
+            alignment: start;
+            StatusMark {
+                tone: "live";
+                text: GithubAccount.signed-in-text;
+            }
+        }
+        if GithubAccount.can-install: Hint {
+            text: GithubAccount.install-note;
+        }
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            alignment: start;
+            if GithubAccount.can-install: Button {
+                text: "Install on repositories...";
+                clicked => {
+                    GithubAccount.install();
+                }
+            }
+            Button {
+                text: "Sign out...";
+                kind: "ghost";
+                clicked => {
+                    GithubAccount.sign-out();
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: GithubAccount.listing ? "Loading..." : "Choose repository...";
+                enabled: !GithubAccount.listing;
+                clicked => {
+                    GithubAccount.list-repositories();
+                }
+            }
+        }
+        if GithubAccount.list-text != "": Hint {
+            text: GithubAccount.list-text;
+        }
+        if GithubAccount.choices.length > 1: Select {
+            label: "Repository of the GitHub App";
+            model: GithubAccount.choices;
+            index: 0;
+            picked(index) => {
+                GithubAccount.repository-picked(index);
+            }
+        }
+    }
+
+    if GithubAccount.token-line != "": Hint {
+        text: GithubAccount.token-line;
+    }
+    if GithubAccount.note != "": Notice {
+        text: GithubAccount.note;
+    }
+}

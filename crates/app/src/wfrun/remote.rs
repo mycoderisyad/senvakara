@@ -54,6 +54,8 @@ const CHECK_NEEDS_APPLY: u32 = 10;
 const DRAIN: Duration = Duration::from_secs(10);
 /// Longest wait for one SFTP step (open, folder, upload, cleanup).
 const SFTP_TIMEOUT: Duration = Duration::from_secs(30);
+/// Standard output kept when a caller wants it (`key.sh`); the log has all.
+const MAX_CAPTURE: usize = 64 * 1024;
 
 const SUDO: [&str; 6] = ["sudo", "-k", "-S", "-p", "", "--"];
 
@@ -268,10 +270,8 @@ pub(crate) async fn run_node(
     let secrets = node_secrets::resolve(ctx, node).await?;
     let settings = preamble(&without_secrets(&node.params), &BTreeMap::new())
         .map_err(|e| err(ErrorCode::InvalidInput, e))?;
+    let source = super::source::source_head(&ctx.graph, node)?;
     let timeout = Duration::from_secs(module.manifest.timeout_secs.into());
-    let apply = script_text(&node.id, ctx, &node.module, "apply.sh")
-        .ok_or_else(|| err(ErrorCode::InvalidInput, "this step has no apply script"))?;
-    let check = script_text(&node.id, ctx, &node.module, "check.sh");
 
     let Hosts {
         by_id,
@@ -280,6 +280,12 @@ pub(crate) async fn run_node(
     } = hosts;
     let host = prepare(ctx, by_id, host_id).await?;
     check_os(host, module).await?;
+    if module.is_monitor() {
+        return super::health::monitor_step(ctx, host, node, &ctx.title(&node.id)).await;
+    }
+    let apply = script_text(&node.id, ctx, &node.module, "apply.sh")
+        .ok_or_else(|| err(ErrorCode::InvalidInput, "this step has no apply script"))?;
+    let check = script_text(&node.id, ctx, &node.module, "check.sh");
     if node.needs_root {
         check_sudo(ctx, host).await?;
     }
@@ -290,7 +296,7 @@ pub(crate) async fn run_node(
         guard::unit_name(&ctx.run_id, *guards)
     });
     let head = format!(
-        "{settings}{}{module_dir}",
+        "{settings}{source}{}{module_dir}",
         session_exports(
             &host.session,
             unit.as_deref().map(guard::guard_dir).as_deref()
@@ -302,10 +308,19 @@ pub(crate) async fn run_node(
         (file, *scripts)
     };
 
+    let key = script_text(&node.id, ctx, &node.module, "key.sh");
+    if let (Some(key), Some(_)) = (key, &module.manifest.source) {
+        let (_, n) = script("key.sh");
+        super::source::register_deploy_key(
+            ctx, host, node, n, &head, &key, &title, timeout, &secrets,
+        )
+        .await?;
+    }
+
     if let Some(check) = &check {
         let (file, n) = script("check.sh");
         let code = run_script(
-            ctx, host, node, file, n, &head, check, &title, timeout, &secrets,
+            ctx, host, node, file, n, &head, check, &title, timeout, &secrets, None,
         );
         match code.await? {
             0 => {
@@ -339,7 +354,7 @@ pub(crate) async fn run_node(
     let mut applied = async {
         let (file, n) = script("apply.sh");
         let code = run_script(
-            ctx, host, node, file, n, &head, &apply, &title, timeout, &secrets,
+            ctx, host, node, file, n, &head, &apply, &title, timeout, &secrets, None,
         )
         .await?;
         if code != 0 {
@@ -351,7 +366,7 @@ pub(crate) async fn run_node(
         if let Some(check) = &check {
             let (file, n) = script("check.sh");
             let code = run_script(
-                ctx, host, node, file, n, &head, check, &title, timeout, &secrets,
+                ctx, host, node, file, n, &head, check, &title, timeout, &secrets, None,
             )
             .await?;
             if code != 0 {
@@ -436,7 +451,8 @@ pub(super) async fn upload_module_files(
     Ok(format!("export SV_MODULE_DIR={}\n", shell_quote(&dir)))
 }
 
-/// Uploads and runs one script; returns its exit status.
+/// Uploads and runs one script; returns its exit status. With `stdout`, its
+/// standard output is also kept there (bounded).
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_script(
     ctx: &RunCtx,
@@ -449,6 +465,7 @@ pub(super) async fn run_script(
     title: &str,
     timeout: Duration,
     secrets: &NodeSecrets,
+    mut stdout: Option<&mut Vec<u8>>,
 ) -> CmdResult<u32> {
     let stem = format!("{}-{n}-{}", node.id, file.trim_end_matches(".sh"));
     let path = format!("{}/{stem}.sh", host.dir);
@@ -523,7 +540,12 @@ pub(super) async fn run_script(
             },
             ctx.cancel_rx.clone(),
             |event| match event {
-                ExecEvent::Stdout(b) => log.push(false, &b),
+                ExecEvent::Stdout(b) => {
+                    if let Some(out) = stdout.as_deref_mut().filter(|o| o.len() < MAX_CAPTURE) {
+                        out.extend_from_slice(&b);
+                    }
+                    log.push(false, &b)
+                }
                 ExecEvent::Stderr(b) => log.push(true, &b),
             },
             move || async move {

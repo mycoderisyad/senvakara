@@ -8,6 +8,7 @@
 //! by side is a later step; the order is already valid for it.
 
 mod device;
+mod github;
 mod guard;
 pub(crate) mod health;
 mod host;
@@ -15,6 +16,7 @@ mod log;
 mod remote;
 mod remove;
 pub(crate) mod secrets;
+mod source;
 
 use crate::flow::FlowEvent;
 use crate::logging;
@@ -117,6 +119,30 @@ impl RunCtx {
 
 fn invalid(message: impl Into<String>) -> CoreError {
     CoreError::new(ErrorCode::InvalidInput, message)
+}
+
+/// Which part of the engine carries out a step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Route {
+    Remove,
+    Remote,
+    Device,
+    Wait,
+    Github,
+    Unsupported,
+}
+
+/// The part that carries out a step of `executor`; `removing` is a Remove.
+fn route(executor: Option<Executor>, removing: bool) -> Route {
+    match executor {
+        Some(Executor::SshScript) if removing => Route::Remove,
+        Some(Executor::SshScript) => Route::Remote,
+        Some(Executor::Adb | Executor::LocalFlutter) => Route::Device,
+        Some(Executor::Builtin) => Route::Wait,
+        // It refuses a Remove itself, with a sentence.
+        Some(Executor::Github) => Route::Github,
+        Some(Executor::Anchor) | None => Route::Unsupported,
+    }
 }
 
 /// Checks and starts a run; returns its id. Steps, log lines and the final
@@ -310,14 +336,13 @@ async fn execute(ctx: &RunCtx, plan: &senvakara_workflow::Plan) -> (&'static str
         step(ctx, i, node, "running", None);
         let module = catalog().get(&node.module);
         let executor = module.map(|m| m.manifest.executor);
-        let result = match executor {
-            Some(Executor::SshScript) if ctx.removing.is_some() => {
-                remove::remove_node(ctx, &mut hosts, node).await
-            }
-            Some(Executor::SshScript) => remote::run_node(ctx, &mut hosts, node).await,
-            Some(Executor::Adb) | Some(Executor::LocalFlutter) => device::run_node(ctx, node).await,
-            Some(Executor::Builtin) => wait(ctx, node).await,
-            _ => Err(invalid(format!("{} cannot run", node.module))),
+        let result = match route(executor, ctx.removing.is_some()) {
+            Route::Remove => remove::remove_node(ctx, &mut hosts, node).await,
+            Route::Remote => remote::run_node(ctx, &mut hosts, node).await,
+            Route::Device => device::run_node(ctx, node).await,
+            Route::Wait => wait(ctx, node).await,
+            Route::Github => github::run_node(ctx, node).await,
+            Route::Unsupported => Err(invalid(format!("{} cannot run", node.module))),
         };
         match result {
             Ok(outcome) => {
@@ -386,4 +411,31 @@ async fn wait(ctx: &RunCtx, node: &CheckedNode) -> CmdResult<Outcome> {
         changed: None,
         exit_code: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_github_repository_step_goes_to_the_github_call_even_in_a_remove() {
+        let executor = catalog()
+            .get("integration.github_repo")
+            .map(|m| m.manifest.executor);
+        assert_eq!(executor, Some(Executor::Github));
+        assert_eq!(route(executor, false), Route::Github);
+        assert_eq!(route(executor, true), Route::Github);
+    }
+
+    #[test]
+    fn host_steps_apply_or_remove_and_unknown_modules_cannot_run() {
+        let deploy = catalog()
+            .get("deployment.github_deploy")
+            .map(|m| m.manifest.executor);
+        assert_eq!(route(deploy, false), Route::Remote);
+        assert_eq!(route(deploy, true), Route::Remove);
+        assert_eq!(route(Some(Executor::Builtin), false), Route::Wait);
+        assert_eq!(route(Some(Executor::Adb), false), Route::Device);
+        assert_eq!(route(None, false), Route::Unsupported);
+    }
 }

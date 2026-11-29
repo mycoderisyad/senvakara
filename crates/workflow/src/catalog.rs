@@ -38,6 +38,7 @@ impl Catalog {
                 files,
             })?;
         }
+        crate::source::check_catalog(&catalog)?;
         Ok(catalog)
     }
 
@@ -119,6 +120,7 @@ mod tests {
             params: Vec::new(),
             docs_url: None,
             guard: None,
+            source: None,
         };
         let module = |executor, files: &[(&str, &str)]| Module {
             manifest: manifest(executor),
@@ -229,6 +231,61 @@ mod tests {
     }
 
     #[test]
+    fn monitoring_modules_only_report() {
+        let catalog = Catalog::bundled().unwrap();
+        let monitors: Vec<&str> = catalog.by_category()[&Category::Monitoring]
+            .iter()
+            .map(|m| m.manifest.id.as_str())
+            .collect();
+        for id in [
+            "monitoring.systemd_unit",
+            "monitoring.http",
+            "monitoring.tcp_port",
+            "monitoring.disk",
+            "monitoring.container",
+        ] {
+            assert!(monitors.contains(&id), "{id} missing");
+            let m = catalog.get(id).unwrap();
+            assert!(m.is_monitor() && m.has_health(), "{id}");
+            assert!(m.manifest.needs.is_empty(), "{id} asks for nothing");
+            assert_eq!(m.manifest.os, ["debian>=12", "ubuntu>=22.04"], "{id}");
+        }
+
+        let monitor = |files: &[&str]| {
+            let mut m = catalog_module("monitoring.example");
+            m.manifest.category = Category::Monitoring;
+            m.manifest.needs.clear();
+            m.files = files
+                .iter()
+                .map(|f| (f.to_string(), String::new()))
+                .collect();
+            m
+        };
+        let mut c = Catalog::default();
+        assert!(c.insert(monitor(&["health.sh", "apply.sh"])).is_err());
+        assert!(c.insert(monitor(&[])).is_err(), "health.sh is required");
+        let mut root = monitor(&["health.sh"]);
+        root.manifest.needs = vec![crate::Permission::Root];
+        assert!(c.insert(root).is_err(), "no sudo");
+        let mut secret = monitor(&["health.sh"]);
+        secret.manifest.params = vec![crate::ParamSpec {
+            name: "token".into(),
+            label: "Token".into(),
+            kind: crate::ParamKind::Secret,
+            required: false,
+            default: None,
+            min: None,
+            max: None,
+            options: Vec::new(),
+            max_len: None,
+            suffix: None,
+            help: None,
+        }];
+        assert!(c.insert(secret).is_err(), "no secrets");
+        c.insert(monitor(&["health.sh", "notes.txt"])).unwrap();
+    }
+
+    #[test]
     fn os_release_gives_id_and_version() {
         let text = "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\n\
                     VERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\n";
@@ -257,6 +314,7 @@ mod tests {
             params: Vec::new(),
             docs_url: None,
             guard: None,
+            source: None,
         };
         Module {
             manifest,

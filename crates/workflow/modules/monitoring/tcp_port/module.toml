@@ -1,0 +1,30 @@
+id = "monitoring.tcp_port"
+name = "TCP port"
+category = "monitoring"
+summary = "Checks from the host that a TCP port accepts a connection, then closes it again without sending anything. Installs nothing and needs no sudo."
+version = 1
+executor = "ssh_script"
+os = ["debian>=12", "ubuntu>=22.04"]
+timeout_secs = 60
+docs_url = "https://www.gnu.org/software/bash/manual/html_node/Redirections.html"
+
+[[params]]
+name = "host"
+label = "Address"
+kind = "hostname"
+default = "127.0.0.1"
+help = "Reached from the host: 127.0.0.1 is the host itself. A name or an IPv4 address."
+
+[[params]]
+name = "port"
+label = "Port"
+kind = "port"
+required = true
+
+[[params]]
+name = "timeout"
+label = "Timeout (seconds)"
+kind = "int"
+default = 3
+min = 1
+max = 15

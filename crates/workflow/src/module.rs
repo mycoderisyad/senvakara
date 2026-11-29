@@ -9,9 +9,12 @@ const DEFAULT_TIMEOUT_SECS: u32 = 600;
 const MAX_TIMEOUT_SECS: u32 = 3 * 60 * 60;
 
 /// Script files a module may carry, in the order a run uses them.
-/// `rollback.sh` belongs to guarded modules: the host runs it by itself when
-/// Senvakara cannot sign in again after the change (see [`Guard`]).
-pub const SCRIPT_FILES: [&str; 5] = [
+/// `key.sh` belongs to modules with a [`Manifest::source`]: it makes the
+/// deploy key before `check.sh` runs (ADR-032). `rollback.sh` belongs to
+/// guarded modules: the host runs it by itself when Senvakara cannot sign in
+/// again after the change (see [`Guard`]).
+pub const SCRIPT_FILES: [&str; 6] = [
+    "key.sh",
     "check.sh",
     "apply.sh",
     "health.sh",
@@ -58,6 +61,11 @@ pub struct Manifest {
     /// Set for changes that can lock the user out (SSH, firewall).
     #[serde(default)]
     pub guard: Option<Guard>,
+    /// The module id of the node this one takes its source from, through
+    /// one "uses the service of" connection (ADR-032): the Deploy from
+    /// GitHub node names the GitHub repository module.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// Anti-lockout for a change to SSH or the firewall (plan WF §4): before
@@ -132,6 +140,9 @@ pub enum Executor {
     LocalFlutter,
     /// Done by Senvakara itself (waiting).
     Builtin,
+    /// Calls to the GitHub API, made by Senvakara from this PC (ADR-032);
+    /// runs nothing on a machine.
+    Github,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
@@ -164,11 +175,17 @@ impl Executor {
     /// The anchors a node with this executor may run on.
     pub fn runs_on(self) -> &'static [BindKind] {
         match self {
-            Self::Anchor => &[],
+            Self::Anchor | Self::Github => &[],
             Self::SshScript => &[BindKind::Host],
             Self::Adb | Self::LocalFlutter => &[BindKind::Device],
             Self::Builtin => &[BindKind::Host, BindKind::LocalPc, BindKind::Device],
         }
+    }
+
+    /// Whether a node with this executor must be connected to the machine it
+    /// runs on. A GitHub node needs none: Senvakara asks GitHub itself.
+    pub fn needs_target(self) -> bool {
+        !matches!(self, Self::Anchor | Self::Github)
     }
 }
 
@@ -245,6 +262,18 @@ pub enum ParamKind {
     /// Ports to open, such as `80/tcp, 443/tcp, 51820/udp`; a bare number
     /// means both protocols.
     PortList,
+    /// An `http://` or `https://` address without a user name or password.
+    Url,
+    /// A systemd unit name such as `nginx.service`.
+    SystemdUnit,
+    /// A Docker container name or id.
+    ContainerName,
+    /// An absolute path on the Linux host (`/var/lib`), typed, not browsed.
+    HostPath,
+    /// A GitHub repository as `owner/name`.
+    GithubRepo,
+    /// A git branch name such as `main` or `release/2.0`.
+    GitBranch,
 }
 
 /// A manifest with the files that ship next to it.
@@ -277,6 +306,12 @@ impl Module {
     /// Whether the module can report the health of what it installed.
     pub fn has_health(&self) -> bool {
         self.files.contains_key("health.sh")
+    }
+
+    /// A monitoring node (WF-IMPL-10): it installs nothing and only reports, through
+    /// `health.sh`, on something already on the host.
+    pub fn is_monitor(&self) -> bool {
+        self.manifest.category == Category::Monitoring
     }
 }
 
@@ -348,6 +383,17 @@ pub(crate) fn check_manifest(m: &Manifest, files: &BTreeMap<String, String>) -> 
             return Err(format!("module {}: unexpected script {name}", m.id));
         }
     }
+    crate::source::check_manifest(m, files)?;
+    let runs_nothing = m.guard.is_none()
+        && m.root_switch.is_none()
+        && !m.user_scripts
+        && !m.needs.contains(&Permission::Root);
+    if m.executor == Executor::Github && !runs_nothing {
+        return Err(format!(
+            "module {}: a github module runs nothing on a machine (no guard, root, root_switch or user_scripts)",
+            m.id
+        ));
+    }
     if let Some(guard) = &m.guard {
         check_guard(m, guard, files)?;
     } else if files.contains_key("rollback.sh") {
@@ -355,6 +401,9 @@ pub(crate) fn check_manifest(m: &Manifest, files: &BTreeMap<String, String>) -> 
             "module {}: rollback.sh needs a [guard] section",
             m.id
         ));
+    }
+    if m.category == Category::Monitoring {
+        return check_monitor(m, files);
     }
     let has_apply = files.contains_key("apply.sh");
     match m.executor {
@@ -369,6 +418,37 @@ pub(crate) fn check_manifest(m: &Manifest, files: &BTreeMap<String, String>) -> 
         )),
         _ => Ok(()),
     }
+}
+
+/// A monitoring module only reports: a bundled `health.sh` and nothing else that runs, no
+/// permission to ask for (it never uses sudo) and no secret setting (a probe never gets one).
+fn check_monitor(m: &Manifest, files: &BTreeMap<String, String>) -> Result<(), String> {
+    let scripts: Vec<&str> = files
+        .keys()
+        .map(String::as_str)
+        .filter(|f| f.ends_with(".sh"))
+        .collect();
+    let only_health = scripts == ["health.sh"];
+    let plain = m.executor == Executor::SshScript && !m.user_scripts && m.guard.is_none();
+    if !only_health || !plain {
+        return Err(format!(
+            "module {}: a monitoring module is an ssh_script module with health.sh only",
+            m.id
+        ));
+    }
+    if !m.needs.is_empty() || m.root_switch.is_some() {
+        return Err(format!(
+            "module {}: a monitoring module needs no permissions",
+            m.id
+        ));
+    }
+    if m.params.iter().any(|p| p.kind == ParamKind::Secret) {
+        return Err(format!(
+            "module {}: a monitoring module takes no secrets",
+            m.id
+        ));
+    }
+    Ok(())
 }
 
 fn check_guard(

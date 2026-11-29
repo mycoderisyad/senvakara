@@ -87,6 +87,10 @@ Numbers are **targets requiring revision after measured baseline**, not an SLA. 
 
 CI candidate: Rust fmt/clippy/tests, TS typecheck/lint/tests, migration test, dependency checks. Separate hardware test pipeline/manual checklist; absence of phone hardware is a **not tested** result, not pass.
 
+GitHub client (WF-IMPL-14, ADR-032): its unit tests run without the network. The one check against real GitHub is manual and needs a real fine-grained token: `cargo run -p senvakara-app --example wf_github_probe`, with `SV_GITHUB_REPO` (`owner/name`) and `SV_GITHUB_TOKEN` set in the environment (never as arguments; the token is not printed), optional `SV_GITHUB_BRANCH` (default `main`) and `SV_GITHUB_ADD_KEY` (a public key line to register read-only; it is the only thing the probe changes, and the key is then removed on GitHub by hand). It prints the repository, the branch's newest commit (asked twice, the second from the ETag cache), the newest Actions run and the deploy keys. Not run yet.
+
+GitHub sign-in (WF-IMPL-18, ADR-032) cannot be automated; its unit tests use a fake credential store and fake GitHub answers. Manual checks, **none done yet** because the GitHub App is not registered: (1) register the App as in GITHUB_APP_SETUP.md; (2) set `SENVAKARA_GITHUB_CLIENT_ID` and start the app; (3) press "Sign in with GitHub", enter the code on github.com/login/device, and see "Signed in as <login>"; (4) install the App on one repository, choose it in the picker, run the node and see the newest commit and CI state; (5) check that Credential Manager holds two new entries and that `github_accounts` holds only references; (6) wait past 8 hours, or force a refresh, and see that a call still works and the entries changed; (7) Sign out and see both entries gone; (8) sign in again, revoke the authorization on GitHub, call, and see "sign in again" (the error name GitHub gives is not documented); (9) a node with a personal token still uses that token.
+
 MVP ships only after `E2E-01` through `E2E-07` pass on reference setup plus security basics. See `ROADMAP.md`.
 
 ## 9. PoC findings log

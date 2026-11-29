@@ -106,6 +106,7 @@ mod tests {
             },
             params: Default::default(),
             needs_root: true,
+            source: None,
         };
         let guard = Guard {
             rollback_secs: 180,

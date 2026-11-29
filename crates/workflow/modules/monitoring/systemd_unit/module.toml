@@ -1,0 +1,16 @@
+id = "monitoring.systemd_unit"
+name = "Systemd service"
+category = "monitoring"
+summary = "Reports whether a systemd unit on the host is active, as systemctl sees it. Installs nothing and needs no sudo; connect it with \"uses the service of\" to mark the nodes that rely on it."
+version = 1
+executor = "ssh_script"
+os = ["debian>=12", "ubuntu>=22.04"]
+timeout_secs = 60
+docs_url = "https://www.freedesktop.org/software/systemd/man/latest/systemctl.html"
+
+[[params]]
+name = "unit"
+label = "Unit"
+kind = "systemd_unit"
+required = true
+help = "The unit's name, such as nginx.service or postgresql.service. Without a suffix systemd looks for a .service."

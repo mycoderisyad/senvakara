@@ -8,11 +8,9 @@ use senvakara_app::{workflow_problems, Workflow};
 use slint::{Model, SharedString};
 
 use super::edit;
-use super::geometry::{curve, grid, node_rect, out_port, step_zoom, NODE_H, NODE_W};
-use super::service::health_mark;
+use super::geometry::{grid, node_rect, out_port, step_zoom, visible_curve, NODE_H, NODE_W};
 use super::view::{
-    edge_row, last_run_state, node_row, palette_rows, problems_by_node, sentence, title_of,
-    zoom_text,
+    last_run_state, node_row, palette_rows, problems_by_node, sentence, title_of, zoom_text,
 };
 use crate::{App, WfEdge, WfProblem};
 
@@ -32,6 +30,8 @@ impl App {
             Some(o) => {
                 let problems = workflow_problems(&o.graph);
                 let by_node = problems_by_node(&problems);
+                let upstream = self.workflows_upstream(&o.graph);
+                let ci = self.workflows_ci_words();
                 let machines = self.wf.machines.borrow();
                 let nodes: Vec<_> = o
                     .graph
@@ -44,25 +44,45 @@ impl App {
                         if let Some(badge) = self.workflows_badge(n) {
                             row.state_text = format!("{} · {badge}", row.state_text).into();
                         }
+                        // A repository says which commit it is at, or why it could not be asked.
+                        if let Some(line) = self.workflows_repo_line(n) {
+                            row.detail = line.into();
+                        }
                         // An action without problems shows its service's health when it was
                         // checked, else how its step ended last time.
                         let health = self.workflows_health_of(&n.id);
+                        let mut own_known = health.is_some();
                         if let (false, "idle", Some(h)) = (row.anchor, row.tone.as_str(), &health) {
-                            let (tone, word) = health_mark(h.state);
+                            let (tone, word) = self.workflows_words(&n.id, h.state);
                             row.tone = tone.into();
                             row.state_text = word.into();
                         } else if !row.anchor && row.tone == "idle" {
                             if let Some((status, changed)) = self.wf.last_run.borrow().get(&n.id) {
+                                own_known = true;
                                 let (tone, word) = last_run_state(status, *changed);
                                 row.tone = tone.into();
                                 row.state_text = word.into();
+                            }
+                        }
+                        // A service it uses is not running (WF-IMPL-09): said after the node's
+                        // own state, or instead of it when nothing is known of its own yet, so
+                        // the service's name fits on the card.
+                        if let Some(issues) = upstream.get(&n.id).filter(|_| !row.anchor) {
+                            let text = super::upstream::card_text(&o.graph, catalog, issues, &ci);
+                            row.state_text = if !own_known && row.tone == "idle" {
+                                text.into()
+                            } else {
+                                format!("{} · {text}", row.state_text).into()
+                            };
+                            if matches!(row.tone.as_str(), "live" | "idle") {
+                                row.tone = "attention".into();
                             }
                         }
                         row
                     })
                     .collect();
                 let edges: Vec<_> = (0..o.graph.edges.len())
-                    .map(|i| edge_row(&o.graph, i, &view))
+                    .map(|i| self.workflows_edge_row(&o.graph, i, &view))
                     .collect();
                 (problems, nodes, edges)
             }
@@ -107,7 +127,6 @@ impl App {
             .borrow()
             .as_ref()
             .is_some_and(|o| o.graph.nodes.is_empty());
-        let (w, h) = self.wf.size.get();
         self.with_view(|v| {
             v.set_empty(empty);
             v.set_open(is_open);
@@ -115,17 +134,19 @@ impl App {
             v.set_name(name.into());
             v.set_zoom(view.zoom);
             v.set_zoom_text(zoom_text(view.zoom).into());
-            v.set_grid(grid(&view, w, h).into());
             v.set_preview(WfEdge::default());
             v.set_run_reason(run_reason.into());
             v.set_needs_sudo(needs_sudo);
             v.set_selected(selected.into());
         });
+        self.workflows_fill_grid();
         self.workflows_fill_inspector(inspector);
+        self.workflows_fill_watch();
+        self.workflows_fill_layout_undo();
     }
 
     /// Pan or zoom changed: new positions for every card and curve, nothing else.
-    fn workflows_relayout(self: &Rc<Self>) {
+    pub(super) fn workflows_relayout(self: &Rc<Self>) {
         let open = self.wf.open.borrow();
         let Some(o) = open.as_ref() else { return };
         let view = self.wf.view.get();
@@ -137,21 +158,31 @@ impl App {
             }
         }
         for i in 0..o.graph.edges.len() {
-            self.wf.edges.set_row_data(i, edge_row(&o.graph, i, &view));
+            self.wf
+                .edges
+                .set_row_data(i, self.workflows_edge_row(&o.graph, i, &view));
         }
         drop(open);
-        let (w, h) = self.wf.size.get();
         self.with_view(|v| {
             v.set_zoom(view.zoom);
             v.set_zoom_text(zoom_text(view.zoom).into());
-            v.set_grid(grid(&view, w, h).into());
         });
+        self.workflows_fill_grid();
     }
 
+    /// Curves are cut to the canvas, so a new size lays them out again.
     pub(super) fn workflows_resized(self: &Rc<Self>, w: f32, h: f32) {
-        self.wf.size.set((w, h));
-        let view = self.wf.view.get();
-        self.with_view(|v| v.set_grid(grid(&view, w, h).into()));
+        if self.wf.size.replace((w, h)) != (w, h) {
+            self.workflows_relayout();
+            self.workflows_fill_grid();
+        }
+    }
+
+    fn workflows_fill_grid(&self) {
+        let (w, h) = self.wf.size.get();
+        let (xs, ys) = grid(&self.wf.view.get(), w, h);
+        super::sync_rows(&self.wf.grid_x, xs);
+        super::sync_rows(&self.wf.grid_y, ys);
     }
 
     pub(super) fn workflows_search(self: &Rc<Self>, text: &str) {
@@ -253,12 +284,17 @@ impl App {
 
     /// A card moved by (`dx`, `dy`) screen pixels: rewrite its row and its own curves only.
     pub(super) fn workflows_drag(self: &Rc<Self>, id: &str, dx: f32, dy: f32) {
+        // A press can report a move that goes nowhere; that is still a click.
+        if dx == 0.0 && dy == 0.0 {
+            return;
+        }
         let view = self.wf.view.get();
         let mut open = self.wf.open.borrow_mut();
         let Some(o) = open.as_mut() else { return };
         let Some(i) = o.graph.nodes.iter().position(|n| n.id == id) else {
             return;
         };
+        self.wf.dragged.set(true);
         o.graph.nodes[i].x += dx / view.zoom;
         o.graph.nodes[i].y += dy / view.zoom;
         let n = &o.graph.nodes[i];
@@ -269,13 +305,19 @@ impl App {
         }
         for (e, edge) in o.graph.edges.iter().enumerate() {
             if edge.from == id || edge.to == id {
-                self.wf.edges.set_row_data(e, edge_row(&o.graph, e, &view));
+                self.wf
+                    .edges
+                    .set_row_data(e, self.workflows_edge_row(&o.graph, e, &view));
             }
         }
     }
 
-    /// The drag ended: snap to whole units and save.
+    /// The drag ended: snap to whole units and save. A click that moved nothing is no change,
+    /// so it keeps Undo layout.
     pub(super) fn workflows_dropped(self: &Rc<Self>, id: &str) {
+        if !self.wf.dragged.replace(false) {
+            return;
+        }
         let pos = self
             .wf
             .open
@@ -297,15 +339,17 @@ impl App {
                 .map(|n| out_port(&node_rect(&view, n.x, n.y)))
         });
         let Some(start) = start else { return };
-        let c = curve(start, (x, y), view.zoom);
+        let c = visible_curve(start, (x, y), view.zoom, self.wf.size.get());
         self.with_view(|v| {
             v.set_preview(WfEdge {
                 x: c.x,
                 y: c.y,
                 w: c.w,
                 h: c.h,
+                dash: c.dash,
                 commands: c.commands.into(),
                 kind: SharedString::from("after"),
+                down: false,
             })
         });
     }
