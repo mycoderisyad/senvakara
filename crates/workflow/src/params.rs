@@ -2,6 +2,8 @@
 //! script as `export SV_<NAME>='…'` lines. No template engine: values never
 //! become script text, only single-quoted shell words.
 
+mod git;
+
 use crate::module::{ParamKind, ParamSpec};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -235,6 +237,16 @@ fn check_one(spec: &ParamSpec, v: &Value) -> Result<ParamValue, String> {
                 ))
             }
         }
+        ParamKind::GithubRepo => {
+            let s = text(spec, v)?.trim();
+            git::github_repo(label, s)?;
+            Ok(ParamValue::Text(s.into()))
+        }
+        ParamKind::GitBranch => {
+            let s = text(spec, v)?.trim();
+            git::git_branch(label, s)?;
+            Ok(ParamValue::Text(s.into()))
+        }
         ParamKind::Secret => {
             let s = text(spec, v)?.trim();
             if s.starts_with("secret-") && single_line(spec, s, 128).is_ok() {
@@ -380,9 +392,25 @@ pub fn preamble(
     values: &BTreeMap<String, ParamValue>,
     secrets: &BTreeMap<String, String>,
 ) -> Result<String, String> {
-    let mut out = String::from("set -euo pipefail\n");
+    Ok(format!(
+        "set -euo pipefail\n{}",
+        exports("SV_", values, secrets)?
+    ))
+}
+
+/// One `export <prefix><NAME>=<word>` line per value, in map order. Fails
+/// when a secret is not resolved or a value holds a NUL byte.
+pub(crate) fn exports(
+    prefix: &str,
+    values: &BTreeMap<String, ParamValue>,
+    secrets: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let mut out = String::new();
     for (name, value) in values {
         let word = match value {
+            ParamValue::Text(s) if s.contains('\0') => {
+                return Err(format!("the setting `{name}` holds a NUL byte"));
+            }
             ParamValue::Text(s) => shell_quote(s),
             ParamValue::Int(n) => n.to_string(),
             ParamValue::Bool(b) => if *b { "1" } else { "0" }.to_string(),
@@ -396,7 +424,10 @@ pub fn preamble(
                 shell_quote(s)
             }
         };
-        out.push_str(&format!("export SV_{}={word}\n", name.to_ascii_uppercase()));
+        out.push_str(&format!(
+            "export {prefix}{}={word}\n",
+            name.to_ascii_uppercase()
+        ));
     }
     Ok(out)
 }

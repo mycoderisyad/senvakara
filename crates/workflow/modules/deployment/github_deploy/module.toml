@@ -1,0 +1,46 @@
+id = "deployment.github_deploy"
+name = "Deploy from GitHub"
+category = "deployment"
+summary = "Clones or updates a GitHub repository on the host over SSH with a read-only deploy key made on the host, then builds it with docker compose or your own build command. Connect a GitHub repository node to it with \"uses the service of\": Senvakara registers the key on the repository from this PC, so the access token never reaches the host. It runs the repository's own build as root, so it needs the same trust as a shell command."
+version = 1
+executor = "ssh_script"
+source = "integration.github_repo"
+os = ["debian>=12", "ubuntu>=22.04"]
+needs = ["root", "install", "shell"]
+timeout_secs = 3600
+docs_url = "https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys"
+
+[[params]]
+name = "name"
+label = "Deployment name"
+kind = "container_name"
+required = true
+help = "Lowercase letters, digits, - and _, up to 47 characters, for example shop-api. Names the folder /opt/senvakara/deploy/<name> and the compose project sv-<name>."
+
+[[params]]
+name = "mode"
+label = "Build with"
+kind = "choice"
+options = ["compose", "command"]
+default = "compose"
+help = "compose runs docker compose up -d --build (needs the Docker Engine node first); command runs your build command."
+
+[[params]]
+name = "compose_file"
+label = "Compose file"
+kind = "text"
+default = "compose.yaml"
+max_len = 200
+help = "Path inside the repository, for example compose.yaml or deploy/compose.yaml."
+
+[[params]]
+name = "command"
+label = "Build command"
+kind = "multiline"
+help = "Run with bash in the repository folder as root, only in command mode."
+
+[[params]]
+name = "unit"
+label = "Restart unit (optional)"
+kind = "systemd_unit"
+help = "Restarted after the build in command mode, for example shop-api.service."

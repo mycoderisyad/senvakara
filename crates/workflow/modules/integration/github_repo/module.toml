@@ -1,0 +1,27 @@
+id = "integration.github_repo"
+name = "GitHub repository"
+category = "integration"
+summary = "Names a GitHub repository and branch. Senvakara asks GitHub from this PC, with the GitHub account you signed in with (or a personal access token kept in this node), only while the workflow is open or running, whether it can see the repository and what its newest commit is. It sends nothing but the token and the repository name."
+version = 2
+executor = "github"
+timeout_secs = 60
+docs_url = "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens"
+
+[[params]]
+name = "repo"
+label = "Repository"
+kind = "github_repo"
+required = true
+help = "owner/name, for example octo-org/shop-api."
+
+[[params]]
+name = "branch"
+label = "Branch"
+kind = "git_branch"
+default = "main"
+
+[[params]]
+name = "token"
+label = "Personal access token (optional)"
+kind = "secret"
+help = "Leave empty to use the GitHub account you signed in with. Set it only if you do not want to install the GitHub App: a fine-grained personal access token limited to this repository, with Contents: read, Metadata: read and Actions: read, plus Administration: read and write when a Deploy from GitHub node uses it (that adds the read-only deploy key). Stored in Credential Manager and never sent to a host."

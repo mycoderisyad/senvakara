@@ -5,8 +5,16 @@
 use crate::params::shell_quote;
 
 /// Names a module parameter may not take, because the engine sets
-/// `SV_SESSION_*`, `SV_GUARD_*`, `SV_MODULE_DIR` and `SV_HEALTH_WAIT` itself.
-pub(crate) const RESERVED_PREFIXES: [&str; 4] = ["session_", "guard_", "module_", "health_"];
+/// `SV_SESSION_*`, `SV_GUARD_*`, `SV_MODULE_DIR`, `SV_HEALTH_WAIT` and
+/// `SV_SOURCE_*` itself, and reads `SV_DEPLOY_KEY` from `key.sh`.
+pub(crate) const RESERVED_PREFIXES: [&str; 6] = [
+    "session_",
+    "guard_",
+    "module_",
+    "health_",
+    "source_",
+    "deploy_key",
+];
 
 /// The SSH session a run uses on one host.
 #[derive(Debug, Clone, PartialEq, Eq)]

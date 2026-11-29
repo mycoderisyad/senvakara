@@ -45,8 +45,11 @@ pub(super) async fn remove_node(
         check_sudo(ctx, host).await?;
     }
     let module_dir = upload_module_files(host, node, module).await?;
+    // The bundled remove.sh of a deploy needs no source, so a source node that
+    // is not set up does not block a Remove; an edited remove.sh may use it.
+    let source = super::source::source_head(&ctx.graph, node).unwrap_or_default();
     let head = format!(
-        "{settings}{}{module_dir}",
+        "{settings}{source}{}{module_dir}",
         session_exports(&host.session, None)
     );
     let title = ctx.title(&node.id);
@@ -63,6 +66,7 @@ pub(super) async fn remove_node(
         &title,
         timeout,
         &secrets,
+        None,
     )
     .await?;
     if code != 0 {
@@ -118,6 +122,7 @@ mod tests {
             },
             params: BTreeMap::new(),
             needs_root: true,
+            source: None,
         }
     }
 

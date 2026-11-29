@@ -162,6 +162,8 @@ export global Workflows {
     // Watch (ADR-034): shown when the workflow has checked services on SSH hosts.
     in property <bool> watch-shown;
     in property <bool> watch-on;
+    // "Watch services" | "Watch repositories" | "Watch services and repositories"
+    in property <string> watch-label: "Watch services";
     in property <[string]> watch-choices;
     in property <int> watch-index;
     in property <string> watch-status;
@@ -187,6 +189,23 @@ export global Workflows {
     in property <string> service-remove-reason;
     // Removing runs as root: the sudo password field is shown in the Service section too.
     in property <bool> service-needs-sudo;
+
+    // The selected GitHub repository node (WF-IMPL-17): its newest commit and CI result, asked
+    // from this PC only when the section opens, after a run, on Refresh and in Watch rounds.
+    in property <bool> repo-shown;
+    in property <string> repo-tone;
+    // "CI passed" | "CI running" | "CI queued" | "CI failed" | "No CI runs" | "CI unknown" |
+    // "Not checked yet" | "Checking..."
+    in property <string> repo-state;
+    // "main at 1a2b3c4: Fix the login page (2026-11-27T10:15:00Z)"; "" when unknown.
+    in property <string> repo-commit;
+    // "Run build passed."; "" when unknown.
+    in property <string> repo-ci;
+    // When it was checked, or the sentence that says why the call failed.
+    in property <string> repo-detail;
+    in property <bool> repo-busy;
+    // Why Refresh cannot be pressed ("" when it can).
+    in property <string> repo-reason;
 
     // The workflow itself.
     in property <[WfProblem]> problems;
@@ -254,6 +273,8 @@ export global Workflows {
     callback service-refresh();
     // Asks, then runs the selected node's remove.sh.
     callback service-remove();
+    // Asks GitHub about the selected repository node now.
+    callback repo-refresh();
     // Stores a secret setting in Credential Manager / forgets it.
     callback field-secret-save(name: string, value: string);
     callback field-secret-clear(name: string);

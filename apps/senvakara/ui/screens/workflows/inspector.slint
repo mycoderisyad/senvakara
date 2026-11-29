@@ -6,6 +6,7 @@ import { Theme } from "../../theme.slint";
 import { Icon, IconButton } from "../../components/controls.slint";
 import { Button, Card, CheckBox, GroupTitle, Hint, Labeled, Notice, Segmented, Select, StatusMark, TextArea, TextField } from "../../components/widgets.slint";
 import { Workflows, WfControl, WfField, WfLink, WfProblem, WfRun } from "model.slint";
+import { RepositorySection } from "repository.slint";
 
 component Section inherits Card {
     in property <string> title;
@@ -395,6 +396,8 @@ export component WorkflowInspector inherits Rectangle {
                 }
             }
 
+            if root.node && Workflows.repo-shown: RepositorySection { }
+
             if root.node: Section {
                 title: "Node";
                 Labeled {
@@ -580,7 +583,7 @@ export component WorkflowInspector inherits Rectangle {
             if !root.node && Workflows.watch-shown: Section {
                 title: "Watch";
                 CheckBox {
-                    text: "Watch services";
+                    text: Workflows.watch-label;
                     checked: Workflows.watch-on;
                     toggled(on) => {
                         Workflows.watch-toggled(on);

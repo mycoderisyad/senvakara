@@ -114,7 +114,10 @@ pub fn node_row(
             .and_then(|t| t.binding.as_ref())
             .and_then(|b| machines.of(b))
     };
+    // A GitHub node runs on no machine: its line is the repository, until it is asked.
+    let no_machine = module.is_some_and(super::repo::needs_no_machine);
     let detail = match (&machine, anchor) {
+        _ if no_machine => super::repo::card_line(node, None),
         (Some(m), _) => m.name.clone(),
         (None, true) if node.binding.is_some() => "No longer in the inventory".into(),
         (None, true) => "Not chosen".into(),
@@ -133,6 +136,8 @@ pub fn node_row(
             Some(m) => ("idle", m.state.clone()),
             None => ("attention", "Needs setup".into()),
         }
+    } else if no_machine {
+        ("idle", "Not checked yet".to_string())
     } else {
         ("idle", "Not run yet".into())
     };
@@ -331,6 +336,35 @@ mod tests {
         });
         let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, "");
         assert_eq!(host.detail, "No longer in the inventory");
+    }
+
+    #[test]
+    fn a_repository_card_names_the_repository_and_needs_no_machine() {
+        let (mut wf, catalog, machines) = setup();
+        let id = add_node(&mut wf, "integration.github_repo", 0.0, 100.0);
+        let none = HashMap::new();
+        let view = View::default();
+        let card = |wf: &Workflow| {
+            let node = wf.node(&id).unwrap();
+            node_row(wf, node, &catalog, &machines, &none, &view, "")
+        };
+        let row = card(&wf);
+        assert_eq!(
+            (
+                row.detail.as_str(),
+                row.state_text.as_str(),
+                row.tone.as_str()
+            ),
+            ("Repository not set", "Not checked yet", "idle")
+        );
+        assert_eq!(row.kind, "Integration");
+        wf.nodes[2]
+            .params
+            .insert("repo".into(), serde_json::json!("octo-org/shop-api"));
+        wf.nodes[2]
+            .params
+            .insert("branch".into(), serde_json::json!("release/2.0"));
+        assert_eq!(card(&wf).detail, "octo-org/shop-api · release/2.0");
     }
 
     #[test]

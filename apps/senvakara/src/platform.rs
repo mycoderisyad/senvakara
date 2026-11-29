@@ -72,6 +72,37 @@ pub(crate) fn is_minimized(window: &slint::Window) -> bool {
         .unwrap_or_else(|| window.is_minimized())
 }
 
+/// Whether `url` is a page on github.com that may be opened in the user's browser: it starts
+/// with `https://github.com/` and holds only visible ASCII without a quote, so the address the
+/// OS receives is one plain argument.
+pub(crate) fn is_github_url(url: &str) -> bool {
+    url.starts_with("https://github.com/") && url.bytes().all(|b| b.is_ascii_graphic() && b != b'"')
+}
+
+/// Opens a github.com page in the user's default browser. Anything else is refused. The OS
+/// handler is started with the address as one argument, never through a shell string.
+pub(crate) fn open_github_page(url: &str) -> Result<(), String> {
+    if !is_github_url(url) {
+        return Err("Senvakara opens only pages on github.com in the browser.".into());
+    }
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = std::process::Command::new("rundll32");
+        command.args(["url.dll,FileProtocolHandler", url]);
+        command
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(url);
+        command
+    };
+    command
+        .spawn()
+        .map(drop)
+        .map_err(|_| format!("Could not open the browser. Open {url} yourself."))
+}
+
 /// Puts the per-file events of one drag back together: whether files are being held over the
 /// window, and the paths of one drop.
 #[derive(Default)]
@@ -130,5 +161,28 @@ mod tests {
         assert!(drops.ended());
         assert!(!drops.ended());
         assert!(drops.hovered());
+    }
+
+    #[test]
+    fn only_pages_on_github_com_may_be_opened() {
+        assert!(is_github_url("https://github.com/login/device"));
+        assert!(is_github_url(
+            "https://github.com/apps/senvakara/installations/new"
+        ));
+        assert!(!is_github_url("http://github.com/login/device"));
+        assert!(!is_github_url("https://github.com.evil.example/login"));
+        assert!(!is_github_url("https://github.com"));
+        assert!(!is_github_url("https://gist.github.com/x"));
+        assert!(!is_github_url("file:///C:/Windows/System32/calc.exe"));
+        assert!(!is_github_url(""));
+        assert!(!is_github_url("https://github.com/a b"));
+        assert!(!is_github_url("https://github.com/a\"\" --flag"));
+        assert!(!is_github_url("https://github.com/a\nb"));
+    }
+
+    #[test]
+    fn a_refused_address_is_never_handed_to_the_os() {
+        let error = open_github_page("https://example.com/").unwrap_err();
+        assert!(error.contains("github.com"));
     }
 }

@@ -9,7 +9,6 @@ use slint::{Model, SharedString};
 
 use super::edit;
 use super::geometry::{grid, node_rect, out_port, step_zoom, visible_curve, NODE_H, NODE_W};
-use super::service::health_mark;
 use super::view::{
     last_run_state, node_row, palette_rows, problems_by_node, sentence, title_of, zoom_text,
 };
@@ -32,6 +31,7 @@ impl App {
                 let problems = workflow_problems(&o.graph);
                 let by_node = problems_by_node(&problems);
                 let upstream = self.workflows_upstream(&o.graph);
+                let ci = self.workflows_ci_words();
                 let machines = self.wf.machines.borrow();
                 let nodes: Vec<_> = o
                     .graph
@@ -44,12 +44,16 @@ impl App {
                         if let Some(badge) = self.workflows_badge(n) {
                             row.state_text = format!("{} · {badge}", row.state_text).into();
                         }
+                        // A repository says which commit it is at, or why it could not be asked.
+                        if let Some(line) = self.workflows_repo_line(n) {
+                            row.detail = line.into();
+                        }
                         // An action without problems shows its service's health when it was
                         // checked, else how its step ended last time.
                         let health = self.workflows_health_of(&n.id);
                         let mut own_known = health.is_some();
                         if let (false, "idle", Some(h)) = (row.anchor, row.tone.as_str(), &health) {
-                            let (tone, word) = health_mark(h.state);
+                            let (tone, word) = self.workflows_words(&n.id, h.state);
                             row.tone = tone.into();
                             row.state_text = word.into();
                         } else if !row.anchor && row.tone == "idle" {
@@ -64,7 +68,7 @@ impl App {
                         // own state, or instead of it when nothing is known of its own yet, so
                         // the service's name fits on the card.
                         if let Some(issues) = upstream.get(&n.id).filter(|_| !row.anchor) {
-                            let text = super::upstream::card_text(&o.graph, catalog, issues);
+                            let text = super::upstream::card_text(&o.graph, catalog, issues, &ci);
                             row.state_text = if !own_known && row.tone == "idle" {
                                 text.into()
                             } else {

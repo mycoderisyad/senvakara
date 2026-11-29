@@ -38,10 +38,15 @@ impl Problem {
 pub struct CheckedNode {
     pub id: String,
     pub module: String,
-    /// The machine it runs on, taken from its target anchor.
+    /// The machine it runs on, taken from its target anchor. A node that
+    /// needs no machine (GitHub) gets this PC, where Senvakara makes its
+    /// calls, so it shares this PC's lane in a plan.
     pub target: Binding,
     pub params: BTreeMap<String, ParamValue>,
     pub needs_root: bool,
+    /// For a module with a source (ADR-032): the id of the node it takes
+    /// its source from, which runs first through their connection.
+    pub source: Option<String>,
 }
 
 /// Checks the whole workflow. Every problem is reported, not only the first,
@@ -124,6 +129,16 @@ pub fn validate(wf: &Workflow, catalog: &Catalog) -> Result<Vec<CheckedNode>, Ve
                     ));
                     continue;
                 }
+                if !from.manifest.executor.needs_target() {
+                    problems.push(Problem::on(
+                        &e.from,
+                        format!(
+                            "{} runs on no machine (Senvakara asks GitHub from this PC), so remove its \"runs on\" connection",
+                            from.manifest.name
+                        ),
+                    ));
+                    continue;
+                }
                 let kind = to.manifest.binds.expect("anchor has binds");
                 if !from.manifest.executor.runs_on().contains(&kind) {
                     problems.push(Problem::on(
@@ -154,6 +169,7 @@ pub fn validate(wf: &Workflow, catalog: &Catalog) -> Result<Vec<CheckedNode>, Ve
             continue;
         }
         let target = match targets.get(node.id.as_str()).map(Vec::as_slice) {
+            _ if !m.manifest.executor.needs_target() => Some(Binding::LocalPc),
             Some([one]) => wf.node(one).and_then(|n| n.binding.clone()),
             Some(_) => {
                 problems.push(Problem::on(
@@ -201,6 +217,18 @@ pub fn validate(wf: &Workflow, catalog: &Catalog) -> Result<Vec<CheckedNode>, Ve
         if let Some(message) = script_problem(node, m) {
             problems.push(Problem::on(&node.id, message));
         }
+        let source = match &m.manifest.source {
+            Some(wanted) => {
+                match crate::source::source_node(wf, &modules, catalog, &node.id, wanted) {
+                    Ok(id) => Some(id),
+                    Err(message) => {
+                        problems.push(Problem::on(&node.id, message));
+                        continue;
+                    }
+                }
+            }
+            None => None,
+        };
         if let Some(target) = target {
             checked.push(CheckedNode {
                 id: node.id.clone(),
@@ -208,6 +236,7 @@ pub fn validate(wf: &Workflow, catalog: &Catalog) -> Result<Vec<CheckedNode>, Ve
                 target,
                 params,
                 needs_root,
+                source,
             });
         }
     }

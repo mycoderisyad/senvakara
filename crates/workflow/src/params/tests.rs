@@ -239,3 +239,102 @@ fn a_host_path_is_absolute_and_one_line() {
     assert!(one(ParamKind::HostPath, "-h").is_err());
     assert!(one(ParamKind::HostPath, "/a\n/b").is_err());
 }
+
+#[test]
+fn a_repository_is_owner_slash_name_and_nothing_more() {
+    for ok in [
+        "octo-org/shop-api",
+        "a/b",
+        "Octo1/.github",
+        "x/my_repo.v2",
+        &format!("{}/{}", "o".repeat(39), "n".repeat(100)),
+    ] {
+        assert_eq!(
+            one(ParamKind::GithubRepo, ok).unwrap(),
+            ParamValue::Text(ok.to_string()),
+            "{ok}"
+        );
+    }
+    assert_eq!(
+        one(ParamKind::GithubRepo, " octo/shop ").unwrap(),
+        ParamValue::Text("octo/shop".into())
+    );
+    for bad in [
+        "../x",
+        "a/b/c",
+        "octo",
+        "/shop",
+        "octo/",
+        "octo/.",
+        "octo/..",
+        "-octo/shop",
+        "octo-/shop",
+        "oc_to/shop",
+        "octo/sh op",
+        "octo/shop\nid",
+        "octo/$(id)",
+        "octo/'shop'",
+        "octo/\"shop\"",
+        "octo/shop;reboot",
+        &format!("{}/x", "o".repeat(40)),
+        &format!("x/{}", "n".repeat(101)),
+    ] {
+        assert!(one(ParamKind::GithubRepo, bad).is_err(), "{bad:?}");
+    }
+    let url = one(ParamKind::GithubRepo, "https://github.com/octo/shop").unwrap_err();
+    assert!(url.contains("type it as octo-org/shop-api"), "{url}");
+    let ssh = one(ParamKind::GithubRepo, "git@github.com:octo/shop.git").unwrap_err();
+    assert!(ssh.contains("not an address"), "{ssh}");
+    let dot_git = one(ParamKind::GithubRepo, "octo/shop.git").unwrap_err();
+    assert!(dot_git.contains("leave the .git out"), "{dot_git}");
+}
+
+#[test]
+fn a_branch_follows_the_git_ref_rules() {
+    for ok in [
+        "main",
+        "release/2.0",
+        "feature/x-y_z",
+        "v1.2.3",
+        "a@b",
+        "dependabot/npm/lodash-4.17.21",
+    ] {
+        assert_eq!(
+            one(ParamKind::GitBranch, ok).unwrap(),
+            ParamValue::Text(ok.to_string()),
+            "{ok}"
+        );
+    }
+    for bad in [
+        "../x",
+        "a..b",
+        "-main",
+        "--upload-pack=x",
+        "/main",
+        "main/",
+        "a//b",
+        "a/.hidden",
+        ".main",
+        "main.lock",
+        "a/b.lock/c",
+        "main.",
+        "@",
+        "a@{1}",
+        "a b",
+        "a\nb",
+        "a\tb",
+        "a~1",
+        "a^",
+        "a:b",
+        "a?",
+        "a*",
+        "a[b",
+        "a\\b",
+        "a\u{7f}b",
+        "$(id)",
+        "'main'",
+        &"b".repeat(256),
+    ] {
+        assert!(one(ParamKind::GitBranch, bad).is_err(), "{bad:?}");
+    }
+}

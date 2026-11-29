@@ -7,6 +7,7 @@ use senvakara_app::workflow::{plan, Binding, Plan};
 use senvakara_app::{Secret, WorkflowRunRequest};
 use slint::{Model, SharedString};
 
+use super::notes;
 use super::view::title_of;
 use crate::inventory::fact;
 use crate::run::{Job, RunPane};
@@ -88,16 +89,12 @@ impl App {
                 .node(&step.id)
                 .map(|n| title_of(n, catalog))
                 .unwrap_or_default();
-            // A monitoring step only reads (WF-IMPL-10); stopped fails it.
-            let monitor = catalog.get(&step.module).is_some_and(|m| m.is_monitor());
-            let root = match (monitor, step.needs_root) {
-                (true, _) => ", read-only check",
-                (false, true) => ", as root",
-                (false, false) => "",
-            };
+            // A monitoring step only reads (WF-IMPL-10); a repository step only asks GitHub; a
+            // deploy step adds a key to the repository first (WF-IMPL-15, WF-IMPL-16).
+            let kind = notes::kind_of(catalog, &step.module, step.needs_root);
             facts.push(fact(
                 &format!("Step {}", i + 1),
-                format!("{title} on {}{root}", self.machine_name(&step.target)),
+                notes::step_line(&title, &self.machine_name(&step.target), kind),
                 false,
             ));
         }
@@ -108,15 +105,36 @@ impl App {
                 false,
             ));
         }
+        // A deploy adds a key to the repository on GitHub: named for every such step, listed
+        // above or not, because it is a change outside this PC and the hosts.
+        for step in &plan.steps {
+            if notes::kind_of(catalog, &step.module, step.needs_root) != notes::Kind::Deploy {
+                continue;
+            }
+            let title = graph
+                .node(&step.id)
+                .map(|n| title_of(n, catalog))
+                .unwrap_or_default();
+            let repo = step
+                .source
+                .as_deref()
+                .and_then(|source| notes::repo_of(&graph, source));
+            facts.push(fact(
+                "GitHub",
+                notes::deploy_key_line(&title, repo.as_deref()),
+                false,
+            ));
+        }
         // A step whose service upstream was not running at its last check (WF-IMPL-09).
         let upstream = self.workflows_upstream(&graph);
+        let ci = self.workflows_ci_words();
         for step in &plan.steps {
             let Some(issues) = upstream.get(&step.id) else {
                 continue;
             };
             facts.push(fact(
                 "Upstream",
-                super::upstream::run_fact(&graph, catalog, &step.id, issues),
+                super::upstream::run_fact(&graph, catalog, &step.id, issues, &ci),
                 false,
             ));
         }

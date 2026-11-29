@@ -23,6 +23,7 @@ The v0.1.0 stack (Tauri 2, React + TypeScript, Zustand, xterm.js) was replaced b
 | Android mirroring | scrcpy | Mature screen/input streaming | Embedded video and remote routing PoC |
 | Agent control | SSH initially; versioned gRPC/WebSocket TBD | Reuse secure channel; structured events later | Authentication, data-plane design |
 | Local persistence | SQLite | Zero-server, transactions, migrations | Encryption vs secret store separation |
+| HTTPS client (ADR-032) | `ureq` 3.5.2 (blocking; `default-features = false`, feature `rustls`), only in `crates/adapters-github` | Small enough to audit, no second async stack; rustls uses the `ring` provider already in the tree through russh, so `aws-lc-sys` (needs NASM on Windows, ADR-016) stays out; no gzip or json feature (JSON through `serde_json`) | New crates: `ureq`, `ureq-proto`, `http`, `httparse`, `utf8-zero`, `rustls-pki-types` (MIT OR Apache-2.0), `rustls` 0.23.46 (Apache-2.0 OR ISC OR MIT), `rustls-webpki` (ISC), `webpki-roots` 1.0.12 (**CDLA-Permissive-2.0**, awaiting the owner's review; not yet in `THIRD_PARTY_NOTICES.md`). Used only for `api.github.com`. `cargo tree`: no `aws-lc-rs` or `aws-lc-sys` |
 | Credentials | Windows Credential Manager / platform keyring | Secrets outside SQLite plaintext | API support and secure migration |
 | Discovery | mDNS / Zeroconf | LAN service discovery | Multicast limitations and spoofing risk |
 | Future VPN | Tailscale / WireGuard | Encrypted reachability | No built-in VPN requirement for MVP |

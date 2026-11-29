@@ -113,6 +113,7 @@ Legend: **P0** MVP requirement; **P1** target before stable 1.0; **P2** future e
 | FLOW-02 | P1 | Transfer built APK to destination host and install/launch on target Android. |
 | FLOW-03 | P1 | Stream logs and step statuses; expose errors and stop/cancel behavior. |
 | FLOW-04 | P2 | Save reusable automation recipes and history with explicit permissions. (Since WF-IMPL-01, recipes are workflows on the Workflows canvas.) |
+| FLOW-05 | P2 | Workflows can sign in to GitHub as a GitHub App (device flow; a personal access token stays optional per node), name a GitHub repository (read-only access check, newest commit and CI state on the canvas) and deploy it to a host with a read-only deploy key; no webhook or automatic deploy. (WF-IMPL-14..18, ADR-032; in progress; sign-in not tried against real GitHub.) |
 | REC-01 | P1 | Detect disconnections and reconnect safely; do not promise continuity of an ordinary dead SSH shell. |
 
 ### 6.6 Network progression

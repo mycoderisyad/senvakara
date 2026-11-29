@@ -9,9 +9,12 @@ const DEFAULT_TIMEOUT_SECS: u32 = 600;
 const MAX_TIMEOUT_SECS: u32 = 3 * 60 * 60;
 
 /// Script files a module may carry, in the order a run uses them.
-/// `rollback.sh` belongs to guarded modules: the host runs it by itself when
-/// Senvakara cannot sign in again after the change (see [`Guard`]).
-pub const SCRIPT_FILES: [&str; 5] = [
+/// `key.sh` belongs to modules with a [`Manifest::source`]: it makes the
+/// deploy key before `check.sh` runs (ADR-032). `rollback.sh` belongs to
+/// guarded modules: the host runs it by itself when Senvakara cannot sign in
+/// again after the change (see [`Guard`]).
+pub const SCRIPT_FILES: [&str; 6] = [
+    "key.sh",
     "check.sh",
     "apply.sh",
     "health.sh",
@@ -58,6 +61,11 @@ pub struct Manifest {
     /// Set for changes that can lock the user out (SSH, firewall).
     #[serde(default)]
     pub guard: Option<Guard>,
+    /// The module id of the node this one takes its source from, through
+    /// one "uses the service of" connection (ADR-032): the Deploy from
+    /// GitHub node names the GitHub repository module.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// Anti-lockout for a change to SSH or the firewall (plan WF §4): before
@@ -132,6 +140,9 @@ pub enum Executor {
     LocalFlutter,
     /// Done by Senvakara itself (waiting).
     Builtin,
+    /// Calls to the GitHub API, made by Senvakara from this PC (ADR-032);
+    /// runs nothing on a machine.
+    Github,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
@@ -164,11 +175,17 @@ impl Executor {
     /// The anchors a node with this executor may run on.
     pub fn runs_on(self) -> &'static [BindKind] {
         match self {
-            Self::Anchor => &[],
+            Self::Anchor | Self::Github => &[],
             Self::SshScript => &[BindKind::Host],
             Self::Adb | Self::LocalFlutter => &[BindKind::Device],
             Self::Builtin => &[BindKind::Host, BindKind::LocalPc, BindKind::Device],
         }
+    }
+
+    /// Whether a node with this executor must be connected to the machine it
+    /// runs on. A GitHub node needs none: Senvakara asks GitHub itself.
+    pub fn needs_target(self) -> bool {
+        !matches!(self, Self::Anchor | Self::Github)
     }
 }
 
@@ -253,6 +270,10 @@ pub enum ParamKind {
     ContainerName,
     /// An absolute path on the Linux host (`/var/lib`), typed, not browsed.
     HostPath,
+    /// A GitHub repository as `owner/name`.
+    GithubRepo,
+    /// A git branch name such as `main` or `release/2.0`.
+    GitBranch,
 }
 
 /// A manifest with the files that ship next to it.
@@ -361,6 +382,17 @@ pub(crate) fn check_manifest(m: &Manifest, files: &BTreeMap<String, String>) -> 
         if name.ends_with(".sh") && !SCRIPT_FILES.contains(&name.as_str()) {
             return Err(format!("module {}: unexpected script {name}", m.id));
         }
+    }
+    crate::source::check_manifest(m, files)?;
+    let runs_nothing = m.guard.is_none()
+        && m.root_switch.is_none()
+        && !m.user_scripts
+        && !m.needs.contains(&Permission::Root);
+    if m.executor == Executor::Github && !runs_nothing {
+        return Err(format!(
+            "module {}: a github module runs nothing on a machine (no guard, root, root_switch or user_scripts)",
+            m.id
+        ));
     }
     if let Some(guard) = &m.guard {
         check_guard(m, guard, files)?;

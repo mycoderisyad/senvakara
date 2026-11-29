@@ -91,6 +91,8 @@ pub enum Pending {
     RunWorkflow,
     /// Run `remove.sh` of this node of the open workflow (ADR-033).
     RemoveWorkflowNode(String),
+    /// Remove the saved GitHub sign-in from this PC (ADR-032).
+    GithubSignOut,
 }
 
 impl App {
@@ -224,6 +226,7 @@ impl App {
             Pending::DeleteWorkflow(id) => self.workflow_delete(id),
             Pending::RunWorkflow => self.workflows_start(),
             Pending::RemoveWorkflowNode(id) => self.workflows_remove_start(id),
+            Pending::GithubSignOut => self.workflows_account_sign_out(),
         }
     }
 }

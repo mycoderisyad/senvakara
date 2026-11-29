@@ -176,7 +176,14 @@ impl App {
         let upstream = self
             .workflows_upstream(&o.graph)
             .remove(&selected)
-            .map(|issues| super::upstream::inspector_text(&o.graph, catalog, &issues))
+            .map(|issues| {
+                super::upstream::inspector_text(
+                    &o.graph,
+                    catalog,
+                    &issues,
+                    &self.workflows_ci_words(),
+                )
+            })
             .unwrap_or_default();
         drop(open);
         self.wf.sel_problems.set_vec(sel_problems);
@@ -195,6 +202,7 @@ impl App {
         let module = catalog.get(&node.module);
         self.workflows_fill_security(&node);
         self.workflows_fill_service(&node);
+        self.workflows_fill_repo(&node);
         self.with_view(|v| {
             if let Some(row) = row {
                 v.set_sel(row);
@@ -270,6 +278,7 @@ impl App {
             .nodes
             .iter()
             .filter(|n| n.id != id)
+            .filter(|n| !edit::runs_on_refused(&o.graph, catalog, id, &n.id))
             .map(|n| {
                 let kind = catalog
                     .get(&n.module)

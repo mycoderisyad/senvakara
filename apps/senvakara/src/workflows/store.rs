@@ -50,6 +50,8 @@ impl App {
             self.wf.selected.borrow_mut().clear();
             self.wf.script.set(0);
             self.wf.health.borrow_mut().clear();
+            self.workflows_repo_clear();
+            self.workflows_account_leave();
             self.workflows_watch_off();
         }
         *self.wf.open.borrow_mut() = pick.map(|w| {
@@ -72,6 +74,8 @@ impl App {
         self.workflows_refresh(true);
         self.workflows_postures_auto(false);
         self.workflows_health_auto(false);
+        // GitHub repository nodes not asked yet; a run that ended off screen asks them all.
+        self.workflows_repo_auto(self.wf.repo_later.take());
     }
 
     /// The latest runs of the open workflow, for the workflow panel. Called on open and
@@ -124,6 +128,7 @@ impl App {
         // A run may have changed what the posture check sees.
         self.workflows_postures_auto(true);
         self.workflows_health_auto(true);
+        self.workflows_repo_after_run();
     }
 
     /// Hosts or phones changed in the inventory: names and states on the cards follow.
@@ -299,6 +304,8 @@ impl App {
         } else {
             return;
         }
+        // A repository whose settings changed is no longer what was asked about.
+        self.workflows_repo_forget_stale();
         self.workflows_schedule_save();
     }
 

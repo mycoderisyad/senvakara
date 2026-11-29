@@ -1,5 +1,7 @@
 //! Watch (WF-IMPL-11, ADR-034): while the user keeps it on, the open workflow's read-only
-//! health checks run again every 30 s to 5 min, one exec per connected host per round. Rounds
+//! health checks run again every 30 s to 5 min, one exec per connected host per round, and
+//! GitHub is asked again about each repository node that has its settings and token
+//! (WF-IMPL-17; a workflow with only repository nodes gets rounds too). Rounds
 //! run only while the Workflows section is on screen: another section or tab, or a minimised
 //! window, stops the timer (it starts again when Workflows is back), and opening another
 //! workflow turns Watch off. A round never connects a host, never starts while a check of the
@@ -32,10 +34,10 @@ pub fn interval(index: usize) -> Duration {
     Duration::from_secs(secs)
 }
 
-/// Whether rounds may run now: Watch on, a workflow open, the Workflows section of Home in
-/// front, and the window not minimised.
-pub fn may_run(on: bool, open: bool, on_home: bool, section: &str, minimized: bool) -> bool {
-    on && open && on_home && section == "workflows" && !minimized
+/// Whether the Workflows section shows an open workflow right now: Home in front on that
+/// section and the window not minimised. Nothing may be asked of a host or GitHub otherwise.
+pub fn on_screen(open: bool, on_home: bool, section: &str, minimized: bool) -> bool {
+    open && on_home && section == "workflows" && !minimized
 }
 
 /// The hosts of the next round: every host that runs a checked node and is connected, once.
@@ -57,12 +59,16 @@ pub fn round_hosts(
     Some(out)
 }
 
-/// What the Watch section says under its switch.
-pub fn status_text(on: bool, running: bool, hosts: usize, index: usize) -> String {
+/// What the Watch section says under its switch. `hosts` counts the connected hosts of the
+/// round and `repos` the GitHub repository nodes it asks about.
+pub fn status_text(on: bool, running: bool, hosts: usize, repos: usize, index: usize) -> String {
     let every = CHOICES
         .get(index)
         .map_or("every minute", |(_, label)| label)
         .to_lowercase();
+    if repos > 0 {
+        return repo_status_text(on, running, hosts, repos, &every);
+    }
     match (on, running) {
         (false, _) => "Runs the read-only health checks again on connected hosts while this section is on screen. It never connects a host and never changes anything.".into(),
         (true, false) => "Paused: rounds run only while this section is on screen.".into(),
@@ -71,6 +77,25 @@ pub fn status_text(on: bool, running: bool, hosts: usize, index: usize) -> Strin
             "On, {every}: {hosts} connected host{} checked, one read-only command each, while this section is on screen.",
             if hosts == 1 { "" } else { "s" }
         ),
+    }
+}
+
+/// The same for a workflow with repository nodes.
+fn repo_status_text(on: bool, running: bool, hosts: usize, repos: usize, every: &str) -> String {
+    match (on, running) {
+        (false, _) => "Checks again while this section is on screen: the read-only health checks on connected hosts, and the newest commit and CI result of each GitHub repository, asked from this PC. It never connects a host and never changes anything.".into(),
+        (true, false) => "Paused: rounds run only while this section is on screen.".into(),
+        (true, true) => {
+            let plural = |n: usize| if n == 1 { "" } else { "s" };
+            let hosts = match hosts {
+                0 => String::new(),
+                n => format!(" {n} connected host{} (one read-only command each) and", plural(n)),
+            };
+            format!(
+                "On, {every}:{hosts} {repos} GitHub repositor{} (asked from this PC) checked, while this section is on screen.",
+                if repos == 1 { "y" } else { "ies" }
+            )
+        }
     }
 }
 
@@ -128,20 +153,40 @@ impl App {
         } else {
             self.wf.watch_timer.stop();
         }
+        // A GitHub sign-in waits only while Workflows is on screen.
+        self.workflows_account_screen();
+        // A run that ended while Workflows was away asks GitHub once it is back.
+        self.workflows_repo_flush();
         self.workflows_fill_watch();
     }
 
     fn workflows_watch_may_run(&self) -> bool {
+        self.wf.watch_on.get() && self.workflows_on_screen()
+    }
+
+    /// Whether the Workflows section shows an open workflow now (see [`on_screen`]).
+    pub(super) fn workflows_on_screen(&self) -> bool {
         let Some(ui) = self.ui.upgrade() else {
             return false;
         };
-        may_run(
-            self.wf.watch_on.get(),
+        on_screen(
             self.wf.open.borrow().is_some(),
             self.active.get() < 0,
             &ui.global::<crate::Nav>().get_section(),
             crate::platform::is_minimized(ui.window()),
         )
+    }
+
+    /// The GitHub repository nodes of the open workflow that may be asked, in node order.
+    fn workflows_watch_repos(&self) -> Vec<String> {
+        match self.wf.open.borrow().as_ref() {
+            Some(o) => super::repo::checkable_ids(
+                &o.graph,
+                senvakara_app::catalog(),
+                self.wf.account.signed_in(),
+            ),
+            None => Vec::new(),
+        }
     }
 
     /// The hosts that run a checked node of the open workflow, in node order.
@@ -177,13 +222,20 @@ impl App {
         }
         let hosts = self.workflows_watch_hosts();
         let busy = self.wf.health_busy.borrow().clone();
-        let Some(round) = round_hosts(&hosts, |h| self.workflows_host_connected(h), &busy) else {
+        let repos = self.workflows_watch_repos();
+        let repo_busy = self.wf.repo_busy.borrow().clone();
+        // Any check of the last round or a Refresh still running skips the whole round.
+        let (Some(round), Some(repo_round)) = (
+            round_hosts(&hosts, |h| self.workflows_host_connected(h), &busy),
+            super::repo::round(&repos, &repo_busy),
+        ) else {
             return;
         };
         self.wf.watch_last.set(Some(Instant::now()));
         for host in round {
             self.workflows_health_check(host, false);
         }
+        self.workflows_repo_ask(repo_round);
         self.workflows_fill_watch();
     }
 
@@ -196,11 +248,26 @@ impl App {
             &HashSet::new(),
         )
         .map_or(0, |list| list.len());
+        let repos = self.workflows_watch_repos().len();
+        let any_repo = match self.wf.open.borrow().as_ref() {
+            Some(o) => o
+                .graph
+                .nodes
+                .iter()
+                .any(|n| super::repo::is_repo(senvakara_app::catalog(), n)),
+            None => false,
+        };
         let on = self.wf.watch_on.get();
         let index = self.wf.watch_choice.get();
-        let status = status_text(on, self.wf.watch_timer.running(), connected, index);
+        let status = status_text(on, self.wf.watch_timer.running(), connected, repos, index);
+        let label = match (hosts.is_empty(), any_repo) {
+            (false, true) => "Watch services and repositories",
+            (true, true) => "Watch repositories",
+            _ => "Watch services",
+        };
         self.with_view(|v| {
-            v.set_watch_shown(!hosts.is_empty());
+            v.set_watch_label(label.into());
+            v.set_watch_shown(!hosts.is_empty() || any_repo);
             v.set_watch_on(on);
             v.set_watch_index(index as i32);
             v.set_watch_status(status.into());
@@ -221,28 +288,6 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn watch_runs_only_on_the_workflows_section_in_front() {
-        assert!(may_run(true, true, true, "workflows", false));
-        assert!(
-            !may_run(false, true, true, "workflows", false),
-            "switch off"
-        );
-        assert!(
-            !may_run(true, false, true, "workflows", false),
-            "no workflow open"
-        );
-        assert!(
-            !may_run(true, true, false, "workflows", false),
-            "another tab in front"
-        );
-        assert!(
-            !may_run(true, true, true, "hosts", false),
-            "another section"
-        );
-        assert!(!may_run(true, true, true, "workflows", true), "minimised");
-    }
 
     #[test]
     fn a_round_takes_connected_hosts_once_and_waits_for_the_last_one() {
@@ -269,12 +314,35 @@ mod tests {
 
     #[test]
     fn the_status_says_whether_and_how_often_it_checks() {
-        assert!(status_text(false, false, 0, 1).contains("never connects"));
-        assert!(status_text(true, false, 2, 1).starts_with("Paused"));
+        assert!(status_text(false, false, 0, 0, 1).contains("never connects"));
+        assert!(status_text(true, false, 2, 0, 1).starts_with("Paused"));
         assert_eq!(
-            status_text(true, true, 3, 0),
+            status_text(true, true, 3, 0, 0),
             "On, every 30 seconds: 3 connected hosts checked, one read-only command each, while this section is on screen."
         );
-        assert!(status_text(true, true, 0, 3).contains("No host of this workflow is connected"));
+        assert!(status_text(true, true, 0, 0, 3).contains("No host of this workflow is connected"));
+    }
+
+    #[test]
+    fn the_status_names_repositories_when_the_workflow_has_them() {
+        assert!(status_text(false, false, 0, 1, 1).contains("GitHub repository"));
+        assert_eq!(
+            status_text(true, true, 0, 1, 1),
+            "On, every minute: 1 GitHub repository (asked from this PC) checked, while this section is on screen."
+        );
+        assert_eq!(
+            status_text(true, true, 2, 3, 0),
+            "On, every 30 seconds: 2 connected hosts (one read-only command each) and 3 GitHub repositories (asked from this PC) checked, while this section is on screen."
+        );
+        assert!(status_text(true, false, 0, 2, 1).starts_with("Paused"));
+    }
+
+    #[test]
+    fn watch_runs_only_on_the_workflows_section_in_front() {
+        assert!(on_screen(true, true, "workflows", false));
+        assert!(!on_screen(false, true, "workflows", false), "none open");
+        assert!(!on_screen(true, false, "workflows", false), "a tab");
+        assert!(!on_screen(true, true, "settings", false), "other section");
+        assert!(!on_screen(true, true, "workflows", true), "minimised");
     }
 }

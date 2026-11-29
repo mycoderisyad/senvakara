@@ -9,7 +9,9 @@ mod edit;
 mod geometry;
 mod inspector;
 mod layout;
+mod notes;
 mod posture;
+mod repo;
 mod run;
 mod service;
 mod store;
@@ -90,6 +92,15 @@ pub struct State {
     >,
     /// Hosts whose health check is running.
     health_busy: RefCell<std::collections::HashSet<String>>,
+    /// The GitHub account: signed in or not, a sign-in being waited for, the repository list.
+    account: repo::account::State,
+    /// Last status of each GitHub repository node, with the settings it was asked for
+    /// (WF-IMPL-17); its health also sits in `health`.
+    repos: RefCell<std::collections::HashMap<String, repo::Entry>>,
+    /// Repository nodes whose status call is running.
+    repo_busy: RefCell<std::collections::HashSet<String>>,
+    /// A run ended while Workflows was not on screen: ask again once it is.
+    repo_later: Cell<bool>,
     /// Watch (ADR-034): the switch, the chosen interval, the round timer (running only while
     /// the section is on screen) and when the last round started.
     watch_on: Cell<bool>,
@@ -200,6 +211,7 @@ impl App {
         wire!(on_add_template, |app, id| app.workflows_add_template(&id));
         wire!(on_service_refresh, |app| app.workflows_service_refresh());
         wire!(on_service_remove, |app| app.workflows_service_remove_ask());
+        wire!(on_repo_refresh, |app| app.workflows_repo_refresh());
         wire!(on_field_secret_save, |app, name, value| app
             .workflows_secret_save(&name, &value));
         wire!(on_field_secret_clear, |app, name| app
@@ -207,11 +219,13 @@ impl App {
         wire!(on_watch_toggled, |app, on| app.workflows_watch_toggle(on));
         wire!(on_watch_picked, |app, index| app
             .workflows_watch_pick(index));
+        self.workflows_account_init(ui);
         self.workflows_watch_init();
     }
 
     /// The Workflows section was opened: read the saved workflows and the machines.
     pub fn workflows_opened(self: &Rc<Self>) {
+        self.workflows_account_opened();
         self.workflows_reload(None);
     }
 

@@ -24,6 +24,7 @@ pub mod desktop;
 pub mod events;
 pub mod files;
 pub mod flow;
+pub mod github;
 pub mod hostcopy;
 pub mod hosts;
 pub mod instance;
@@ -48,6 +49,10 @@ pub use desktop::{DesktopInfo, VncTarget};
 pub use events::{AppEvent, LogcatEvent, MirrorEvent, TermEvent};
 pub use files::{TransferEvent, TransferState};
 pub use flow::{FlowEvent, FlowSpec, FlutterInfo};
+pub use github::{
+    repo_checks, repo_health, GithubAccountView, GithubRepoChoice, GithubSignIn, GithubSignInPoll,
+    RepoChecks, RepoStatus,
+};
 pub use hosts::{HostKeyCheck, HostView, RdpView, SshView};
 pub use instance::{single_instance, InstanceError, InstanceGuard};
 pub use keychain::{KeyCreate, KeyImport, KeyUpdate, KeyView};
@@ -105,6 +110,8 @@ pub struct App {
     pub monitor: monitor::Monitor,
     pub desktops: desktop::Desktops,
     pub flows: flow::Flows,
+    /// The GitHub sign-in waiting for the user and the account lock.
+    pub github: github::Accounts,
 }
 
 impl App {
@@ -132,6 +139,7 @@ impl App {
             monitor: Default::default(),
             desktops: Default::default(),
             flows: Default::default(),
+            github: Default::default(),
         });
         workflows::convert_recipes(&app);
         android::start_local(&app);
@@ -703,6 +711,71 @@ impl App {
             self,
             wfrun::health::workflow_health(workflow_id, host_id, false)
         )
+    }
+
+    /// The newest commit of a GitHub repository node's branch and its newest
+    /// GitHub Actions run (ADR-032), asked from this PC only when called:
+    /// nothing is polled or cached here. Only that node's settings must check
+    /// out, so a draft with other problems still shows its status.
+    pub async fn workflow_repo_status(
+        self: &Arc<Self>,
+        workflow_id: String,
+        node_id: String,
+    ) -> CmdResult<RepoStatus> {
+        on_rt!(self, github::workflow_repo_status(workflow_id, node_id))
+    }
+
+    /// Whether this build can sign in to GitHub (a GitHub App client ID is
+    /// set). Without it the repository node needs a personal access token.
+    pub fn github_signin_available(&self) -> bool {
+        github::client_id().is_some()
+    }
+
+    /// Starts a GitHub sign-in through the device flow (ADR-032): the user
+    /// enters the returned code at the returned page. The UI then calls
+    /// [`App::github_signin_poll`] every `interval_secs`; nothing here waits
+    /// or loops. Starting again drops a sign-in still waiting.
+    pub async fn github_signin_start(self: &Arc<Self>) -> CmdResult<GithubSignIn> {
+        let app = self.clone();
+        self.blocking(move || github::signin_start(&app)).await
+    }
+
+    /// Asks GitHub once whether the user approved sign-in `id`; on approval
+    /// the account is saved and returned.
+    pub async fn github_signin_poll(self: &Arc<Self>, id: String) -> CmdResult<GithubSignInPoll> {
+        let app = self.clone();
+        self.blocking(move || github::signin_poll(&app, &id)).await
+    }
+
+    /// Drops sign-in `id` if it is still waiting. It may wait for a poll in
+    /// flight, so it is async.
+    pub async fn github_signin_cancel(self: &Arc<Self>, id: String) -> CmdResult<()> {
+        let app = self.clone();
+        self.blocking(move || {
+            github::signin_cancel(&app, &id);
+            Ok(())
+        })
+        .await
+    }
+
+    /// The signed-in GitHub account, read from the database only (no
+    /// network); `None` when signed out.
+    pub fn github_account(&self) -> CmdResult<Option<GithubAccountView>> {
+        github::account_view(self)
+    }
+
+    /// Signs out of GitHub on this PC: deletes the saved tokens and the
+    /// account. Revoking the authorization on GitHub is the user's step.
+    pub async fn github_sign_out(self: &Arc<Self>) -> CmdResult<()> {
+        let app = self.clone();
+        self.blocking(move || github::sign_out(&app)).await
+    }
+
+    /// The repositories the signed-in account reaches through the GitHub
+    /// App's installations, for a repository picker.
+    pub async fn github_repositories(self: &Arc<Self>) -> CmdResult<Vec<GithubRepoChoice>> {
+        let app = self.clone();
+        self.blocking(move || github::repositories(&app)).await
     }
 
     /// Stores a secret setting in Credential Manager; returns the reference

@@ -38,6 +38,7 @@ impl Catalog {
                 files,
             })?;
         }
+        crate::source::check_catalog(&catalog)?;
         Ok(catalog)
     }
 
@@ -119,6 +120,7 @@ mod tests {
             params: Vec::new(),
             docs_url: None,
             guard: None,
+            source: None,
         };
         let module = |executor, files: &[(&str, &str)]| Module {
             manifest: manifest(executor),
@@ -312,6 +314,7 @@ mod tests {
             params: Vec::new(),
             docs_url: None,
             guard: None,
+            source: None,
         };
         Module {
             manifest,

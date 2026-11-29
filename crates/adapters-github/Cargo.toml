@@ -1,0 +1,18 @@
+[package]
+name = "senvakara-adapters-github"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Blocking GitHub REST client for Workflows (ureq over rustls)"
+
+[dependencies]
+# The app's only HTTPS client (ADR-032). Default features are off: `rustls`
+# alone brings rustls with the `ring` provider and webpki-roots, so neither
+# gzip (flate2) nor the aws-lc-rs provider comes in. aws-lc-sys needs NASM on
+# Windows, and the workspace already uses `ring` through russh (ADR-016). JSON
+# goes through serde_json below, not ureq's `json` feature. MIT OR Apache-2.0.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+serde.workspace = true
+serde_json = "1"
+thiserror.workspace = true

@@ -10,7 +10,8 @@ other platforms, and no third-party logo or branding ships with a module.
 
 | File | Runs as | Contract |
 |---|---|---|
-| `module.toml` | — | id `category.name`, name, summary, version (bump on every script change), `os = ["debian>=12", "ubuntu>=22.04"]`, `needs`, `timeout_secs`, `params`, `docs_url` |
+| `module.toml` | — | id `category.name`, name, summary, version (bump on every script change), `os = ["debian>=12", "ubuntu>=22.04"]`, `needs`, `timeout_secs`, `params`, `docs_url`, and `source` for a node that takes its source from another node (see below) |
+| `key.sh` | root when `needs` has `root` | Modules with a `source` only. Runs before `check.sh`. Creates the module's deploy key if it is missing and changes nothing else. Prints exactly one line on stdout, `SV_DEPLOY_KEY ssh-ed25519 <base64> <comment>` (comment optional, `[A-Za-z0-9._@-]`, up to 64 characters); messages go to stderr |
 | `check.sh` | root when `needs` has `root` | Read-only. Exit 0 = up to date, 10 = needs apply; any other status fails the step. Prints one short sentence saying why |
 | `apply.sh` | same | Idempotent: running it twice changes nothing the second time. Must leave `check.sh` at exit 0 |
 | `health.sh` | **the signed-in user, never sudo** | Read-only, on demand only. Ends with exactly one line `SV_HEALTH <running\|degraded\|stopped\|unknown> <detail>` and exits 0. May wait up to `$SV_HEALTH_WAIT` seconds for the service to come up (0 on demand, up to 90 right after an apply); otherwise answers within a few seconds. Uses bash, coreutils and `systemctl` only (no curl, no docker CLI: the user may not be in the docker group). A TCP probe: `timeout 2 bash -c ': >/dev/tcp/127.0.0.1/PORT'` |
@@ -29,8 +30,27 @@ other platforms, and no third-party logo or branding ships with a module.
   port is silent, still starting, one of two ports answers); `stopped` = not running, failed,
   or not installed (an app whose port stays silent counts as stopped); `unknown` = cannot tell
   without root. Right after an apply, `stopped` fails the step.
-- Engine names (`SV_SESSION_*`, `SV_GUARD_*`, `SV_MODULE_DIR`, `SV_HEALTH_WAIT`) cannot be
-  parameter names.
+- Engine names (`SV_SESSION_*`, `SV_GUARD_*`, `SV_MODULE_DIR`, `SV_HEALTH_WAIT`,
+  `SV_SOURCE_*`, `SV_DEPLOY_KEY`) cannot be parameter names.
+
+## GitHub and deploy (ADR-032)
+
+Category `integration` holds nodes that Senvakara itself carries out from this PC. The
+GitHub repository node (`executor = "github"`) runs no script and needs no machine: it has
+no "runs on" connection, and the app asks the GitHub API with its access token (a `secret`,
+ADR-033) only while the workflow is open or running. A `github` module carries no scripts,
+guard, `root_switch`, `user_scripts` or `root` need.
+
+A module with `source = "<module id>"` (only `ssh_script` modules; the named module must be
+a `github` module of the catalog) takes its source from a node of that module: the workflow
+must connect exactly one such node to it with "uses the service of", so that node runs
+first. Its scripts get the source node's settings, secrets left out, as `SV_SOURCE_<NAME>`
+(`SV_SOURCE_REPO`, `SV_SOURCE_BRANCH`). Deploy from GitHub runs `key.sh` on the host, the
+app registers the printed public key read-only on the repository, and the scripts then
+clone over SSH with that key against a pinned GitHub host key (`github_host_key`, checked
+against the fingerprint GitHub publishes); the token never goes to the host. Its folder is
+`/opt/senvakara/deploy/<name>/` with `key/` (0700) and `repo/`; the world-readable
+`deployed` marker holds the deployed commit, written only after a build finished.
 
 ## Monitoring modules
 
