@@ -1,10 +1,85 @@
 // The module palette beside the canvas: every bundled module by category, searchable. A click
-// or Enter adds the module to the middle of the canvas.
+// or Enter adds the module to the middle of the canvas; a click on a category heading folds it.
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../../theme.slint";
+import { Icon } from "../../components/controls.slint";
 import { GroupTitle, MenuRow, SearchField } from "../../components/widgets.slint";
 import { Workflows } from "model.slint";
+
+// A category heading: a chevron, the name and how many modules it holds. A click folds or
+// unfolds the category; while a search is typed every match is shown and the heading rests.
+component CategoryRow inherits Rectangle {
+    in property <string> name;
+    in property <int> count;
+    in property <bool> folded;
+    in property <bool> enabled: true;
+    callback toggled();
+
+    height: 30px;
+    border-radius: Theme.radius - 2px;
+    border-width: focus.has-focus && root.enabled ? 1px : 0px;
+    border-color: Theme.accent;
+    background: !root.enabled ? transparent : touch.pressed ? Theme.surface-selected : touch.has-hover || focus.has-focus ? Theme.surface-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.name + ", " + root.count + (root.count == 1 ? " node" : " nodes");
+    accessible-expandable: true;
+    accessible-expanded: !root.folded;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.toggled();
+        }
+    }
+    animate background { duration: Theme.quick; }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.toggled();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            root.toggled();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-1;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-1;
+
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.folded ? @image-url("../../icons/right.svg") : @image-url("../../icons/chevron-down.svg");
+                tint: !root.enabled ? Theme.text-faint : touch.has-hover ? Theme.text : Theme.text-muted;
+            }
+        }
+
+        GroupTitle {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.name;
+            overflow: elide;
+        }
+
+        Text {
+            vertical-alignment: center;
+            text: root.count;
+            color: Theme.text-faint;
+            font-size: Theme.text-small;
+        }
+    }
+}
 
 export component ModulePalette inherits Rectangle {
     width: 248px;
@@ -32,22 +107,31 @@ export component ModulePalette inherits Rectangle {
             VerticalLayout {
                 width: root.width - 2 * Theme.space-3;
                 alignment: start;
-                spacing: 2px;
 
+                // The gaps are paddings of the rows, not a spacing: a folded module leaves none.
                 for item in Workflows.modules: VerticalLayout {
                     if item.header: VerticalLayout {
-                        padding-top: Theme.space-2;
-                        padding-left: Theme.space-2;
                         padding-bottom: 2px;
-                        GroupTitle {
-                            text: item.name;
+                        CategoryRow {
+                            name: item.name;
+                            count: item.count;
+                            folded: item.folded;
+                            enabled: Workflows.query == "";
+                            toggled => {
+                                Workflows.fold-category(item.name);
+                            }
                         }
                     }
-                    if !item.header: MenuRow {
-                        title: item.name;
-                        detail: item.summary;
-                        activated => {
-                            Workflows.add-module(item.id);
+                    // Indented so the names line up under the heading's.
+                    if !item.header && !item.folded: VerticalLayout {
+                        padding-left: Theme.space-4;
+                        padding-bottom: 2px;
+                        MenuRow {
+                            title: item.name;
+                            detail: item.summary;
+                            activated => {
+                                Workflows.add-module(item.id);
+                            }
                         }
                     }
                 }

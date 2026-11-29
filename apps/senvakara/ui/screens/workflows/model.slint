@@ -46,6 +46,10 @@ export struct WfModule {
     name: string,
     summary: string,
     header: bool,
+    // A heading: its category is folded. A module: it is not shown, because its category is.
+    folded: bool,
+    // A heading: how many modules it has, or how many of them match the search.
+    count: int,
 }
 
 // One setting of the selected node, drawn by kind.
@@ -121,6 +125,9 @@ export global Workflows {
 
     // "canvas" | "outline": how the nodes are shown.
     in-out property <string> view-mode: "canvas";
+    // The panels beside the nodes; hiding one gives the canvas its room.
+    in-out property <bool> palette-shown: true;
+    in-out property <bool> inspector-shown: true;
 
     // Canvas.
     in property <[WfNode]> nodes;
@@ -227,6 +234,8 @@ export global Workflows {
     callback rename(name: string);
     callback remove();
     callback search(text: string);
+    // Folds or unfolds a palette category, by its heading.
+    callback fold-category(name: string);
     callback add-module(id: string);
 
     callback canvas-resized(width: length, height: length);

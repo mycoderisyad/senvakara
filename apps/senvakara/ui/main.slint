@@ -58,6 +58,15 @@ export component MainWindow inherits Window {
     default-font-family: Theme.sans;
     default-font-size: Theme.text-body;
 
+    // Written, not bound: a page that drops labels in a narrow window changes the layout's own
+    // minimum width, and a binding from the window's width to those labels is a loop.
+    init => {
+        Nav.window-width = self.width;
+    }
+    changed width => {
+        Nav.window-width = self.width;
+    }
+
     // An overlay that closes, or a session view that goes away, leaves nothing focused; the
     // window shortcuts would then stop working. The shell takes the keyboard back.
     private property <bool> overlay: Confirm.open || Palette.open || Wireless.open;

@@ -187,10 +187,30 @@ impl App {
 
     pub(super) fn workflows_search(self: &Rc<Self>, text: &str) {
         *self.wf.query.borrow_mut() = text.to_string();
-        self.wf
-            .modules
-            .set_vec(palette_rows(senvakara_app::catalog(), text));
+        self.workflows_palette();
         self.with_view(|v| v.set_query(text.into()));
+    }
+
+    /// Folds the palette category under this heading, or unfolds it.
+    pub(super) fn workflows_fold(self: &Rc<Self>, category: &str) {
+        {
+            let mut folded = self.wf.folded.borrow_mut();
+            if !folded.remove(category) {
+                folded.insert(category.to_string());
+            }
+        }
+        self.workflows_palette();
+    }
+
+    /// Fills the palette for the typed search and the folded categories.
+    pub(super) fn workflows_palette(&self) {
+        let rows = palette_rows(
+            senvakara_app::catalog(),
+            &self.wf.query.borrow(),
+            &self.wf.folded.borrow(),
+        );
+        // Folding changes no row count, so the heading that was clicked keeps the focus.
+        super::sync_rows(&self.wf.modules, rows);
     }
 
     /// Adds a module in the middle of the visible canvas, a little offset per node so new cards

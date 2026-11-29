@@ -181,6 +181,9 @@ export component PageToolbar inherits VerticalLayout {
     in property <bool> search-action-enabled;
     // What the Refresh button reloads, as its accessible name; "" for no Refresh button.
     in property <string> refresh-label;
+    // The page has its own stretch among the children (actions at both ends of the row), so
+    // none is added after them: two stretches would leave the right-hand actions short of the edge.
+    in property <bool> spread;
     callback searched(string);
     // Enter in the search field, or a click on its action.
     callback search-accepted();
@@ -215,7 +218,7 @@ export component PageToolbar inherits VerticalLayout {
             }
         }
 
-        Rectangle {
+        if !root.spread: Rectangle {
             horizontal-stretch: 1;
         }
 

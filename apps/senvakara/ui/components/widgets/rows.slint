@@ -68,7 +68,11 @@ export component SidebarItem inherits Rectangle {
     in property <string> text;
     in property <string> badge;
     in property <bool> active;
+    // The sidebar is collapsed: only the icon is drawn, in the middle.
+    in property <bool> compact;
     callback clicked();
+
+    private property <color> icon-ink: root.active ? Theme.accent : touch.has-hover ? Theme.text : Theme.text-muted;
 
     height: Theme.row;
     border-radius: Theme.radius;
@@ -100,7 +104,14 @@ export component SidebarItem inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
+    if root.compact: Icon {
+        width: 18px;
+        height: 18px;
+        source: root.icon;
+        tint: root.icon-ink;
+    }
+
+    if !root.compact: HorizontalLayout {
         padding-left: Theme.space-3 - 2px;
         padding-right: Theme.space-3;
         spacing: Theme.space-3;
@@ -111,7 +122,7 @@ export component SidebarItem inherits Rectangle {
                 width: 18px;
                 height: 18px;
                 source: root.icon;
-                tint: root.active ? Theme.accent : touch.has-hover ? Theme.text : Theme.text-muted;
+                tint: root.icon-ink;
             }
         }
 

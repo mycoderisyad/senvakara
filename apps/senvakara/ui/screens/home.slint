@@ -16,6 +16,11 @@ import { KeychainPage, KeyInspector, Keychain } from "keychain.slint";
 export global Nav {
     // "hosts" | "devices" | "keychain" | "workspaces" | "workflows" | "settings"
     in-out property <string> section: "hosts";
+    // The sidebar shows only its icons, to give the page the room.
+    in-out property <bool> sidebar-collapsed;
+    // The window's width, kept by the window itself. A page reads it to drop labels when the
+    // window is narrow; its own width would not do, as the layout derives it from those labels.
+    in-out property <length> window-width: 1280px;
     // The user went to a section: Rust refreshes what it shows.
     callback opened(section: string);
     // "" until the list has been read, then "0", "1", ...
@@ -247,21 +252,24 @@ component Inspector inherits Rectangle {
 }
 
 component Sidebar inherits Rectangle {
-    width: Theme.sidebar-width;
+    private property <bool> compact: Nav.sidebar-collapsed;
+
+    width: root.compact ? Theme.sidebar-rail : Theme.sidebar-width;
     background: Theme.surface;
 
     VerticalLayout {
         padding: Theme.space-2 + 2px;
-        padding-top: Theme.space-4;
+        padding-top: Theme.space-3;
         spacing: Theme.space-1;
 
-        // The product name, as the vault title is in Termius.
+        // The product name, as the vault title is in Termius, and the button that collapses the
+        // sidebar to its icons. Collapsed, the button alone stays, over the icons.
         HorizontalLayout {
-            padding-left: Theme.space-2;
-            padding-bottom: Theme.space-3;
+            height: Theme.control-small;
+            padding-left: root.compact ? (Theme.row - Theme.control-small) / 2 : Theme.space-2;
             spacing: Theme.space-2;
 
-            VerticalLayout {
+            if !root.compact: VerticalLayout {
                 alignment: center;
                 Image {
                     width: 20px;
@@ -270,16 +278,31 @@ component Sidebar inherits Rectangle {
                 }
             }
 
-            Text {
+            if !root.compact: Text {
+                horizontal-stretch: 1;
                 vertical-alignment: center;
                 text: "Senvakara";
                 color: Theme.text;
                 font-size: Theme.text-body + 1px;
                 font-weight: Theme.weight-strong;
+                overflow: elide;
+            }
+
+            IconButton {
+                icon: root.compact ? @image-url("../icons/right.svg") : @image-url("../icons/left.svg");
+                label: root.compact ? "Expand the sidebar" : "Collapse the sidebar";
+                clicked => {
+                    Nav.sidebar-collapsed = !Nav.sidebar-collapsed;
+                }
             }
         }
 
+        Rectangle {
+            height: Theme.space-1;
+        }
+
         SidebarItem {
+            compact: root.compact;
             icon: @image-url("../icons/server.svg");
             text: "Hosts";
             badge: Inventory.hosts.length;
@@ -291,6 +314,7 @@ component Sidebar inherits Rectangle {
         }
 
         SidebarItem {
+            compact: root.compact;
             icon: @image-url("../icons/phone.svg");
             text: "Devices";
             badge: Inventory.devices.length;
@@ -302,6 +326,7 @@ component Sidebar inherits Rectangle {
         }
 
         SidebarItem {
+            compact: root.compact;
             icon: @image-url("../icons/key.svg");
             text: "Keychain";
             badge: Keychain.keys.length;
@@ -313,6 +338,7 @@ component Sidebar inherits Rectangle {
         }
 
         SidebarItem {
+            compact: root.compact;
             icon: @image-url("../icons/layout.svg");
             text: "Workspaces";
             badge: Nav.workspace-count;
@@ -324,6 +350,7 @@ component Sidebar inherits Rectangle {
         }
 
         SidebarItem {
+            compact: root.compact;
             icon: @image-url("../icons/workflow.svg");
             text: "Workflows";
             active: Nav.section == "workflows";
@@ -338,6 +365,7 @@ component Sidebar inherits Rectangle {
         }
 
         SidebarItem {
+            compact: root.compact;
             icon: @image-url("../icons/settings.svg");
             text: "Settings";
             active: Nav.section == "settings";
@@ -463,7 +491,9 @@ export component HomeScreen inherits Rectangle {
 
             if Nav.section == "workspaces": WorkspacesPage { }
 
-            if Nav.section == "workflows": WorkflowsPage { }
+            if Nav.section == "workflows": WorkflowsPage {
+                room: Nav.window-width - (Nav.sidebar-collapsed ? Theme.sidebar-rail : Theme.sidebar-width);
+            }
 
             if Nav.section == "settings": SettingsPage { }
         }

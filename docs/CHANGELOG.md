@@ -49,6 +49,12 @@ Changes to documentation and (later) shipped product are tracked separately. For
 - **Six more nodes** for Debian 12+ and Ubuntu 22.04+ hosts, bringing the catalog to 52: Valkey (from the distribution's packages; Ubuntu 22.04 has none and is refused), Tailscale (from Tailscale's apt repository; with an auth key it signs the machine in to your tailnet, and a change that cuts off Senvakara's own connection is undone by the host, like SSH hardening), Go (official archive, checked against its SHA-256), n8n (Docker container with its data in a volume), TLS certificate (days left on the certificate a host and port present) and Memory use (memory and swap use against limits you set). The last two are read-only monitoring nodes.
 - Module developers: the module test harness in `tools/module-test/` runs every bundled module's scripts in fresh Debian 12/13 and Ubuntu 22.04/24.04 containers, with CI in `.github/workflows/modules.yml`. See TESTING.md section 2a and `tools/module-test/README.md`. The CI workflow has not run on GitHub yet.
 
+### Changed — Workflows panels (WF-IMPL-21)
+
+- **Room for the canvas**: two buttons in the Workflows toolbar hide and show the node list and the settings panel, and the button at the top of the sidebar collapses it to its icons (on every page). The choices last until the app is closed.
+- **Node categories fold**: a click on a category heading in the node list folds or unfolds it, and each heading says how many nodes it holds. Only Host is open at start, so the list fits without scrolling. A search shows every match, whatever is folded.
+- **Workflows toolbar fits the window**: in a narrow window the workflow picker shrinks and the long labels go (New workflow becomes its plus, the zoom steps make way for the zoom itself), so nothing is cut off down to the smallest window size; in a wide window Run and the buttons beside it now sit at the right edge, in line with the settings panel.
+
 ### Fixed — Workflows
 
 - A node's log file now keeps the output of all its scripts (check, apply, check); each script used to overwrite the one before.

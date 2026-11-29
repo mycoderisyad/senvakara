@@ -15,12 +15,14 @@ export component IconButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     in property <length> size: Theme.control-small;
+    // A switch that is on (a panel that is shown): drawn held down. `label` says what a click does.
+    in property <bool> checked;
     callback clicked();
 
     width: size;
     height: size;
     border-radius: Theme.radius-small + 2px;
-    background: !enabled ? transparent : touch.pressed ? Theme.surface-selected : touch.has-hover || focus.has-focus ? Theme.surface-hover : transparent;
+    background: !enabled ? transparent : touch.pressed ? Theme.surface-selected : touch.has-hover || focus.has-focus ? Theme.surface-hover : checked ? Theme.surface : transparent;
     border-width: focus.has-focus ? 1px : 0px;
     border-color: Theme.accent;
     opacity: enabled ? 1 : 0.4;
@@ -55,7 +57,7 @@ export component IconButton inherits Rectangle {
 
     Icon {
         source: root.icon;
-        tint: touch.has-hover ? Theme.text : Theme.text-muted;
+        tint: touch.has-hover || root.checked ? Theme.text : Theme.text-muted;
     }
 }
 

@@ -52,6 +52,8 @@ pub struct State {
     /// Which script of the selected node the inspector shows.
     script: Cell<usize>,
     query: RefCell<String>,
+    /// Palette categories that are folded, by their heading.
+    folded: RefCell<std::collections::HashSet<String>>,
     problems: RefCell<Vec<WorkflowProblem>>,
     machines: RefCell<Machines>,
     /// The view when the empty canvas was pressed: panning moves from there.
@@ -142,8 +144,8 @@ impl App {
         w.set_runs(s.runs.clone().into());
         w.set_security(s.security.clone().into());
         // The catalog is fixed while the app runs: the palette is built once, then filtered.
-        s.modules
-            .set_vec(view::palette_rows(senvakara_app::catalog(), ""));
+        *s.folded.borrow_mut() = view::folded_at_start(senvakara_app::catalog());
+        self.workflows_palette();
 
         macro_rules! wire {
             ($on:ident, |$app:ident $(, $arg:ident)*| $body:expr) => {{
@@ -156,6 +158,7 @@ impl App {
         wire!(on_rename, |app, name| app.workflows_rename(&name));
         wire!(on_remove, |app| app.workflows_remove_ask());
         wire!(on_search, |app, text| app.workflows_search(&text));
+        wire!(on_fold_category, |app, name| app.workflows_fold(&name));
         wire!(on_add_module, |app, id| app.workflows_add(&id));
         wire!(on_canvas_resized, |app, wd, ht| app
             .workflows_resized(wd, ht));

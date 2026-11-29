@@ -2,7 +2,7 @@
 //! node cards with their honest state, connection curves and palette rows. Pure functions;
 //! Slint only draws the result.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use senvakara_app::workflow::{Binding, EdgeKind, Node};
 use senvakara_app::{Catalog, Workflow, WorkflowProblem};
@@ -216,9 +216,22 @@ pub fn edge_row(wf: &Workflow, index: usize, view: &View, canvas: (f32, f32)) ->
     }
 }
 
+/// The categories folded when the app starts: all but the first, which holds the machines a
+/// workflow begins with, so the whole palette is in view without scrolling.
+pub fn folded_at_start(catalog: &Catalog) -> HashSet<String> {
+    catalog
+        .by_category()
+        .keys()
+        .skip(1)
+        .map(|category| category.label().to_string())
+        .collect()
+}
+
 /// Palette rows: one heading per category, then its modules, filtered by `query` (name,
-/// summary or category, any case), in catalog category order.
-pub fn palette_rows(catalog: &Catalog, query: &str) -> Vec<WfModule> {
+/// summary or category, any case), in catalog category order. The modules of a category in
+/// `folded` are marked as folded rather than left out, so folding keeps the row count and the
+/// heading that was clicked. A search unfolds everything: a match is never hidden.
+pub fn palette_rows(catalog: &Catalog, query: &str, folded: &HashSet<String>) -> Vec<WfModule> {
     let q = query.trim().to_lowercase();
     let mut rows = Vec::new();
     for (category, modules) in catalog.by_category() {
@@ -235,17 +248,22 @@ pub fn palette_rows(catalog: &Catalog, query: &str) -> Vec<WfModule> {
         if hits.is_empty() {
             continue;
         }
+        let is_folded = q.is_empty() && folded.contains(label);
         rows.push(WfModule {
             id: Default::default(),
             name: label.into(),
             summary: Default::default(),
             header: true,
+            folded: is_folded,
+            count: hits.len() as i32,
         });
         rows.extend(hits.into_iter().map(|m| WfModule {
             id: m.manifest.id.clone().into(),
             name: m.manifest.name.clone().into(),
             summary: m.manifest.summary.clone().into(),
             header: false,
+            folded: is_folded,
+            count: 0,
         }));
     }
     rows
@@ -386,24 +404,53 @@ mod tests {
     #[test]
     fn the_palette_groups_by_category_and_filters() {
         let catalog = Catalog::bundled().unwrap();
-        let all = palette_rows(&catalog, "");
+        let none = HashSet::new();
+        let all = palette_rows(&catalog, "", &none);
         assert!(all[0].header && all[0].name == "Host");
         assert!(all.iter().any(|r| r.id == "automation.custom_script"));
         // Name, summary and category all count, in any case.
-        let apk = palette_rows(&catalog, "APK");
+        let apk = palette_rows(&catalog, "APK", &none);
         let ids: Vec<&str> = apk
             .iter()
             .filter(|r| !r.header)
             .map(|r| r.id.as_str())
             .collect();
         assert_eq!(ids, ["deployment.flutter_deploy", "android.install_apk"]);
-        let screen = palette_rows(&catalog, "SCREEN");
+        let screen = palette_rows(&catalog, "SCREEN", &none);
         assert_eq!(screen.len(), 2);
         assert_eq!(
             (screen[0].name.as_str(), screen[1].id.as_str()),
             ("Android", "android.screenshot")
         );
-        assert!(palette_rows(&catalog, "nothing like this").is_empty());
+        assert!(palette_rows(&catalog, "nothing like this", &none).is_empty());
+    }
+
+    #[test]
+    fn a_folded_category_keeps_its_rows_but_marks_them_until_a_search() {
+        let catalog = Catalog::bundled().unwrap();
+        let all = palette_rows(&catalog, "", &HashSet::new());
+        // Only the first category starts open.
+        let folded = folded_at_start(&catalog);
+        assert!(!folded.contains("Host") && folded.contains("Android"));
+        let rows = palette_rows(&catalog, "", &folded);
+        assert_eq!(rows.len(), all.len());
+        let mut open = true;
+        for row in &rows {
+            if row.header {
+                open = row.name == "Host";
+            }
+            assert_eq!(row.folded, !open, "{} {}", row.name, row.id);
+        }
+        // A heading counts its modules whether they are folded or not.
+        let android = rows.iter().position(|r| r.header && r.name == "Android");
+        let android = android.expect("an Android heading");
+        let after = rows[android + 1..].iter().take_while(|r| !r.header).count();
+        assert_eq!(rows[android].count as usize, after);
+        // A search shows its matches even in a folded category.
+        let screen = palette_rows(&catalog, "SCREEN", &folded);
+        assert_eq!(screen.len(), 2);
+        assert!(screen.iter().all(|r| !r.folded));
+        assert_eq!(screen[0].count, 1);
     }
 
     #[test]
