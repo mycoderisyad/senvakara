@@ -1,0 +1,9 @@
+{
+  "module": "security.sysctl_hardening",
+  "params": {},
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": null,
+  "notes": "Network sysctls only, which live in the container network namespace and do not touch the Docker host."
+}

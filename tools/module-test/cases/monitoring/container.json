@@ -1,0 +1,15 @@
+{
+  "module": "monitoring.container",
+  "params": {
+    "name": "sv-adminer-adminer-1"
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "unknown",
+  "needs": [
+    "docker",
+    "app.adminer"
+  ],
+  "notes": "The adminer container; the test user is not in the docker group, so the honest answer is unknown."
+}

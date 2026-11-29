@@ -1,0 +1,16 @@
+{
+  "module": "app.monitoring",
+  "params": {
+    "retention_days": 2
+  },
+  "secrets": {
+    "admin_password": "test-grafana-password-not-real"
+  },
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "needs": [
+    "docker"
+  ],
+  "notes": "Prometheus, node exporter and Grafana with a test admin password and short retention."
+}

@@ -1,0 +1,45 @@
+id = "app.n8n"
+name = "n8n"
+category = "app"
+summary = "n8n, workflow automation, run as a Docker container that keeps its data in a Docker volume (SQLite, no database node needed). Needs the Docker Engine node first. For webhooks from outside, put Caddy in front of it and set the public address."
+version = 1
+executor = "ssh_script"
+os = ["debian>=12", "ubuntu>=22.04"]
+needs = ["root", "install"]
+timeout_secs = 1200
+docs_url = "https://docs.n8n.io/hosting/installation/server-setups/docker-compose/"
+
+[[params]]
+name = "bind"
+label = "Listen on"
+kind = "choice"
+options = ["127.0.0.1", "0.0.0.0"]
+default = "127.0.0.1"
+help = "127.0.0.1 keeps it on this server (reach it through Caddy/Nginx or an SSH tunnel). 0.0.0.0 exposes the port to the network, and Docker ports bypass ufw."
+
+[[params]]
+name = "port"
+label = "Port on the host"
+kind = "port"
+default = 5678
+
+[[params]]
+name = "timezone"
+label = "Time zone"
+kind = "text"
+default = "UTC"
+max_len = 64
+help = "A tz database name such as Europe/Berlin or Asia/Jakarta. Schedule nodes follow it."
+
+[[params]]
+name = "encryption_key"
+label = "Encryption key"
+kind = "secret"
+required = true
+help = "n8n encrypts the credentials you save in it with this key. Use a long random string (for example openssl rand -hex 32), at least 16 characters, one line, no single quote. Keep a copy: if the key is lost or changed, n8n cannot read the saved credentials any more, and a kept data volume refuses a different key."
+
+[[params]]
+name = "public_url"
+label = "Public address (optional)"
+kind = "url"
+help = "The address people and other services reach n8n at, for example https://n8n.example.com/. n8n shows it as the webhook address and assumes one reverse proxy (Caddy or Nginx) in front of it. Leave it empty to run without one: n8n then uses http://localhost with the port above. Without HTTPS, open n8n through an SSH tunnel to localhost, because n8n only sends its login cookie over HTTPS or localhost."

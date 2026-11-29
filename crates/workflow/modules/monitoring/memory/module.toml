@@ -1,0 +1,35 @@
+id = "monitoring.memory"
+name = "Memory use"
+category = "monitoring"
+summary = "Reports how much memory is in use on the host, counted the way the kernel does (total minus what is available), and how full swap is: Degraded from your warning limit on, Stopped from your stop limit on. Installs nothing and needs no sudo."
+version = 1
+executor = "ssh_script"
+os = ["debian>=12", "ubuntu>=22.04"]
+timeout_secs = 60
+docs_url = "https://docs.kernel.org/filesystems/proc.html"
+
+[[params]]
+name = "warn_percent"
+label = "Warn from (% memory used)"
+kind = "int"
+default = 85
+min = 1
+max = 99
+
+[[params]]
+name = "stop_percent"
+label = "Stopped from (% memory used)"
+kind = "int"
+default = 95
+min = 2
+max = 100
+help = "Use a value above the warning limit. Memory counts as used when it is not available for new programs: page cache that can be dropped is not counted."
+
+[[params]]
+name = "swap_warn_percent"
+label = "Warn from (% swap used)"
+kind = "int"
+default = 80
+min = 0
+max = 100
+help = "Swap use at or over this value makes the state Degraded. 0 ignores swap. A host without swap is never warned about it."

@@ -1,0 +1,11 @@
+{
+  "module": "database.postgresql",
+  "params": {
+    "major": "17"
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "notes": "PostgreSQL 17 from the PGDG repository."
+}

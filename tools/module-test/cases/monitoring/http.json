@@ -1,0 +1,15 @@
+{
+  "module": "monitoring.http",
+  "params": {
+    "url": "http://127.0.0.1/",
+    "expect_status": 200
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "needs": [
+    "networking.nginx"
+  ],
+  "notes": "The nginx default page, after networking.nginx put nginx (and curl) on the host."
+}

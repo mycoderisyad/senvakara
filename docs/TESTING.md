@@ -15,6 +15,20 @@ Verify correctness of device routing across Windows/Fedora, trust/security defau
 - **Security:** unauthorized/expired credentials, forged discovery, wrong-device targeting, exposed ports, malformed messages.
 - **Performance:** cold/warm startup, idle CPU/RAM, device monitoring overhead, 1/3 simultaneous video streams, remote terminal latency, transfer throughput.
 
+### 2a. Workflow module harness
+
+The bundled workflow modules (`crates/workflow/modules/`) are tested by a harness in `tools/module-test/`: a static lint, then each module's scripts in fresh systemd containers of Debian 12, Debian 13, Ubuntu 22.04 and Ubuntu 24.04, using the exact files the app uploads. How it works, the case file format, the image, what it cannot see and its cost are in `tools/module-test/README.md`; this section only says how to start it.
+
+```sh
+tools/module-test/lint.sh
+tools/module-test/run.sh --system debian:12 --module database.redis
+```
+
+- `lint.sh` needs Linux (or WSL) with shellcheck, or Docker for the pinned shellcheck image. `run.sh` needs Linux with Docker (privileged containers, cgroup v2) and cargo, unless `--scripts-dir` is given.
+- On Windows: emit the scripts with cargo (`cargo run -p senvakara-workflow --example module_case -- emit-all tools/module-test/cases target/module-test-out`), then run `wsl -e bash tools/module-test/run.sh ... --scripts-dir target/module-test-out` with `/mnt/<drive>/...` paths. The README has the full form.
+- Results go to `target/module-test/` (`logs/`, `summary.md`, `summary.tsv`). Every host module needs a case file in `tools/module-test/cases/<category>/<id>.json`; a skipped step is allowed only with its reason in the case's `notes`.
+- Status 2026-11-29: lint passes; the 25 non-Docker modules of the old catalog pass on all four systems and the Docker app modules on Debian 12 and Ubuntu 24.04, on a local WSL2 Docker. The CI workflow has never run on GitHub, and no real VPS was tested (TASKS WF-IMPL-20).
+
 ## 3. Reference hardware matrix
 
 | Setup | Requirement |

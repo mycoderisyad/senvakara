@@ -1,0 +1,9 @@
+{
+  "module": "database.redis",
+  "params": {},
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "notes": "Redis from packages.redis.io on localhost."
+}

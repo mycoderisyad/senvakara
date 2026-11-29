@@ -1,0 +1,12 @@
+{
+  "module": "security.ssh_hardening",
+  "params": {
+    "disable_passwords": true,
+    "permit_root_login": "no"
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": null,
+  "notes": "Passwords and root sign-in off on port 22 with a key session, guarded: the real arm script schedules rollback.sh, which must restore sshd when the timer fires."
+}

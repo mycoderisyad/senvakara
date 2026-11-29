@@ -1,0 +1,36 @@
+id = "monitoring.certificate"
+name = "TLS certificate"
+category = "monitoring"
+summary = "Reports how many days are left on the TLS certificate a host and port present, asked from the host itself: Degraded below your warning limit, Stopped when it has expired or does not match the name. Needs openssl on the host (Unknown if it is missing). Sends no credentials and installs nothing."
+version = 1
+executor = "ssh_script"
+os = ["debian>=12", "ubuntu>=22.04"]
+timeout_secs = 60
+docs_url = "https://docs.openssl.org/3.0/man1/openssl-s_client/"
+
+[[params]]
+name = "host"
+label = "Address"
+kind = "hostname"
+required = true
+help = "Reached from the host: 127.0.0.1 is the host itself. A name or an IPv4 address. Unless you give a name below, the certificate must match this one."
+
+[[params]]
+name = "port"
+label = "Port"
+kind = "port"
+default = 443
+
+[[params]]
+name = "warn_days"
+label = "Warn when fewer days are left"
+kind = "int"
+default = 14
+min = 1
+max = 365
+
+[[params]]
+name = "server_name"
+label = "Server name (optional)"
+kind = "hostname"
+help = "The name sent to the server (SNI) and checked against the certificate, when it differs from the address, for example when you probe 127.0.0.1 for a site served as app.example.com. The certificate chain is not checked, so a self-signed certificate reads like any other."

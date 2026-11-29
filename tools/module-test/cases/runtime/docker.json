@@ -1,0 +1,11 @@
+{
+  "module": "runtime.docker",
+  "params": {
+    "add_user": false
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "notes": "Docker Engine with the compose plugin from download.docker.com, nested inside the privileged test container."
+}

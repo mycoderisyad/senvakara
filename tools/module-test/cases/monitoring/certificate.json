@@ -1,0 +1,9 @@
+{
+  "module": "monitoring.certificate",
+  "params": { "host": "127.0.0.1", "port": 9, "warn_days": 14 },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "unknown",
+  "notes": "Works offline: nothing listens on 127.0.0.1:9, so the probe reports unknown (connection refused, or openssl missing if the image has none); a positive case needs a TLS server or outbound network, for example host example.com port 443 expecting running."
+}

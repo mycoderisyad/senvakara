@@ -1,0 +1,9 @@
+{
+  "module": "networking.caddy",
+  "params": {},
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "notes": "Caddy from its apt repository with no site (no domain), serving its default page on port 80."
+}

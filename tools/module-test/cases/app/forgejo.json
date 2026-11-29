@@ -1,0 +1,12 @@
+{
+  "module": "app.forgejo",
+  "params": {},
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "needs": [
+    "docker"
+  ],
+  "notes": "Default settings: the compose project runs on 127.0.0.1 inside a container that has Docker Engine from runtime.docker."
+}

@@ -1,0 +1,14 @@
+{
+  "module": "networking.time_sync",
+  "params": {
+    "timezone": "Europe/Berlin"
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "skip_steps": [
+    "apply"
+  ],
+  "expect_health": null,
+  "notes": "Only the first check runs: systemd-timesyncd will not start in a container (ConditionVirtualization=!container), so timedatectl set-ntp fails there with 'NTP not supported'."
+}

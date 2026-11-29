@@ -44,9 +44,15 @@ Changes to documentation and (later) shipped product are tracked separately. For
 - **When GitHub is asked**: when a workflow opens (nodes not asked yet), after a run, on Refresh and in Watch rounds, and only while the Workflows section is on screen; not on a timer of its own. Answers are kept in memory only; Senvakara reuses unchanged answers (ETag) and pauses when GitHub says the rate limit is reached. Only `api.github.com` is contacted, plus the two sign-in addresses on github.com while you sign in or the token refreshes, over https, without following redirects.
 - **Not included**: no webhook or listener, so nothing deploys when you push; a deploy is a run you start and confirm. Not yet tried against real GitHub or on a real server (see TASKS WF-IMPL-14..18); the GitHub App is not registered yet.
 
+### Added — Catalog expansion in Workflows (WF-IMPL-19, WF-IMPL-20, in progress)
+
+- **Six more nodes** for Debian 12+ and Ubuntu 22.04+ hosts, bringing the catalog to 52: Valkey (from the distribution's packages; Ubuntu 22.04 has none and is refused), Tailscale (from Tailscale's apt repository; with an auth key it signs the machine in to your tailnet, and a change that cuts off Senvakara's own connection is undone by the host, like SSH hardening), Go (official archive, checked against its SHA-256), n8n (Docker container with its data in a volume), TLS certificate (days left on the certificate a host and port present) and Memory use (memory and swap use against limits you set). The last two are read-only monitoring nodes.
+- Module developers: the module test harness in `tools/module-test/` runs every bundled module's scripts in fresh Debian 12/13 and Ubuntu 22.04/24.04 containers, with CI in `.github/workflows/modules.yml`. See TESTING.md section 2a and `tools/module-test/README.md`. The CI workflow has not run on GitHub yet.
+
 ### Fixed — Workflows
 
 - A node's log file now keeps the output of all its scripts (check, apply, check); each script used to overwrite the one before.
+- The PostgreSQL node's health check said Unknown when PostgreSQL was not installed; it now says Stopped, as for every other install node (found by the module test harness; module version 2).
 
 ## [0.2.2] - 2026-11-24
 

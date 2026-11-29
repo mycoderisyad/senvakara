@@ -2,7 +2,7 @@ id = "database.postgresql"
 name = "PostgreSQL"
 category = "database"
 summary = "Installs PostgreSQL from the PostgreSQL project's own apt repository (PGDG) for the major version you choose; it listens on localhost only."
-version = 1
+version = 2
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]

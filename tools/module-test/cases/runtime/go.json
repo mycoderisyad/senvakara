@@ -1,0 +1,9 @@
+{
+  "module": "runtime.go",
+  "params": { "version": "1.27.4" },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": null,
+  "notes": "The module has no health.sh (nothing runs as a service), so no health state is expected; check.sh compares /usr/local/go/bin/go version after apply."
+}

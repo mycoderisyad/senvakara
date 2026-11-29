@@ -1,0 +1,115 @@
+name: Modules
+
+# Bundled workflow modules (plan "Verifikasi", tools/module-test/README.md):
+# lint on every pull request; the container tests when a pull request touches
+# the catalog or the harness, and on demand.
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      modules:
+        description: "Module ids separated by spaces (empty: every module with a case)"
+        required: false
+        default: ""
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+      modules: ${{ steps.scope.outputs.modules }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Lint module scripts
+        env:
+          # The pinned shellcheck image, so CI and local runs agree.
+          MODULE_LINT_DOCKER: "1"
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            bash tools/module-test/lint.sh --base "${{ github.event.pull_request.base.sha }}"
+          else
+            bash tools/module-test/lint.sh
+          fi
+      - name: Decide what the container tests cover
+        id: scope
+        env:
+          WANTED: ${{ inputs.modules }}
+        run: |
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            echo "run=true" >>"$GITHUB_OUTPUT"
+            echo "modules=$(printf '%s' "$WANTED" | tr -cd 'a-z0-9_. ')" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "${{ github.event.pull_request.base.sha }}"...HEAD)
+          # The harness or the launch code: every case. A module or its case: that module.
+          if printf '%s\n' "$changed" | grep -v '^tools/module-test/cases/' | grep -qE '^(tools/module-test/|crates/workflow/examples/module_case/|crates/workflow/modules/README\.md$|\.github/workflows/modules\.yml$|crates/app/src/wfrun/(remote|secrets|guard)\.rs$|crates/workflow/src/(params|session|secrets|health|source)\.rs$)'; then
+            echo "run=true" >>"$GITHUB_OUTPUT"
+            echo "modules=" >>"$GITHUB_OUTPUT"
+          elif printf '%s\n' "$changed" | grep -qE '^(crates/workflow/modules/|tools/module-test/cases/)'; then
+            ids=$(printf '%s\n' "$changed" | awk -F/ '
+              /^crates\/workflow\/modules\/[^\/]+\/[^\/]+\// { print $4 "." $5 }
+              /^tools\/module-test\/cases\/[^\/]+\/[^\/]+\.json$/ { sub(/\.json$/, "", $5); print $4 "." $5 }' \
+              | sort -u | tr '\n' ' ')
+            echo "run=true" >>"$GITHUB_OUTPUT"
+            echo "modules=$ids" >>"$GITHUB_OUTPUT"
+          else
+            echo "run=false" >>"$GITHUB_OUTPUT"
+          fi
+
+  containers:
+    needs: lint
+    if: needs.lint.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    # The whole catalog on one system takes about an hour (README "Cost").
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: "debian:12"
+            slug: debian-12
+          - system: "debian:13"
+            slug: debian-13
+          - system: "ubuntu:22.04"
+            slug: ubuntu-22.04
+          - system: "ubuntu:24.04"
+            slug: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # Same toolchain as ci.yml; only the module_case example is built.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: module-case
+      - name: Emit the scripts the app would upload
+        run: cargo run -q -p senvakara-workflow --example module_case -- emit-all tools/module-test/cases target/module-test/scripts
+      - name: Run the module tests on ${{ matrix.system }}
+        env:
+          MODULES: ${{ needs.lint.outputs.modules }}
+        run: |
+          args=()
+          for m in $MODULES; do
+            [ -d "target/module-test/scripts/$m" ] && args+=(--module "$m")
+          done
+          if [ -n "$MODULES" ] && [ ${#args[@]} -eq 0 ]; then
+            echo "No changed module has a case to run."
+            exit 0
+          fi
+          bash tools/module-test/run.sh --system "${{ matrix.system }}" \
+            --scripts-dir target/module-test/scripts --out target/module-test "${args[@]}"
+      - name: Summary
+        if: always()
+        run: cat target/module-test/summary.md >>"$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: module-test-${{ matrix.slug }}
+          path: |
+            target/module-test/logs
+            target/module-test/summary.md
+          retention-days: 14

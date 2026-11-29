@@ -1,0 +1,15 @@
+{
+  "module": "automation.custom_script",
+  "params": {
+    "as_root": true
+  },
+  "secrets": {},
+  "scripts": {
+    "check.sh": "# Read-only: up to date when the marker holds the expected line.\nif [ \"$(cat /etc/senvakara-harness-marker 2>/dev/null)\" = \"made by the custom script\" ]; then\n  echo \"The marker is in place.\"\n  exit 0\nfi\necho \"The marker is missing.\"\nexit 10\n",
+    "apply.sh": "# Writes the marker as root; a second run changes nothing.\nif [ \"$(cat /etc/senvakara-harness-marker 2>/dev/null)\" != \"made by the custom script\" ]; then\n  echo \"made by the custom script\" >/etc/senvakara-harness-marker\nfi\necho \"The marker is written.\"\n"
+  },
+  "skip": null,
+  "skip_on": [],
+  "expect_health": null,
+  "notes": "A user-written check and apply run as root through the root switch, the way a node edit reaches the host."
+}

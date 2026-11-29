@@ -1,0 +1,16 @@
+{
+  "module": "app.object_storage",
+  "params": {
+    "access_key": "svtestaccess"
+  },
+  "secrets": {
+    "secret_key": "test-secret-key-not-real-0123"
+  },
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "needs": [
+    "docker"
+  ],
+  "notes": "S3-compatible storage with a plain access key setting and a secret key passed as a secret."
+}

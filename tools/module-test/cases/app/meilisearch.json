@@ -1,0 +1,14 @@
+{
+  "module": "app.meilisearch",
+  "params": {},
+  "secrets": {
+    "master_key": "test-master-key-not-real-0123"
+  },
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "needs": [
+    "docker"
+  ],
+  "notes": "Default port with a test master key passed through the secret block, never the script file."
+}

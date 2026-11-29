@@ -1,0 +1,11 @@
+{
+  "module": "networking.nginx",
+  "params": {
+    "channel": "stable"
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "notes": "nginx stable from nginx.org with no site."
+}

@@ -1,0 +1,14 @@
+{
+  "module": "networking.cloudflared",
+  "params": {},
+  "secrets": {
+    "token": "dGVzdC10b2tlbi1ub3QtcmVhbA"
+  },
+  "skip": null,
+  "skip_on": [],
+  "skip_steps": [
+    "apply"
+  ],
+  "expect_health": null,
+  "notes": "Only the first check runs: apply starts a tunnel that needs a real Cloudflare tunnel token, and cloudflared exits on a made-up one."
+}

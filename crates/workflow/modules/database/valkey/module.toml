@@ -1,0 +1,40 @@
+id = "database.valkey"
+name = "Valkey"
+category = "database"
+summary = "Installs the Valkey key-value server from the distribution's own packages (Debian 12 through bookworm-backports, Debian 13 and Ubuntu 24.04 from the main archive; Ubuntu 22.04 has no package) and keeps valkey-server running on the address and port you choose. It refuses a port that Redis already uses."
+version = 1
+executor = "ssh_script"
+os = ["debian>=12", "ubuntu>=22.04"]
+needs = ["root", "install"]
+timeout_secs = 900
+docs_url = "https://valkey.io/topics/installation/"
+
+[[params]]
+name = "bind"
+label = "Listen on"
+kind = "choice"
+options = ["127.0.0.1", "0.0.0.0"]
+default = "127.0.0.1"
+help = "127.0.0.1 keeps Valkey on this server (reach it through an SSH tunnel). 0.0.0.0 accepts connections from the network and then needs a password; allow the port in the firewall node only for the machines that need it."
+
+[[params]]
+name = "port"
+label = "Port"
+kind = "port"
+default = 6379
+help = "6379 is Valkey's usual port. Pick another one, such as 6380, when the Redis node already runs on this host."
+
+[[params]]
+name = "password"
+label = "Password (optional)"
+kind = "secret"
+help = "Clients send it with AUTH. 8 to 128 visible ASCII characters without spaces, quotes or backslashes. Required when Valkey listens on 0.0.0.0."
+
+[[params]]
+name = "maxmemory_mb"
+label = "Memory limit (MB)"
+kind = "int"
+default = 0
+min = 0
+max = 1048576
+help = "0 means no limit. With a limit, Valkey refuses new writes once it is reached (the noeviction policy of its packaged settings)."

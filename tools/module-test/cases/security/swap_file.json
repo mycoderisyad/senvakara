@@ -1,0 +1,14 @@
+{
+  "module": "security.swap_file",
+  "params": {
+    "size_mb": 256
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "skip_steps": [
+    "apply"
+  ],
+  "expect_health": null,
+  "notes": "Only the first check runs: swap is kernel-wide, so swapon in a privileged container would add swap to the Docker host, and overlayfs cannot hold a swap file."
+}

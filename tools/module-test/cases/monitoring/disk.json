@@ -1,0 +1,12 @@
+{
+  "module": "monitoring.disk",
+  "params": {
+    "path": "/",
+    "max_percent": 99
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "notes": "Disk use of / against a 99 percent limit."
+}

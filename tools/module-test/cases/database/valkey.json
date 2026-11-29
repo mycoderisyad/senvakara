@@ -1,0 +1,9 @@
+{
+  "module": "database.valkey",
+  "params": { "bind": "127.0.0.1", "port": 6390, "maxmemory_mb": 64 },
+  "secrets": { "password": "test-password-not-real" },
+  "skip": null,
+  "skip_on": ["ubuntu:22.04"],
+  "expect_health": "running",
+  "notes": "Ubuntu 22.04 has no Valkey package, so check.sh refuses it with exit 2 by design; the other systems install valkey-server from the distribution (Debian 12 through bookworm-backports) on port 6390."
+}

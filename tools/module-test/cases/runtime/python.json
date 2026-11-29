@@ -1,0 +1,11 @@
+{
+  "module": "runtime.python",
+  "params": {
+    "pipx": true
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": null,
+  "notes": "The system Python with venv, pip and pipx."
+}
