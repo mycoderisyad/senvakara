@@ -221,7 +221,21 @@ The owner's app may be running, so UI checks use a second instance on a scratch 
 
 ### 10.6 Canvas performance (WF-PROD-37)
 
-Canvas performance (WF-PROD-37): to be filled by the measurement.
+Measured 2026-12-04; result: **fails the drag budget**. Release build (LTO), software renderer, i5-12450H with 12 logical CPUs, Windows 11 Pro 10.0.26300. Data from `cargo run -p senvakara-app --example wf_bench_seed -- <data folder>` (Bench 50: 1 machine and 49 scripts, 123 connections, Auto layout, one frame around 10 nodes; Bench 100: 251 connections). The gesture was driven by a temporary in-app driver through the canvas's own callbacks (3 px every 16 ms, alternating direction; never committed), and CPU is `TotalProcessorTime` over 10 s starting 3 s into the gesture, as a share of one core, median of 3 runs with the range in brackets. Frames from `SLINT_DEBUG_PERFORMANCE=refresh_lazy,console`.
+
+| Scenario | Share of one core | Budget | WF-IMPL-13 (2026-11-28) |
+|---|---|---|---|
+| Idle, 50 nodes | 0.6 % [0.6-0.8], 0 fps, 18.3 MB private | about 0 | 0 fps |
+| Idle, 100 nodes | 1.2 % [1.1-1.4], 0 fps, +0.9 MB private | +15 MB | +1.6 MB |
+| Drag one card, 1280x800 | 39.6 % [36.8-40.3] | 25 % | 47.5 % and 44.6 % |
+| Drag one card, 1600x1000 | 59.5 % [48.7-61.5] | 25 % | 66 % |
+| Drag ten cards | 64.6 % [60.0-65.1] | 20 % | not measured |
+| Drag a frame with ten members | 65.9 % [62.8-66.0] | 20 % | not measured |
+| Marquee over 50 nodes | 44.8 % [37.8-47.8] | 20 % | not measured |
+
+Idle and memory pass. Every moving scenario fails. A card dragged entirely off screen still costs 23.6 % [22.9-24.4]: Slint 1.19 visits every item on every frame when it computes dirty regions, and that floor grows with the item count (one card in Bench 100: 60.8 %). The rest is painting the dirty area; ten cards or a frame dirty nearly the whole canvas, and during a marquee every card's highlight binding re-evaluates on each move. Cutting each curve into bands so less of it is rasterised was tried in an A/B build and made every scenario 5 to 10 points worse (about 615 more items), so it was dropped. Items per card: 11 (10 below 67 % zoom, +3 with the action pill, +1 with a summary line); per connection: 1; per frame: 3 (15 when selected).
+
+Not decided: leaving cards and curves outside the visible canvas out of the item tree would remove most of the floor, but those cards would then be missing from the canvas's accessibility tree (the Outline still lists every node).
 
 ### 10.7 Not verified
 
