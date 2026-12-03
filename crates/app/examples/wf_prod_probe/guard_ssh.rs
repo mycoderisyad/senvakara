@@ -85,6 +85,9 @@ pub(crate) fn move_happy(
     let ssh_zones = base.ssh_zones();
     let missing: Vec<_> = ssh_zones
         .iter()
+        // A zone whose target is ACCEPT lets every port in, so the module
+        // adds nothing there (Docker's zone is one).
+        .filter(|(m, z)| !now.values(m, z, "target").iter().any(|t| t == "ACCEPT"))
         .filter(|(m, z)| !now.values(m, z, "ports").contains(&tcp))
         .collect();
     lab.checks.check(
