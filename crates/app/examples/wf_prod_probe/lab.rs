@@ -125,12 +125,19 @@ pub(crate) struct Lab {
     pub app: Arc<App>,
     pub hosts: Vec<String>,
     pub checks: Checks,
+    /// How long [`Lab::run_as`] waits for a run to finish.
+    pub run_limit_secs: u64,
 }
 
 impl Lab {
     /// Copies the owner's database into `scratch`, starts the app there and
     /// finds the test hosts (named `vps-test-*`, with an SSH endpoint).
     pub fn start(scratch: &Path) -> Result<Lab> {
+        Lab::start_with(scratch, 2)
+    }
+
+    /// Like [`Lab::start`], for a check that needs `min_hosts` test hosts.
+    pub fn start_with(scratch: &Path, min_hosts: usize) -> Result<Lab> {
         copy_database(scratch)?;
         let backend = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -142,9 +149,9 @@ impl Lab {
             .filter(|h| h.display_name.starts_with(PREFIX) && h.ssh.is_some())
             .map(|h| h.id)
             .collect();
-        if hosts.len() < 2 {
+        if hosts.len() < min_hosts {
             bail!(
-                "need two hosts named {PREFIX}* in Hosts, found {}",
+                "need {min_hosts} host(s) named {PREFIX}* in Hosts, found {}",
                 hosts.len()
             );
         }
@@ -153,6 +160,7 @@ impl Lab {
             app,
             hosts,
             checks: Checks::default(),
+            run_limit_secs: 120,
         })
     }
 
@@ -180,6 +188,7 @@ impl Lab {
             workflow_id: id.into(),
             mode,
             sudo,
+            sudo_by_host: HashMap::new(),
             serials: HashMap::new(),
             max_parallel_hosts: parallel,
         };
@@ -221,8 +230,10 @@ impl Lab {
                         seen,
                     });
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) if started.elapsed().as_secs() > 120 => {
-                    bail!("run did not finish in 120 s")
+                Err(mpsc::RecvTimeoutError::Timeout)
+                    if started.elapsed().as_secs() > self.run_limit_secs =>
+                {
+                    bail!("run did not finish in {} s", self.run_limit_secs)
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(e) => bail!("events ended: {e}"),
@@ -247,6 +258,7 @@ impl Lab {
             workflow_id: id.into(),
             mode,
             sudo,
+            sudo_by_host: HashMap::new(),
         };
         Ok(self
             .backend

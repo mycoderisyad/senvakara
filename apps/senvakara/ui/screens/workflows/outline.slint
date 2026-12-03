@@ -11,6 +11,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../../theme.slint";
 import { StatusMark } from "../../components/widgets.slint";
+import { Icon } from "../../components/controls.slint";
 import { Workflows, WfNode, WfOutlineItem } from "model.slint";
 import { CommandKeys } from "command-keys.slint";
 import { MenuPanel } from "menu.slint";
@@ -79,6 +80,15 @@ component OutlineRow inherits Rectangle {
         padding-left: Theme.space-3;
         padding-right: Theme.space-3;
         spacing: Theme.space-3;
+
+        // node icons (WF-PROD-32): the same picture as on the card, at 16 px.
+        if node.has-glyph: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: node.glyph;
+                tint: Theme.text-muted;
+            }
+        }
 
         VerticalLayout {
             alignment: center;

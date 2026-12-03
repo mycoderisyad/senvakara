@@ -6,20 +6,24 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use senvakara_workflow::{
-    check_params, source_exports, validate, Binding, Catalog, CheckedNode, Edge, EdgeKind, Module,
-    Node, ParamKind, Permissions, Workflow,
+    check_params, resolve_script, source_exports, validate, Binding, Catalog, CheckedNode, Edge,
+    EdgeKind, Module, Node, PackageManager, ParamKind, Permissions, Workflow,
 };
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{runs_on_host, HOST_NODE, NODE_ID, SOURCE_NODE};
 
-/// The systems the harness runs, as `<os-release ID>:<VERSION_ID>`.
-pub(crate) const SYSTEMS: [(&str, &str); 4] = [
-    ("debian", "12"),
-    ("debian", "13"),
-    ("ubuntu", "22.04"),
-    ("ubuntu", "24.04"),
+/// The systems the harness runs: `<os-release ID>`, `<VERSION_ID>` (the major
+/// version for the RHEL family, whose `VERSION_ID` carries a minor) and the
+/// package manager the facts probe reports for them.
+pub(crate) const SYSTEMS: [(&str, &str, PackageManager); 6] = [
+    ("debian", "12", PackageManager::Apt),
+    ("debian", "13", PackageManager::Apt),
+    ("ubuntu", "22.04", PackageManager::Apt),
+    ("ubuntu", "24.04", PackageManager::Apt),
+    ("rocky", "9", PackageManager::Dnf),
+    ("fedora", "44", PackageManager::Dnf),
 ];
 
 /// Steps a case may leave out (`skip_steps`), in the order they run.
@@ -36,7 +40,10 @@ const STEPS: [&str; 10] = [
     "ps_secrets",
 ];
 
-const HEALTH_STATES: [&str; 4] = ["running", "degraded", "stopped", "unknown"];
+const HEALTH_STATES: [&str; 6] = [
+    "running", "degraded", "stopped", "unknown", "absent", "failed",
+];
+
 /// One test case, exactly as the JSON file holds it.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -113,7 +120,10 @@ pub(crate) fn read_case(path: &Path, catalog: &Catalog) -> Result<Case, String> 
         return problem("skip is null or a sentence saying why".into());
     }
     for system in &case.skip_on {
-        if !SYSTEMS.iter().any(|(id, v)| format!("{id}:{v}") == *system) {
+        if !SYSTEMS
+            .iter()
+            .any(|(id, v, _)| format!("{id}:{v}") == *system)
+        {
             return problem(format!("skip_on names an unknown system {system}"));
         }
     }
@@ -296,12 +306,15 @@ pub(crate) fn source_head(
     source_exports(&values)
 }
 
-/// The node's edit of a script when it has one, else the bundled file;
-/// mirrors `wfrun/remote.rs` `script_text`.
-pub(crate) fn script_text<'a>(case: &'a Case, module: &'a Module, file: &str) -> Option<&'a str> {
-    case.scripts
-        .get(file)
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| module.files.get(file))
-        .map(String::as_str)
+/// The script text that runs for `file` (`apply.sh`, ...) on a host whose
+/// package manager is `pkg`, as the app chooses it: the crate's own
+/// [`resolve_script`] (node edit of the variant, bundled variant, node edit of
+/// the base file, bundled base file); mirrors `wfrun/remote.rs` `resolve`.
+pub(crate) fn script_text(
+    case: &Case,
+    module: &Module,
+    file: &str,
+    pkg: PackageManager,
+) -> Option<String> {
+    resolve_script(module, &case.scripts, file, Some(pkg)).map(|r| r.text)
 }

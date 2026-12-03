@@ -2,10 +2,14 @@
 //! `senvakara_workflow::preflight`; this part reaches the hosts. Per host it
 //! takes the pooled connection (connecting when needed), runs the fixed,
 //! read-only preflight script once as the signed-in user, and, when steps
-//! there run as root and a password was given, checks it with the same
+//! there run as root, checks the password a run would use there (given for
+//! the host, cached, or given for the run; ADR-037) with the same
 //! `sudo -k -S -p '' -- true` a run uses. Nothing on a host changes.
+//! A password sudo accepts is cached for the host; one it refuses is
+//! dropped from the cache.
 
 use super::remote::{password_line, sudo_check};
+use super::sudo_cache::{missing_password, resolve};
 use super::{dry_run_needs_root, schedule, RunMode};
 use crate::state::{db_err, CmdResult};
 use crate::workflows::catalog;
@@ -16,6 +20,7 @@ use senvakara_workflow::{
     self as workflow, host_items, load_graph, parse_host_facts, plan, problem_items, Binding,
     CheckedNode, Executor, Level, PreflightItem, PreflightReport, PREFLIGHT_SCRIPT,
 };
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinSet;
@@ -27,8 +32,11 @@ const SCRIPT_TIMEOUT: Duration = Duration::from_secs(20);
 pub struct PreflightRequest {
     pub workflow_id: String,
     pub mode: RunMode,
-    /// The sudo password the user typed, if any; checked, never stored.
+    /// The sudo password the user typed for every host, if any; checked,
+    /// cached only once sudo accepted it.
     pub sudo: Option<Secret>,
+    /// Sudo password per host id; comes before the cache and `sudo`.
+    pub sudo_by_host: HashMap<String, Secret>,
 }
 
 fn item(host_id: Option<&str>, level: Level, code: &'static str, message: String) -> PreflightItem {
@@ -86,21 +94,7 @@ pub(crate) async fn workflow_preflight(
     };
     let covered = workflow::covers(&plan, &mode);
     let dry_run = req.mode == RunMode::DryRun;
-    let needs_root = if dry_run {
-        dry_run_needs_root(&plan, &graph)
-    } else {
-        plan.needs_root()
-    };
-    let sudo = req.sudo.filter(|s| !s.is_empty());
     let mut items = Vec::new();
-    if needs_root && sudo.is_none() {
-        items.push(item(
-            None,
-            Level::Blocker,
-            "sudo_password",
-            "Some steps run as root: enter the sudo password.".into(),
-        ));
-    }
 
     // The SSH steps of the run, grouped by host in plan order.
     let mut hosts: Vec<(String, Vec<CheckedNode>)> = Vec::new();
@@ -131,7 +125,8 @@ pub(crate) async fn workflow_preflight(
         } else {
             steps.iter().any(|s| s.needs_root)
         };
-        let (app, sudo) = (app.clone(), sudo.clone());
+        let sudo = resolve(app, &host_id, &req.sudo_by_host, &req.sudo);
+        let app = app.clone();
         tasks.spawn(async move {
             let found = check_host(&app, &host_id, &steps, root_here, sudo).await;
             (index, found)
@@ -152,6 +147,17 @@ pub(crate) async fn workflow_preflight(
     per_host.sort_by_key(|(index, _)| *index);
     items.extend(per_host.into_iter().flat_map(|(_, found)| found));
     Ok(PreflightReport::new(items))
+}
+
+/// `text` as a sentence: a capital first letter and a full stop.
+fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    let first = chars.next().map(|c| c.to_ascii_uppercase());
+    format!(
+        "{}{}.",
+        first.map(String::from).unwrap_or_default(),
+        chars.as_str()
+    )
 }
 
 /// Everything preflight finds on one host.
@@ -198,18 +204,35 @@ async fn check_host(
         .iter()
         .filter_map(|s| catalog().get(&s.module).map(|m| (s, m)))
         .collect();
-    let mut items = host_items(host_id, &name, &facts, &pairs, root_here);
+    let mut items = Vec::new();
+    if root_here && sudo.is_none() {
+        let message = missing_password(app, host_id);
+        items.push(item(
+            at,
+            Level::Blocker,
+            "sudo_password",
+            sentence(&message),
+        ));
+    }
+    items.extend(host_items(host_id, &name, &facts, &pairs, root_here));
     let Some(line) = password_line(&sudo).filter(|_| root_here && facts.sudo != Some(false)) else {
         return items;
     };
     match sudo_check(&conn, &line).await {
-        Ok(ExecEnd::Exited(0)) => {}
-        Ok(ExecEnd::Exited(_)) => items.push(item(
+        Ok(ExecEnd::Exited(0)) => {
+            if let Some(password) = &sudo {
+                app.state.sudo_cache.store(host_id, password);
+            }
+        }
+        Ok(ExecEnd::Exited(_)) => items.push({
+            app.state.sudo_cache.forget(Some(host_id));
+            item(
             at,
             Level::Blocker,
             "sudo_rejected",
             format!("{name} did not accept the sudo password. Enter the password of the account Senvakara signs in with."),
-        )),
+        )
+        }),
         Ok(_) | Err(_) => items.push(item(
             at,
             Level::Warning,

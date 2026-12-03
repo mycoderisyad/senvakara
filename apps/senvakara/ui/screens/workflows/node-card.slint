@@ -8,6 +8,7 @@
 import { Theme } from "../../theme.slint";
 import { Icon } from "../../components/controls.slint";
 import { WfCanvas, Workflows, WfNode } from "model.slint";
+import { WfPill } from "node-actions-model.slint";
 
 export component NodeCard inherits Rectangle {
     in property <WfNode> node;
@@ -94,10 +95,11 @@ export component NodeCard inherits Rectangle {
         height: 28px * zoom;
         border-radius: Theme.radius-small * zoom;
         background: node.anchor ? Theme.host-hue(node.hue) : Theme.surface-selected;
+        // node icons (WF-PROD-32): the module's picture at 60 % of the tile.
         Icon {
-            width: 16px * zoom;
-            height: 16px * zoom;
-            source: node.icon == "host" ? @image-url("../../icons/server.svg") : node.icon == "pc" ? @image-url("../../icons/windows.svg") : node.icon == "device" ? @image-url("../../icons/phone.svg") : node.icon == "script" ? @image-url("../../icons/terminal.svg") : @image-url("../../icons/workflow.svg");
+            width: parent.width * 0.6;
+            height: parent.height * 0.6;
+            source: node.has-glyph ? node.glyph : node.icon == "host" ? @image-url("../../icons/server.svg") : node.icon == "pc" ? @image-url("../../icons/windows.svg") : node.icon == "device" ? @image-url("../../icons/phone.svg") : node.icon == "script" ? @image-url("../../icons/terminal.svg") : @image-url("../../icons/workflow.svg");
             tint: node.anchor ? Theme.tile-ink : Theme.text;
         }
     }
@@ -139,7 +141,7 @@ export component NodeCard inherits Rectangle {
     Text {
         x: 28px * zoom;
         y: 56px * zoom;
-        width: parent.width - 40px * zoom;
+        width: parent.width - 40px * zoom - root.pill-room;
         text: node.custom ? node.state-text + " · Custom script" : node.state-text;
         color: node.tone == "idle" ? Theme.text-muted : root.ink;
         font-size: Theme.text-small * zoom;
@@ -193,4 +195,47 @@ export component NodeCard inherits Rectangle {
             border-color: link.has-hover || link.pressed ? Theme.accent : Theme.hairline-strong;
         }
     }
+
+    // ---- node actions (ADR-038): the one action that fits the node's state, as a small outlined
+    // pill (the workflow's Run stays the only accent button). Shown from 80 % zoom; Rust sends an
+    // empty pill while a run of the workflow goes. It acts on this node only, and says so to a
+    // screen reader.
+    in property <WfPill> pill;
+    private property <bool> pill-shown: root.pill.id != "" && root.zoom >= 0.8;
+    private property <length> pill-room: root.pill-shown ? 74px * root.zoom : 0px;
+
+    if root.pill-shown: Rectangle {
+        x: parent.width - 74px * root.zoom;
+        y: 52px * root.zoom;
+        width: 64px * root.zoom;
+        height: 22px * root.zoom;
+        border-radius: 11px * root.zoom;
+        border-width: 1px;
+        border-color: pill-touch.has-hover ? Theme.accent : Theme.hairline-strong;
+        background: pill-touch.pressed ? Theme.surface-selected : pill-touch.has-hover ? Theme.surface-hover : Theme.surface;
+        accessible-role: button;
+        accessible-label: root.pill.reader;
+        accessible-action-default => {
+            Workflows.node-action(root.node.id, root.pill.id);
+        }
+
+        pill-touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Workflows.node-action(root.node.id, root.pill.id);
+            }
+        }
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.pill.label;
+            color: Theme.text;
+            font-size: Theme.text-small * root.zoom;
+            overflow: elide;
+        }
+    }
+    // ---- end of node actions
 }

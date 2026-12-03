@@ -16,7 +16,7 @@ pub(crate) use dry::check_node;
 pub(super) use dry::verdict as dry_verdict;
 pub(crate) use node::run_node;
 pub(super) use node::time_limit;
-pub(super) use script::{run_script, upload_module_files};
+pub(super) use script::{run_fixed, run_script, upload_module_files};
 
 use super::runner::{connect_kind, Failure, StepCtx};
 use super::RunCtx;
@@ -24,7 +24,9 @@ use crate::workflows::catalog;
 use senvakara_adapters_ssh::sftp::{ensure_private_dir, remove};
 use senvakara_adapters_ssh::{ExecEnd, ExecLimits, Secret, SshConnection};
 use senvakara_storage::SshAuth;
-use senvakara_workflow::{FailureKind, Module, Session, Workflow};
+use senvakara_workflow::{
+    resolve_script, FailureKind, HostFacts, Module, ResolvedScript, Session, Workflow,
+};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -38,6 +40,7 @@ const SUDO: [&str; 6] = ["sudo", "-k", "-S", "-p", "", "--"];
 
 /// One host as prepared for this run.
 pub(super) struct HostRun {
+    pub host_id: String,
     pub conn: Arc<SshConnection>,
     pub sftp: senvakara_adapters_ssh::SftpSession,
     pub dir: String,
@@ -46,9 +49,9 @@ pub(super) struct HostRun {
     pub name: String,
     /// Who Senvakara signs in as and how, told to scripts as `SV_SESSION_*`.
     pub session: Session,
-    /// `/etc/os-release` `ID` and `VERSION_ID`, read once when a module
-    /// limits the systems it runs on (ADR-029).
-    pub os: Option<(String, String)>,
+    /// What the host's facts say (ADR-035): read from the cache, or probed
+    /// once by the first step that needs them.
+    pub facts: Option<HostFacts>,
 }
 
 /// The lane of one host: its state in this run, prepared by the first step
@@ -190,13 +193,14 @@ async fn open_host(ctx: &StepCtx<'_>, host_id: &str) -> Result<HostRun, Failure>
             ))
         })??;
     Ok(HostRun {
+        host_id: host_id.to_string(),
         conn,
         sftp,
         dir,
         sudo_ok: None,
         name,
         session,
-        os: None,
+        facts: None,
     })
 }
 
@@ -211,15 +215,18 @@ fn never_cancelled() -> watch::Receiver<bool> {
     watch::channel(false).1
 }
 
-/// Checks the sudo password once per host with a no-op.
+/// Checks the sudo password once per host with a no-op. A password sudo
+/// accepted is kept in the sudo cache for this host (ADR-037); one it
+/// refused is dropped from it.
 pub(super) async fn check_sudo(ctx: &StepCtx<'_>, host: &mut HostRun) -> Result<(), Failure> {
     if host.sudo_ok == Some(true) {
         return Ok(());
     }
-    let line = password_line(&ctx.sudo).ok_or_else(|| {
+    let password = ctx.sudo_for(&host.host_id);
+    let line = password_line(&password).ok_or_else(|| {
         Failure::new(
             FailureKind::SudoAuth,
-            "enter the sudo password for this run",
+            format!("enter the sudo password for {}", host.name),
         )
     })?;
     let end = sudo_check(&host.conn, &line).await.map_err(|e| {
@@ -230,9 +237,15 @@ pub(super) async fn check_sudo(ctx: &StepCtx<'_>, host: &mut HostRun) -> Result<
     })?;
     if end == ExecEnd::Exited(0) {
         host.sudo_ok = Some(true);
+        if let Some(password) = &password {
+            ctx.app.state.sudo_cache.store(&host.host_id, password);
+        }
         return Ok(());
     }
     host.sudo_ok = Some(false);
+    if matches!(end, ExecEnd::Exited(_)) {
+        ctx.app.state.sudo_cache.forget(Some(&host.host_id));
+    }
     // Only an answer from sudo says the password was refused; a check that
     // never finished says nothing about the password.
     let kind = match end {
@@ -280,29 +293,24 @@ fn edited<'a>(graph: &'a Workflow, node_id: &str, file: &str) -> Option<&'a Stri
         .filter(|s| !s.trim().is_empty())
 }
 
-/// Where the text [`script_text`] gives for `file` comes from: `override`
-/// for the node's own edit (and every script of a custom script node),
-/// `bundled` for the catalog's file.
-pub(super) fn script_source(ctx: &RunCtx, node_id: &str, file: &str) -> &'static str {
-    if edited(&ctx.graph, node_id, file).is_some() {
-        "override"
-    } else {
-        "bundled"
+/// The script node `node_id` of module `module` runs for the base `file`
+/// (`apply.sh`, ...) on `host`: the variant for the host's package manager
+/// when there is one, the node's edit before the bundled text (ADR-035).
+/// A passed-over edit is said in the run log.
+pub(super) fn resolve(
+    ctx: &StepCtx<'_>,
+    host: &HostRun,
+    node_id: &str,
+    module: &str,
+    file: &str,
+) -> Option<ResolvedScript> {
+    let module = catalog().get(module)?;
+    let empty = Default::default();
+    let edits = ctx.graph.node(node_id).map_or(&empty, |n| &n.scripts);
+    let pkg = host.facts.as_ref().and_then(|f| f.pkg);
+    let script = resolve_script(module, edits, file, pkg)?;
+    if let Some(warning) = &script.warning {
+        ctx.log(format!("[{}] {warning}", ctx.title(node_id)));
     }
-}
-
-/// The text of one script file: the node's edit, else the bundled file.
-pub(super) fn script_text(node_id: &str, ctx: &RunCtx, module: &str, file: &str) -> Option<String> {
-    let edited = ctx
-        .graph
-        .node(node_id)
-        .and_then(|n| n.scripts.get(file))
-        .filter(|s| !s.trim().is_empty())
-        .cloned();
-    edited.or_else(|| {
-        catalog()
-            .get(module)
-            .and_then(|m| m.files.get(file))
-            .cloned()
-    })
+    Some(script)
 }

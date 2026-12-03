@@ -36,6 +36,10 @@ pub struct AppState {
     /// The connection each host was last prepared for (capabilities read,
     /// ADB watched), by address, so it is prepared once per connection.
     prepared: Mutex<HashMap<String, usize>>,
+    /// Sudo passwords sudo accepted, per host, in memory only (ADR-037).
+    pub(crate) sudo_cache: crate::wfrun::SudoCache,
+    /// The last health of each workflow node, per host (ADR-038).
+    pub(crate) node_health: crate::wfrun::states::NodeHealthCache,
 }
 
 type OnConnect = Box<dyn Fn(&str) + Send + Sync>;
@@ -125,6 +129,8 @@ impl AppState {
             paths: Default::default(),
             on_connect: OnceLock::new(),
             prepared: Default::default(),
+            sudo_cache: Default::default(),
+            node_health: Default::default(),
         })
     }
 
@@ -357,6 +363,8 @@ impl AppState {
         let _connecting = lock.lock().await;
         self.paths.lock().unwrap().remove(host_id);
         self.prepared.lock().unwrap().remove(host_id);
+        // A cached sudo password goes with the connection (ADR-037).
+        self.sudo_cache.forget(Some(host_id));
         let removed = self.conns.lock().unwrap().remove(host_id);
         if let Some(c) = removed {
             let _ = c.close().await;

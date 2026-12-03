@@ -2,6 +2,10 @@
 # address (fd7a:115c:a1e0::/48, or a local 100.64.0.0/10 address)? Both are read from
 # /proc and /sys, which need no root.
 wait=${SV_HEALTH_WAIT:-0}
+if ! systemctl cat tailscaled >/dev/null 2>&1; then
+  echo "SV_HEALTH absent tailscaled is not installed"
+  exit 0
+fi
 
 has_address() {
   local addr dev a b c ip=""
@@ -35,7 +39,7 @@ for ((i = 0; i <= wait; i++)); do
         state=degraded; detail="tailscaled is active but this machine is not signed in or is switched off"
       fi ;;
     activating) state=degraded; detail="tailscaled is still starting" ;;
-    failed) state=stopped; detail="tailscaled has failed" ;;
+    failed) state=failed; detail="tailscaled has failed" ;;
     inactive) state=stopped; detail="tailscaled is not running" ;;
     *) state=unknown; detail="tailscaled state: ${s:-unknown}" ;;
   esac

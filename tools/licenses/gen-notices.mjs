@@ -5,7 +5,10 @@
 //    (normal dependencies only; build/dev dependencies are not shipped),
 //  - the scrcpy-server binary embedded in the executable,
 //  - the Slint attribution required by its royalty-free licence.
-// Icons in apps/senvakara/ui/icons are the project's own drawings; no font is bundled.
+// The brand glyphs on node cards (ADR-039, WF-PROD-32): hand-written in
+// apps/senvakara/resources/BRAND_GLYPHS.md and copied in verbatim; a unit test keeps it in step
+// with the glyph files and the BRANDS table. Every other icon in apps/senvakara/ui/icons is the
+// project's own drawing; the only bundled font is Inter.
 // License texts are copied from each package's own LICENSE/COPYING/NOTICE
 // files and de-duplicated; packages without such files are listed.
 //
@@ -90,6 +93,7 @@ lines.push("- Files: `apps/senvakara/ui/fonts/Inter-*.ttf`, embedded in `senvaka
 lines.push("- Source: https://github.com/rsms/inter (release v4.1), unmodified");
 lines.push("- License: SIL Open Font License 1.1 — full text below", "");
 lines.push("```text", fs.readFileSync(path.join(root, "apps/senvakara/ui/fonts/Inter-LICENSE.txt"), "utf8").trim(), "```", "");
+lines.push(fs.readFileSync(path.join(root, "apps/senvakara/resources/BRAND_GLYPHS.md"), "utf8").replace(/\r\n/g, "\n").trim(), "");
 lines.push("## Mozilla Public License 2.0 components", "");
 lines.push("The following MPL-2.0 components are used unmodified. Their source code is available from the listed repositories (and, for Rust crates, from https://crates.io).", "");
 for (const p of all.filter((p) => /MPL/.test(p.license))) lines.push(`- ${p.name} ${p.version} — ${p.repo || "see package registry"}`);

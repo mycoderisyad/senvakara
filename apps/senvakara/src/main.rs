@@ -162,6 +162,8 @@ fn main() -> anyhow::Result<()> {
 
     // A workflow edited in the last half second is still waiting for its save timer.
     app.workflows_flush_on_exit();
+    // No sudo password outlives the window (ADR-037).
+    app.workflows_closed();
     // Close every session before the UI goes away so no shell is left behind.
     app.sessions.borrow_mut().clear();
     // A desktop session stops its x11vnc on the host before the app goes away.

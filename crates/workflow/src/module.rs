@@ -1,6 +1,12 @@
 //! Module manifests (`module.toml`): what a node does, what it needs and
 //! which parameters it takes. The format is Senvakara's own (plan WF §2).
 
+mod icon;
+mod service;
+
+pub use icon::IconKey;
+pub use service::{valid_unit, Service, ServiceKind, APPS_DIR, DETAIL_KINDS};
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -78,6 +84,14 @@ pub struct Manifest {
     /// reasons stay (WF-PROD-24).
     #[serde(default)]
     pub risk: Option<crate::risk::Risk>,
+    /// The long-running service the module installs, for node actions
+    /// (ADR-038).
+    #[serde(default)]
+    pub service: Option<Service>,
+    /// The picture the node shows, `brand:<slug>` or `own:<name>`; the app
+    /// resolves it and falls back to the category's icon (WF-PROD-32).
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 /// Anti-lockout for a change to SSH or the firewall (plan WF §4): before
@@ -390,11 +404,9 @@ pub(crate) fn check_manifest(m: &Manifest, files: &BTreeMap<String, String>) -> 
             ));
         }
     }
-    for name in files.keys() {
-        if name.ends_with(".sh") && !SCRIPT_FILES.contains(&name.as_str()) {
-            return Err(format!("module {}: unexpected script {name}", m.id));
-        }
-    }
+    crate::variant::check_variants(&m.id, &m.os, files)?;
+    service::check(m)?;
+    icon::check(m)?;
     crate::source::check_manifest(m, files)?;
     crate::preflight::check_manifest(m)?;
     let runs_nothing = m.guard.is_none()

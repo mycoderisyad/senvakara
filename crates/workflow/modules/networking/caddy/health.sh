@@ -1,5 +1,9 @@
 # Runs as the signed-in user: is caddy active, and does it answer on port 80 or 443?
 wait=${SV_HEALTH_WAIT:-0}
+if ! systemctl cat caddy >/dev/null 2>&1; then
+  echo "SV_HEALTH absent caddy is not installed"
+  exit 0
+fi
 state=unknown; detail="could not read the service state"
 for ((i = 0; i <= wait; i++)); do
   if systemctl is-active --quiet caddy 2>/dev/null; then
@@ -10,7 +14,7 @@ for ((i = 0; i <= wait; i++)); do
   else
     s=$(systemctl is-active caddy 2>/dev/null || true)
     case "$s" in
-      failed) state=stopped; detail="caddy has failed" ;;
+      failed) state=failed; detail="caddy has failed" ;;
       inactive) state=stopped; detail="caddy is not running" ;;
       activating) state=degraded; detail="caddy is still starting" ;;
       *) state=unknown; detail="caddy state: ${s:-unknown}" ;;

@@ -1,9 +1,11 @@
 //! Service health over SSH (plan WF §5, ADR-033): one `bash -s` exec per
 //! host runs every `health.sh` of a workflow as the signed-in user, never
 //! sudo and never with secrets. On demand only: after an apply, when the
-//! user opens a workflow (connected hosts) or presses Refresh.
+//! user opens a workflow (connected hosts) or presses Refresh. Each probe is
+//! the variant for the host's package manager (ADR-035) and learns the
+//! host's system as `SV_HOST_*`.
 
-use super::remote::{script_text, HostRun};
+use super::remote::{resolve, HostRun};
 use super::runner::{Failure, StepCtx, StepResult};
 use super::Outcome;
 use crate::state::{db_err, CmdResult};
@@ -12,9 +14,11 @@ use crate::App;
 use senvakara_adapters_ssh::{ExecEnd, ExecEvent, ExecLimits, SshConnection};
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_workflow::{
-    batch_script, load_graph, parse_batch, probe_head, probes, CheckedNode, FailureKind, Health,
-    HealthState, Workflow, PROBE_SECS,
+    batch_script, host_exports, load_graph, parse_batch, parse_facts, probe_head, probes,
+    CheckedNode, FailureKind, Health, HealthState, HostFacts, PackageManager, Workflow,
+    FACTS_SCRIPT, PROBE_SECS,
 };
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -23,6 +27,8 @@ use tokio::sync::watch;
 const MAX_OUTPUT: usize = 256 * 1024;
 /// Longest a whole batch may take.
 const MAX_BATCH: Duration = Duration::from_secs(300);
+/// Extra time a batch gets when the facts probe goes first.
+const FACTS_SECS: u64 = 20;
 
 /// Runs `(head, body)` probes on `conn` as the signed-in user and returns
 /// one result per probe.
@@ -34,9 +40,26 @@ pub(super) async fn run_batch(
     if probes.is_empty() {
         return Ok(Vec::new());
     }
-    let script = batch_script(probes, wait_secs);
+    Ok(run_batch_with_facts(conn, probes, wait_secs, false)
+        .await?
+        .0)
+}
+
+/// [`run_batch`], with the facts probe first in the same exec when
+/// `with_facts`, so a host is still asked only once.
+pub(crate) async fn run_batch_with_facts(
+    conn: &SshConnection,
+    probes: &[(&str, &str)],
+    wait_secs: u32,
+    with_facts: bool,
+) -> CmdResult<(Vec<Health>, Option<HostFacts>)> {
+    let mut script = batch_script(probes, wait_secs);
+    if with_facts {
+        script = format!("(\n{FACTS_SCRIPT}\n) </dev/null\n{script}");
+    }
     let per = u64::from(PROBE_SECS + wait_secs + 3);
-    let timeout = Duration::from_secs(per * probes.len() as u64 + 10).min(MAX_BATCH);
+    let extra = if with_facts { FACTS_SECS } else { 0 };
+    let timeout = Duration::from_secs(per * probes.len() as u64 + 10 + extra).min(MAX_BATCH);
     let mut stdout: Vec<u8> = Vec::new();
     let report = conn
         .exec_stream(
@@ -59,6 +82,10 @@ pub(super) async fn run_batch(
         .await
         .map_err(|e| crate::state::to_core("check service health", e))?;
     let text = String::from_utf8_lossy(&stdout);
+    // Facts count only before the first probe, so a probe cannot add any.
+    let facts = with_facts
+        .then(|| parse_facts(text.split("SV_NODE ").next().unwrap_or("")))
+        .filter(|f| !f.is_empty());
     let mut results = parse_batch(&text, probes.len());
     if !matches!(report.end, ExecEnd::Exited(_)) {
         // Whatever finished before the cut still counts.
@@ -68,7 +95,35 @@ pub(super) async fn run_batch(
             }
         }
     }
-    Ok(results)
+    Ok((results, facts))
+}
+
+/// Host id → package manager, for [`probes`], from cached facts.
+pub(crate) fn pkgs_of(
+    host_id: &str,
+    facts: Option<&HostFacts>,
+) -> BTreeMap<String, PackageManager> {
+    facts
+        .and_then(|f| f.pkg)
+        .map(|p| BTreeMap::from([(host_id.to_string(), p)]))
+        .unwrap_or_default()
+}
+
+/// Reads a saved workflow's graph.
+pub(crate) fn saved_graph(app: &App, workflow_id: &str) -> CmdResult<Workflow> {
+    let record = app
+        .state
+        .db
+        .lock()
+        .unwrap()
+        .get_workflow(workflow_id)
+        .map_err(|e| db_err("workflow", e))?;
+    load_graph(record.graph).map_err(|e| {
+        CoreError::new(
+            ErrorCode::InvalidInput,
+            format!("this workflow could not be read: {e}"),
+        )
+    })
 }
 
 /// Checks every service node of `workflow_id` that runs on `host_id`. Returns
@@ -81,20 +136,9 @@ pub(crate) async fn workflow_health(
     host_id: String,
     connect: bool,
 ) -> CmdResult<Vec<(String, Health)>> {
-    let record = app
-        .state
-        .db
-        .lock()
-        .unwrap()
-        .get_workflow(&workflow_id)
-        .map_err(|e| db_err("workflow", e))?;
-    let graph = load_graph(record.graph).map_err(|e| {
-        CoreError::new(
-            ErrorCode::InvalidInput,
-            format!("this workflow could not be read: {e}"),
-        )
-    })?;
-    let (all, skipped) = probes(&graph, catalog());
+    let graph = saved_graph(app, &workflow_id)?;
+    let facts = crate::facts::cached(app, &host_id);
+    let (all, skipped) = probes(&graph, catalog(), &pkgs_of(&host_id, facts.as_ref()));
     let mine: Vec<_> = all.into_iter().filter(|p| p.host_id == host_id).collect();
     let mut out: Vec<(String, Health)> = skipped
         .into_iter()
@@ -119,12 +163,19 @@ pub(crate) async fn workflow_health(
             )
         })?
     };
-    let pairs: Vec<(&str, &str)> = mine
+    let system = host_exports(facts.as_ref());
+    let heads: Vec<String> = mine.iter().map(|p| format!("{system}{}", p.head)).collect();
+    let pairs: Vec<(&str, &str)> = heads
         .iter()
-        .map(|p| (p.head.as_str(), p.body.as_str()))
+        .zip(&mine)
+        .map(|(head, p)| (head.as_str(), p.body.as_str()))
         .collect();
     let results = run_batch(&conn, &pairs, 0).await?;
-    out.extend(mine.into_iter().map(|p| p.node_id).zip(results));
+    let fresh: Vec<(String, Health)> = mine.into_iter().map(|p| p.node_id).zip(results).collect();
+    app.state
+        .node_health
+        .store_all(&host_id, &workflow_id, &fresh);
+    out.extend(fresh);
     Ok(out)
 }
 
@@ -137,10 +188,14 @@ pub(super) async fn health_after(
     node: &CheckedNode,
     title: &str,
     wait_secs: u32,
-) -> Option<(HealthState, String)> {
-    let body = script_text(&node.id, ctx, &node.module, "health.sh")?;
-    let head = probe_head(&node.params, wait_secs);
-    let result = run_batch(&host.conn, &[(&head, &body)], wait_secs).await;
+) -> Option<Health> {
+    let script = resolve(ctx, host, &node.id, &node.module, "health.sh")?;
+    let head = format!(
+        "{}{}",
+        host_exports(host.facts.as_ref()),
+        probe_head(&node.params, wait_secs)
+    );
+    let result = run_batch(&host.conn, &[(&head, &script.text)], wait_secs).await;
     let health = match result {
         Ok(mut list) if !list.is_empty() => list.remove(0),
         Ok(_) => return None,
@@ -151,12 +206,18 @@ pub(super) async fn health_after(
         health.state.label(),
         health.detail
     ));
-    Some((health.state, health.detail))
+    ctx.app.state.node_health.store_all(
+        &host.host_id,
+        ctx.workflow_id(),
+        &[(node.id.clone(), health.clone())],
+    );
+    Some(health)
 }
 
 /// A monitoring node as a run step (WF-IMPL-10): its probe runs once, as the signed-in user
 /// and without waiting. What it watches being stopped fails the step, so the steps that use
-/// it are skipped; Degraded and Unknown pass with their word, as after an apply.
+/// it are skipped; Degraded and Unknown pass with their word, as after an apply. The Test
+/// node action reads a service the same way.
 pub(super) async fn monitor_step(
     ctx: &StepCtx<'_>,
     host: &HostRun,
@@ -164,19 +225,19 @@ pub(super) async fn monitor_step(
     title: &str,
 ) -> StepResult {
     match health_after(ctx, host, node, title, 0).await {
-        Some((HealthState::Stopped, detail)) => Err(Failure::new(
+        Some(h) if h.state == HealthState::Stopped => Err(Failure::new(
             FailureKind::Exit,
-            format!("stopped: {detail}"),
+            format!("stopped: {}", h.detail),
         )),
-        Some((state, detail)) => Ok(Outcome {
-            detail: format!("{}: {detail}", state.label()),
+        Some(h) => Ok(Outcome {
+            detail: format!("{}: {}", h.state.label(), h.detail),
             changed: Some(false),
             exit_code: Some(0),
             verdict: None,
         }),
         None => Err(Failure::new(
             FailureKind::Precondition,
-            "this monitoring node has no health check",
+            "this node has no health check",
         )),
     }
 }

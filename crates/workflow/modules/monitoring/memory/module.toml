@@ -2,6 +2,7 @@ id = "monitoring.memory"
 name = "Memory use"
 category = "monitoring"
 summary = "Reports how much memory is in use on the host, counted the way the kernel does (total minus what is available), and how full swap is: Degraded from your warning limit on, Stopped from your stop limit on. Installs nothing and needs no sudo."
+icon = "own:memory"
 version = 1
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]

@@ -2,6 +2,7 @@ id = "monitoring.container"
 name = "Docker container"
 category = "monitoring"
 summary = "Reports a Docker container's state and, if it has one, its own health check. Installs nothing and never uses sudo, so the signed-in user must be allowed to talk to Docker (the docker group); otherwise the state reads Unknown."
+icon = "own:box"
 version = 1
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]

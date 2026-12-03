@@ -127,6 +127,7 @@ export component ModulePalette inherits Rectangle {
                         padding-left: Theme.space-4;
                         padding-bottom: 2px;
                         MenuRow {
+                            icon: item.glyph;
                             title: item.name;
                             detail: item.summary;
                             activated => {

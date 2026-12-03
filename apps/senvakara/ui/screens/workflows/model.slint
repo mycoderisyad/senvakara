@@ -2,6 +2,9 @@
 // palette and the inspector. Rust computes every screen position (the software renderer cannot
 // scale), wording and state; the views only draw and forward.
 
+// node actions (WF-PROD-26, -27, -28, -29)
+import { WfPill, WfNodeAction, WfActionLine, WfSudoHost, WfFact } from "node-actions-model.slint";
+
 export struct WfNode {
     id: string,
     title: string,
@@ -28,6 +31,10 @@ export struct WfNode {
     // workflow management (WF-PROD-17): script files that came in through an import and have
     // not been marked reviewed; empty for most nodes.
     review: [string],
+    // node icons (WF-PROD-32): the module's picture, drawn tinted; `has-glyph` is false for a
+    // module the catalog does not know, which keeps the icon chosen by `icon`.
+    glyph: image,
+    has-glyph: bool,
 }
 
 // One connection, drawn by a Path placed on its own box: the piece of the curve inside the
@@ -55,6 +62,8 @@ export struct WfModule {
     folded: bool,
     // A heading: how many modules it has, or how many of them match the search.
     count: int,
+    // node icons (WF-PROD-32): the module's picture; empty on a heading.
+    glyph: image,
 }
 
 // One setting of the selected node, drawn by kind.
@@ -90,7 +99,7 @@ export struct WfRun {
     tone: string,
     state-text: string,
     result: string,
-    // "Run" | "Check only" | "Node" | "From here" | "Retry" | "Remove"
+    // "Run" | "Check only" | "Node" | "From here" | "Retry" | "Action"
     mode: string,
     // "4.2 s"; "" while it runs.
     duration: string,
@@ -195,6 +204,7 @@ export struct WfOutlineItem {
     framed: bool,
 }
 // ---- end of canvas menu and frames
+
 
 // Pointer state of the canvas (WF-PROD-10, WF-PROD-11). A card drag and a marquee run here
 // without a call to Rust per move: the lifted cards add the drag offset to their position, and
@@ -327,8 +337,6 @@ export global Workflows {
     in property <bool> service-removable;
     // Why Remove cannot be pressed ("" when it can).
     in property <string> service-remove-reason;
-    // Removing runs as root: the sudo password field is shown in the Service section too.
-    in property <bool> service-needs-sudo;
 
     // The selected GitHub repository node (WF-IMPL-17): its newest commit and CI result, asked
     // from this PC only when the section opens, after a run, on Refresh and in Watch rounds.
@@ -357,12 +365,6 @@ export global Workflows {
     in property <[WfRun]> runs;
     // Why Run cannot be pressed ("" when it can).
     in property <string> run-reason;
-    // Some steps run as root: the sudo password field is shown.
-    in property <bool> needs-sudo;
-    // What is typed in that field; cleared when a run starts.
-    in-out property <string> sudo-text;
-    // A preflight asked for the sudo password: the field takes the focus and sets it back.
-    in-out property <bool> sudo-focus;
     // Why Check only cannot be pressed ("" when it can).
     in property <string> check-reason;
     // The preflight that is going: "" | "run" | "check". That button reads "Checking…"; both wait.
@@ -440,7 +442,6 @@ export global Workflows {
     callback run();
     // Check only: the read-only checks of every step (a dry run).
     callback check();
-    callback sudo-edited(text: string);
     // The run bar's buttons.
     callback bar-cancel();
     callback bar-open-log();
@@ -540,4 +541,43 @@ export global Workflows {
     // An Outline heading was clicked or got Enter or Space: its frame is selected.
     callback pick-frame(id: string);
     // ---- end of canvas menu and frames
+    // ---- node actions (WF-PROD-26, -27, -28, -29)
+    // Each card's action pill, in the order of `nodes`.
+    in property <[WfPill]> pills;
+    // The selected node's Actions section: its state as a word and a shape, why, and its
+    // actions packed into lines with a sentence for each that cannot be used.
+    in property <bool> actions-shown;
+    in property <string> action-state-tone;
+    in property <string> action-state;
+    in property <string> action-detail;
+    in property <[WfActionLine]> action-lines;
+    in property <[string]> action-reasons;
+    // Runs one action ("install" | "start" | "stop" | "restart" | "test") of a node; Rust asks
+    // first where the action needs it.
+    callback node-action(node: string, action: string);
+    // The sudo prompt (`Workflows.dialog == "sudo"`): the host it asks for, "Host 1 of 2" when
+    // several are asked in a row, and the line about how long it is kept. The typed text is
+    // handed over on submit and the field is emptied; no property holds it.
+    in property <string> sudo-host;
+    in property <string> sudo-step;
+    in property <string> sudo-note;
+    callback sudo-submit(text: string);
+    callback sudo-cancel();
+    // The hosts whose sudo password is remembered, in the workflow panel.
+    in property <[WfSudoHost]> sudo-hosts;
+    callback sudo-forget(host: string);
+    callback sudo-forget-all();
+    // The System section of a selected SSH host node (ADR-035).
+    in property <bool> system-shown;
+    in property <bool> system-busy;
+    in property <[WfFact]> system-rows;
+    // "Checked 2026-12-03 14:05. Read-only, as the signed-in user." | "Not checked yet. ..."
+    in property <string> system-state;
+    callback system-refresh();
+    // The Script section: one line per file that runs on the node's host ("apply.dnf.sh · dnf ·
+    // Bundled"), the warnings about edits passed over there, and a sentence about the host.
+    in property <[string]> script-lines;
+    in property <[string]> script-warnings;
+    in property <string> script-note;
+    // ---- end of node actions
 }

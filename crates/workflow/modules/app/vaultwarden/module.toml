@@ -2,7 +2,8 @@ id = "app.vaultwarden"
 name = "Vaultwarden"
 category = "app"
 summary = "Vaultwarden, a lightweight Bitwarden-compatible password server, run as a Docker container. Needs the Docker Engine node first. The web vault only works over HTTPS, so put Caddy in front of it."
-version = 1
+icon = "own:lock"
+version = 2
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]
@@ -43,3 +44,8 @@ name = "admin_token"
 label = "Admin page token"
 kind = "secret"
 help = "Leave empty to keep the admin page off. The docs recommend an Argon2 PHC string (made with vaultwarden hash) instead of a plain password. One line, no single quote."
+
+[service]
+kind = "compose"
+project = "sv-vaultwarden"
+dir = "/opt/senvakara/apps/vaultwarden"

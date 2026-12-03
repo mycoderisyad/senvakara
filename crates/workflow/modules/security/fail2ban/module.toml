@@ -1,10 +1,10 @@
 id = "security.fail2ban"
 name = "fail2ban for SSH"
 category = "security"
-summary = "Installs fail2ban and bans addresses that keep failing to sign in over SSH, reading sshd's messages from the systemd journal."
-version = 2
+summary = "Installs fail2ban and bans addresses that keep failing to sign in over SSH, reading sshd's messages from the systemd journal. On Rocky Linux and AlmaLinux it first turns on the CRB and EPEL repositories, where fail2ban comes from."
+version = 4
 executor = "ssh_script"
-os = ["debian>=12", "ubuntu>=22.04"]
+os = ["debian>=12", "ubuntu>=22.04", "fedora>=41", "rocky>=9", "almalinux>=9"]
 needs = ["root", "install"]
 timeout_secs = 900
 docs_url = "https://manpages.debian.org/bookworm/fail2ban/jail.conf.5.en.html"
@@ -32,3 +32,7 @@ kind = "int"
 default = 60
 min = 1
 max = 10080
+
+[service]
+kind = "systemd"
+unit = "fail2ban"

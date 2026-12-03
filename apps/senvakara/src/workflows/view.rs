@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 use senvakara_app::workflow::Binding;
 use senvakara_app::{Catalog, WorkflowProblem};
 
+use crate::workflows::icons;
 use crate::WfModule;
 
 /// A machine as the inventory knows it: name, colour and whether it can be reached now.
@@ -111,6 +112,8 @@ pub fn palette_rows(catalog: &Catalog, query: &str, folded: &HashSet<String>) ->
             header: true,
             folded: is_folded,
             count: hits.len() as i32,
+            // node icons (WF-PROD-32)
+            glyph: Default::default(),
         });
         rows.extend(hits.into_iter().map(|m| WfModule {
             id: m.manifest.id.clone().into(),
@@ -119,6 +122,8 @@ pub fn palette_rows(catalog: &Catalog, query: &str, folded: &HashSet<String>) ->
             header: false,
             folded: is_folded,
             count: 0,
+            // node icons (WF-PROD-32)
+            glyph: icons::image(icons::resolve(&m.manifest)),
         }));
     }
     rows

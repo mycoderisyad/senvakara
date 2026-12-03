@@ -1,7 +1,9 @@
 //! Starting a run of the open workflow in any mode (WF-PROD-21, WF-PROD-23): Run, Check only, a
 //! node run, Run from here and Retry failed all take the same path. The workflow is saved, the
 //! preflight runs off the UI thread while the button reads "Checking…", blockers go to the
-//! inspector's "Before this can run" panel, and otherwise the confirmation asks. Once accepted
+//! inspector's "Before this can run" panel, and otherwise the confirmation asks. A root step on
+//! a host whose sudo password the backend does not remember asks for it first (`sudo.rs`,
+//! ADR-037), and a password the preflight finds refused asks again. Once accepted
 //! the run starts with typed events; its tab is opened beside the others, but the canvas stays
 //! in front and follows the run on the cards and in the run bar.
 
@@ -15,9 +17,29 @@ use slint::SharedString;
 use super::live::{now_ms, run_shape, RunLive};
 use super::preflight::{check_rows, CheckRow};
 use super::scope::Scope;
+use super::sudo::{After, REFUSED};
 use super::view::title_of;
 use crate::run::{Header, Job, RunPane};
 use crate::{App, Pane, TabInfo, WfCheck};
+
+/// The hosts the preflight found without a sudo password or with one sudo refused, in report
+/// order, and whether any was refused.
+fn sudo_blockers(report: &PreflightReport) -> (Vec<String>, bool) {
+    let mut hosts: Vec<String> = Vec::new();
+    let mut refused = false;
+    for item in &report.items {
+        if item.level != Level::Blocker || !matches!(item.code, "sudo_password" | "sudo_rejected") {
+            continue;
+        }
+        refused |= item.code == "sudo_rejected";
+        if let Some(host) = &item.host_id {
+            if !hosts.contains(host) {
+                hosts.push(host.clone());
+            }
+        }
+    }
+    (hosts, refused)
+}
 
 impl App {
     /// A run in `scope` was asked for: save, check the hosts off the UI thread, then ask.
@@ -43,6 +65,14 @@ impl App {
                 return;
             }
         }
+        // Root steps on hosts with no remembered sudo password ask for it first (ADR-037); a
+        // check only asks when its preflight says it needs one.
+        if !scope.dry() {
+            let hosts = self.workflows_root_hosts(&scope);
+            if self.workflows_sudo_ask(After::Launch(scope.clone()), &hosts, "") {
+                return;
+            }
+        }
         let Some(id) = self.workflows_save_for_run() else {
             return;
         };
@@ -52,7 +82,9 @@ impl App {
         let request = PreflightRequest {
             workflow_id: id.clone(),
             mode: scope.request(),
-            sudo: self.wf.sudo.borrow().clone(),
+            sudo: None,
+            // Checked by the preflight and remembered by the backend once sudo accepted them.
+            sudo_by_host: self.workflows_sudo_take_all(),
         };
         let backend = self.backend.clone();
         self.run(
@@ -84,7 +116,7 @@ impl App {
 
     /// Writes the open workflow now, because the backend reads it from the database; returns
     /// its id, or `None` after saying why it could not be written.
-    fn workflows_save_for_run(self: &Rc<Self>) -> Option<String> {
+    pub(super) fn workflows_save_for_run(self: &Rc<Self>) -> Option<String> {
         let (id, name, graph) = self.workflows_snapshot()?;
         self.wf.save_timer.stop();
         if let Err(error) = self.backend.workflow_save(Some(id.clone()), name, &graph) {
@@ -117,14 +149,20 @@ impl App {
         let (blockers, rest): (Vec<CheckRow>, Vec<CheckRow>) =
             rows.into_iter().partition(|r| r.level == Level::Blocker);
         if !report.can_run || !blockers.is_empty() {
-            let sudo = blockers.iter().any(|r| r.sudo);
+            // Only sudo stops it: the prompt asks again for those hosts, then the run goes on.
+            let (hosts, refused) = sudo_blockers(&report);
+            if !hosts.is_empty() && blockers.iter().all(|r| r.sudo) {
+                self.workflows_show_blockers(&[]);
+                self.workflows_error("");
+                let error = if refused { REFUSED } else { "" };
+                if self.workflows_sudo_ask(After::Launch(scope.clone()), &hosts, error) {
+                    return;
+                }
+            }
             self.workflows_show_blockers(&blockers);
             self.workflows_error(
                 "This run cannot start yet. What stops it is listed under Before this can run in the settings panel.",
             );
-            if sudo {
-                self.with_view(|v| v.set_sudo_focus(true));
-            }
             return;
         }
         self.workflows_show_blockers(&[]);
@@ -167,6 +205,23 @@ impl App {
         }
         self.with_view(|v| v.set_inspector_shown(true));
         self.workflows_select("");
+    }
+
+    /// The SSH hosts where a step `scope` covers runs as root, in run order.
+    fn workflows_root_hosts(&self, scope: &Scope) -> Vec<String> {
+        let Some(plan) = self.workflows_plan() else {
+            return Vec::new();
+        };
+        let covered = scope.covered(&plan, self.workflows_retry_sets(scope));
+        plan.steps
+            .iter()
+            .zip(covered)
+            .filter(|(step, on)| *on && step.needs_root)
+            .filter_map(|(step, _)| match &step.target {
+                Binding::Host { host_id } => Some(host_id.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The node ids that failed and that succeeded in the run `scope` retries.
@@ -257,7 +312,9 @@ impl App {
         let request = RunRequest {
             workflow_id: id.clone(),
             mode: scope.request(),
-            sudo: self.wf.sudo.borrow_mut().take(),
+            sudo: None,
+            // Usually empty: the preflight handed the typed passwords to the backend's cache.
+            sudo_by_host: self.workflows_sudo_take_all(),
             serials,
             max_parallel_hosts: None,
         };
@@ -301,7 +358,6 @@ impl App {
             now_ms(),
         );
         self.wf.live.borrow_mut().insert(id, live);
-        self.with_view(|v| v.set_sudo_text("".into()));
         // The canvas stays in front: the cards and the run bar follow the run.
         self.workflows_refresh(false);
     }

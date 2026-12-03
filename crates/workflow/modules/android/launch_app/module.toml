@@ -2,6 +2,7 @@ id = "android.launch_app"
 name = "Launch app"
 category = "android"
 summary = "Starts an installed app and waits until its process is running."
+icon = "own:play"
 version = 1
 executor = "adb"
 timeout_secs = 40

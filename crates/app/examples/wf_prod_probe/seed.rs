@@ -115,6 +115,21 @@ pub(crate) fn seed(folder: &Path) -> Result<()> {
     let saved = app.workflow_save(None, "Probe demo".into(), &wf)?;
     println!("workflow id: {}", saved.id);
     println!("host used: {}", host.display_name);
+
+    // A second workflow with one bundled service node, for trying the node's
+    // state and its Start, Stop, Restart and Test actions.
+    let mut web = super::graphs::node("web", "networking.nginx");
+    web.title = "nginx web server".into();
+    web.x = 320.0;
+    web.y = 100.0;
+    let mut services: Workflow = graph(&[host.id.as_str()], vec![(0, web)], Vec::new());
+    super::graphs::grant_all(&mut services);
+    if let Some(anchor) = services.nodes.iter_mut().find(|n| n.id == "h0") {
+        anchor.x = 320.0;
+        anchor.y = 300.0;
+    }
+    let saved = app.workflow_save(None, "Probe services".into(), &services)?;
+    println!("services workflow id: {}", saved.id);
     drop(app);
     backend.shutdown_background();
     Ok(())

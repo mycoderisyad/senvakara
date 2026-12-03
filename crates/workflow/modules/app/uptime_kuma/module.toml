@@ -2,7 +2,7 @@ id = "app.uptime_kuma"
 name = "Uptime Kuma"
 category = "app"
 summary = "Uptime Kuma, a self-hosted monitoring dashboard that checks websites and services and alerts you, run as a Docker container. Needs the Docker Engine node first."
-version = 1
+version = 2
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]
@@ -23,3 +23,8 @@ label = "Web port on the host"
 kind = "port"
 default = 3001
 help = "The first visit asks you to create the admin account, so do that right after the install."
+
+[service]
+kind = "compose"
+project = "sv-uptime_kuma"
+dir = "/opt/senvakara/apps/uptime_kuma"

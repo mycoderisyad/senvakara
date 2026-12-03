@@ -3,7 +3,13 @@
 //! script on stdin of `bash -s`, run as the signed-in user (never sudo,
 //! never with secrets), each in its own bounded subshell. Health is checked
 //! only when the user asks (opening a workflow, after a run, Refresh).
+//!
+//! Besides the four states, `health.sh` may print `absent` (not installed)
+//! or `failed` (systemd says the unit failed) (ADR-038). Both read as
+//! [`HealthState::Stopped`], so older readers see what they always saw, and
+//! carry a [`HealthReason`] for node states.
 
+use crate::facts::PackageManager;
 use crate::graph::{Binding, EdgeKind, Workflow};
 use crate::module::Executor;
 use crate::params::{check_params, preamble, shell_quote, ParamValue};
@@ -50,12 +56,36 @@ impl HealthState {
             _ => None,
         }
     }
+
+    /// A state word with the reason it carries: `absent` and `failed` are
+    /// stopped for a reason.
+    fn parse_word(word: &str) -> Option<(Self, Option<HealthReason>)> {
+        match word {
+            "absent" => Some((Self::Stopped, Some(HealthReason::Absent))),
+            "failed" => Some((Self::Stopped, Some(HealthReason::Failed))),
+            other => Self::parse(other).map(|s| (s, None)),
+        }
+    }
+}
+
+/// Why a service is stopped, when `health.sh` said so (ADR-038).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HealthReason {
+    /// The package, unit or compose project is not on the host.
+    Absent,
+    /// systemd reports the unit in the failed state.
+    Failed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Health {
     pub state: HealthState,
     pub detail: String,
+    /// Set when `health.sh` printed `absent` or `failed`; the state is then
+    /// `Stopped`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<HealthReason>,
 }
 
 impl Health {
@@ -63,6 +93,7 @@ impl Health {
         Self {
             state: HealthState::Unknown,
             detail: clean(&detail.into()),
+            reason: None,
         }
     }
 }
@@ -91,10 +122,15 @@ pub fn probe_head(values: &BTreeMap<String, ParamValue>, wait_secs: u32) -> Stri
 }
 
 /// Every service node of the workflow that runs on an SSH host and has a
-/// `health.sh`, with the node's own edit of it when there is one. A node
-/// whose settings do not check out yet, or whose imported scripts are not
+/// `health.sh`, chosen for that host's package manager in `pkgs` (by host
+/// id) as [`crate::resolve_script`] chooses every script. A node whose
+/// settings do not check out yet, or whose imported scripts are not
 /// reviewed yet, is left out with the reason.
-pub fn probes(wf: &Workflow, catalog: &Catalog) -> (Vec<Probe>, Vec<(String, Health)>) {
+pub fn probes(
+    wf: &Workflow,
+    catalog: &Catalog,
+    pkgs: &BTreeMap<String, PackageManager>,
+) -> (Vec<Probe>, Vec<(String, Health)>) {
     let mut out = Vec::new();
     let mut skipped = Vec::new();
     for node in &wf.nodes {
@@ -104,14 +140,6 @@ pub fn probes(wf: &Workflow, catalog: &Catalog) -> (Vec<Probe>, Vec<(String, Hea
         if module.manifest.executor != Executor::SshScript {
             continue;
         }
-        let body = node
-            .scripts
-            .get("health.sh")
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| module.files.get("health.sh"));
-        let Some(body) = body else {
-            continue;
-        };
         let host = wf
             .edges
             .iter()
@@ -121,6 +149,12 @@ pub fn probes(wf: &Workflow, catalog: &Catalog) -> (Vec<Probe>, Vec<(String, Hea
                 _ => None,
             });
         let Some(host_id) = host else {
+            continue;
+        };
+        let pkg = pkgs.get(&host_id).copied();
+        let Some(body) =
+            crate::variant::resolve_script(module, &node.scripts, "health.sh", pkg).map(|r| r.text)
+        else {
             continue;
         };
         // An imported script is sent nowhere before the user reviewed it
@@ -134,7 +168,7 @@ pub fn probes(wf: &Workflow, catalog: &Catalog) -> (Vec<Probe>, Vec<(String, Hea
                 node_id: node.id.clone(),
                 host_id,
                 head: probe_head(&values, 0),
-                body: body.clone(),
+                body,
             }),
             Err(problem) => skipped.push((
                 node.id.clone(),
@@ -204,9 +238,11 @@ pub fn parse_result(lines: &[&str]) -> Health {
     let found = lines.iter().rev().find_map(|line| {
         let rest = line.trim().strip_prefix("SV_HEALTH ")?;
         let (word, detail) = rest.split_once(' ').unwrap_or((rest, ""));
+        let (state, reason) = HealthState::parse_word(word.trim())?;
         Some(Health {
-            state: HealthState::parse(word.trim())?,
+            state,
             detail: clean(detail),
+            reason,
         })
     });
     found.unwrap_or_else(|| {
@@ -259,6 +295,31 @@ mod tests {
         let h = parse_result(&[&long]);
         assert_eq!(h.state, HealthState::Degraded);
         assert!(h.detail.len() <= MAX_DETAIL + 3 && !h.detail.contains('\u{1b}'));
+    }
+
+    #[test]
+    fn absent_and_failed_read_as_stopped_with_their_reason() {
+        let h = parse_result(&["SV_HEALTH absent nginx is not installed"]);
+        assert_eq!(
+            (h.state, h.reason, h.detail.as_str()),
+            (
+                HealthState::Stopped,
+                Some(HealthReason::Absent),
+                "nginx is not installed"
+            )
+        );
+        let h = parse_result(&["SV_HEALTH failed nginx has failed"]);
+        assert_eq!(
+            (h.state, h.reason),
+            (HealthState::Stopped, Some(HealthReason::Failed))
+        );
+        // The old words carry no reason, and JSON without one still reads.
+        let h = parse_result(&["SV_HEALTH stopped nginx is not running"]);
+        assert_eq!((h.state, h.reason), (HealthState::Stopped, None));
+        let json = serde_json::to_value(&h).unwrap();
+        assert!(json.get("reason").is_none(), "{json}");
+        let back: Health = serde_json::from_value(json).unwrap();
+        assert_eq!(back, h);
     }
 
     #[test]
@@ -330,7 +391,7 @@ mod tests {
                 when: Default::default(),
             });
         }
-        let (probes, skipped) = probes(&wf, &catalog);
+        let (probes, skipped) = probes(&wf, &catalog, &BTreeMap::new());
         assert_eq!(probes.len(), 1);
         assert_eq!(probes[0].node_id, "f");
         assert_eq!(probes[0].host_id, "host-1");
@@ -374,7 +435,7 @@ mod tests {
                 when: Default::default(),
             });
         }
-        let (probes, skipped) = probes(&wf, &catalog);
+        let (probes, skipped) = probes(&wf, &catalog, &BTreeMap::new());
         let probed: Vec<&str> = probes.iter().map(|p| p.node_id.as_str()).collect();
         assert_eq!(probed, ["f"]);
         assert!(probes.iter().all(|p| !p.body.contains("imported")));

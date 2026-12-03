@@ -239,6 +239,9 @@ impl NodeRunner for LiveRunner {
             ctx.log(format!("[{}] attempt {}", ctx.title(&node.id), req.attempt));
         }
         let executor = catalog().get(&node.module).map(|m| m.manifest.executor);
+        if let Some(action) = ctx.service_op {
+            return super::action::run_node(&ctx, &self.hosts, node, action).await;
+        }
         if ctx.dry_run {
             return dry_run(&ctx, &self.hosts, node, route(executor, false)).await;
         }

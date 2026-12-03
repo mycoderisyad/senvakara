@@ -1,6 +1,6 @@
-// The sections of the workflow-level panel, shown when no node is selected: its name, the sudo
-// password for the next run, what stopped the last run that was asked for (its preflight), what it
-// is allowed to do, what to fix before a run and the recent runs.
+// The sections of the workflow-level panel, shown when no node is selected: its name, what stopped
+// the last run that was asked for (its preflight), what it is allowed to do, what to fix before a
+// run and the recent runs. A sudo password is asked for in a prompt when a run starts (ADR-037).
 
 import { Theme } from "../../../theme.slint";
 import { CheckBox, Hint, Labeled, StatusMark, TextField } from "../../../components/widgets.slint";
@@ -21,38 +21,6 @@ export component WorkflowSection inherits Section {
     }
     Hint {
         text: Workflows.save-state;
-    }
-}
-
-export component SudoSection inherits Section {
-    // A preflight asked for the password (WF-PROD-23): the field takes the focus.
-    private property <bool> asked: Workflows.sudo-focus;
-    title: "Run as root";
-    changed asked => {
-        if root.asked {
-            field.focus-input();
-            Workflows.sudo-focus = false;
-        }
-    }
-    init => {
-        if Workflows.sudo-focus {
-            field.focus-input();
-            Workflows.sudo-focus = false;
-        }
-    }
-    Labeled {
-        label: "Sudo password for this run";
-        field := TextField {
-            label: "Sudo password for this run";
-            secret: true;
-            text <=> Workflows.sudo-text;
-            edited(text) => {
-                Workflows.sudo-edited(text);
-            }
-        }
-    }
-    Hint {
-        text: "Kept in memory for the next run only and sent to sudo on each host; never saved or shown in the log.";
     }
 }
 

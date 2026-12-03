@@ -4,6 +4,6 @@
   "secrets": {},
   "skip": null,
   "skip_on": [],
-  "expect_health": null,
+  "expect_health": "running",
   "notes": "fail2ban with the sshd jail at default limits."
 }

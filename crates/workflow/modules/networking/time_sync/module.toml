@@ -1,10 +1,11 @@
 id = "networking.time_sync"
 name = "Time zone and time sync"
 category = "networking"
-summary = "Sets the time zone and keeps the clock synchronised over NTP with systemd-timesyncd, or leaves chrony in charge when it already runs."
-version = 1
+icon = "own:clock"
+summary = "Sets the time zone and keeps the clock synchronised over NTP with systemd-timesyncd, or leaves chrony in charge when it already runs. On Fedora and the RHEL family it installs and runs chrony (unit chronyd) instead."
+version = 2
 executor = "ssh_script"
-os = ["debian>=12", "ubuntu>=22.04"]
+os = ["debian>=12", "ubuntu>=22.04", "fedora>=41", "rocky>=9", "almalinux>=9", "rhel>=9"]
 needs = ["root", "install"]
 timeout_secs = 600
 docs_url = "https://manpages.debian.org/bookworm/systemd/timedatectl.1.en.html"

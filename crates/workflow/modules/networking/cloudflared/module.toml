@@ -2,7 +2,7 @@ id = "networking.cloudflared"
 name = "Cloudflare Tunnel connector"
 category = "networking"
 summary = "Installs cloudflared from Cloudflare's apt repository and runs a remotely-managed tunnel with the token you provide. The token is kept in a root-only file and never appears on a command line. The tunnel dials out, so no inbound port needs opening; set the public hostnames in the Cloudflare dashboard."
-version = 1
+version = 2
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install", "network"]
@@ -15,3 +15,7 @@ label = "Tunnel token"
 kind = "secret"
 required = true
 help = "Create a remotely-managed tunnel in the Cloudflare dashboard and copy its token."
+
+[service]
+kind = "systemd"
+unit = "senvakara-cloudflared"

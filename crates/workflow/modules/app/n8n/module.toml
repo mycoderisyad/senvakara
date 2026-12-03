@@ -2,7 +2,7 @@ id = "app.n8n"
 name = "n8n"
 category = "app"
 summary = "n8n, workflow automation, run as a Docker container that keeps its data in a Docker volume (SQLite, no database node needed). Needs the Docker Engine node first. For webhooks from outside, put Caddy in front of it and set the public address."
-version = 1
+version = 2
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]
@@ -43,3 +43,8 @@ name = "public_url"
 label = "Public address (optional)"
 kind = "url"
 help = "The address people and other services reach n8n at, for example https://n8n.example.com/. n8n shows it as the webhook address and assumes one reverse proxy (Caddy or Nginx) in front of it. Leave it empty to run without one: n8n then uses http://localhost with the port above. Without HTTPS, open n8n through an SSH tunnel to localhost, because n8n only sends its login cookie over HTTPS or localhost."
+
+[service]
+kind = "compose"
+project = "sv-n8n"
+dir = "/opt/senvakara/apps/n8n"

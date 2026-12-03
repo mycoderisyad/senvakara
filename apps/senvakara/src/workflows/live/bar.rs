@@ -8,8 +8,8 @@ use crate::workflows::scope::Mode;
 /// What the run bar shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bar {
-    /// "Run" | "Check only" | "Node" | "From here" | "Retry"
-    pub mode: &'static str,
+    /// "Run" | "Check only" | "Node" | "From here" | "Retry" | "Action · Stop"
+    pub mode: String,
     /// "live" | "idle" | "busy" | "attention"
     pub tone: &'static str,
     /// "Running" | "Done in 4.2 s" | "Failed" | "Outdated check" ...
@@ -82,14 +82,16 @@ pub fn bar(live: &RunLive, outdated: bool) -> Bar {
         String::new()
     };
     Bar {
-        mode: live.mode.word(),
+        mode: live.mode.label(),
         tone,
         state,
         count,
         summary,
         active: live.active(),
         cancelling: live.phase == Phase::Cancelling,
+        // Retry failed runs the node's apply again; a failed node action is asked for again.
         retry: !dry
+            && !matches!(live.mode, Mode::Action(_))
             && live.phase == Phase::Ended(Ended::Failed)
             && counts.failed > 0
             && live.run_id.is_some(),

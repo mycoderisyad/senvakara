@@ -92,7 +92,7 @@ impl PreflightReport {
 
 /// What [`PREFLIGHT_SCRIPT`] reported about a host.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct HostFacts {
+pub struct PreflightFacts {
     /// `/etc/os-release` `ID` and `VERSION_ID`.
     pub os: Option<(String, String)>,
     pub disk_free_kb: Option<u64>,
@@ -106,8 +106,8 @@ pub struct HostFacts {
 
 /// Reads the output of [`PREFLIGHT_SCRIPT`]. Lines it does not know are
 /// ignored, so a noisy login shell cannot break it.
-pub fn parse_host_facts(text: &str) -> HostFacts {
-    let mut facts = HostFacts::default();
+pub fn parse_host_facts(text: &str) -> PreflightFacts {
+    let mut facts = PreflightFacts::default();
     let mut os_release = String::new();
     let mut listens = 0;
     for line in text.lines() {
@@ -175,7 +175,7 @@ pub fn listen_ports(node: &CheckedNode, module: &Module) -> Vec<u16> {
 pub fn host_items(
     host_id: &str,
     host: &str,
-    facts: &HostFacts,
+    facts: &PreflightFacts,
     steps: &[(&CheckedNode, &Module)],
     needs_root: bool,
 ) -> Vec<PreflightItem> {
@@ -276,7 +276,7 @@ pub fn host_items(
 }
 
 /// The free-space finding about `host`, as level, code and sentence.
-fn disk_item(host: &str, facts: &HostFacts) -> Option<(Level, &'static str, String)> {
+fn disk_item(host: &str, facts: &PreflightFacts) -> Option<(Level, &'static str, String)> {
     let Some(kb) = facts.disk_free_kb else {
         let message = format!("The free disk space on {host} could not be read.");
         return Some((Level::Info, "disk_unknown", message));

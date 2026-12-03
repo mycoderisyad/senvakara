@@ -266,7 +266,7 @@ fn the_run_bar_follows_the_run_from_start_to_end() {
     let shown = bar(&live, false);
     assert_eq!(
         (
-            shown.mode,
+            shown.mode.as_str(),
             shown.tone,
             shown.state.as_str(),
             shown.count.as_str()
@@ -301,7 +301,7 @@ fn a_finished_run_says_how_long_it_took() {
     cancelled.apply(&done(RunStatus::Cancelled), 2_000);
     let shown = bar(&cancelled, false);
     assert_eq!(
-        (shown.mode, shown.tone, shown.state.as_str()),
+        (shown.mode.as_str(), shown.tone, shown.state.as_str()),
         ("From here", "idle", "Cancelled")
     );
 }
@@ -348,36 +348,73 @@ fn a_dry_run_that_finds_nothing_to_change_offers_no_run() {
 }
 
 #[test]
-fn a_card_shows_the_live_run_first_then_review_then_health_then_the_last_run() {
+fn a_card_shows_the_run_then_the_check_then_review_then_the_node_state_then_the_last_run() {
     let line = |tone: &str, text: &str| Some((tone.to_string(), text.to_string()));
     let own = ("idle".to_string(), "Not run yet".to_string());
-    let all = || {
-        (
-            line("busy", "Running"),
-            line("attention", "Review script"),
-            line("live", "Running service"),
-            line("live", "Done in the last run"),
-        )
+    let all = || Sources {
+        live: line("busy", "Running"),
+        dry: line("attention", "Will change"),
+        review: line("attention", "Review script"),
+        state: line("attention", "Stopped"),
+        last_run: line("live", "Done in the last run"),
     };
-    let (live, review, health, last) = all();
-    assert_eq!(
-        status_line(live, review, health, last, own.clone()).1,
-        "Running"
+    assert_eq!(status_line(all(), own.clone()).1, "Running");
+    let no_live = Sources {
+        live: None,
+        ..all()
+    };
+    assert_eq!(status_line(no_live, own.clone()).1, "Will change");
+    let review = Sources {
+        live: None,
+        dry: None,
+        ..all()
+    };
+    assert_eq!(status_line(review, own.clone()).1, "Review script");
+    let state = Sources {
+        review: None,
+        live: None,
+        dry: None,
+        ..all()
+    };
+    assert_eq!(status_line(state, own.clone()).1, "Stopped");
+    let last = Sources {
+        last_run: line("live", "Done in the last run"),
+        ..Sources::default()
+    };
+    assert_eq!(status_line(last, own.clone()).1, "Done in the last run");
+    assert_eq!(status_line(Sources::default(), own.clone()), own);
+}
+
+#[test]
+fn a_finished_run_gives_way_to_a_node_state_read_after_it() {
+    // Going: always the run's word.
+    assert!(run_word_holds(true, false, None, Some(5)));
+    // A dry run's verdicts stay until the next run.
+    assert!(run_word_holds(false, true, Some(10), Some(20)));
+    // A finished run or action: its result until the node's state is read again.
+    assert!(run_word_holds(false, false, Some(10), None));
+    assert!(run_word_holds(false, false, Some(10), Some(9)));
+    assert!(!run_word_holds(false, false, Some(10), Some(10)));
+    assert!(!run_word_holds(false, false, Some(10), Some(11)));
+}
+
+#[test]
+fn a_node_action_bar_names_the_action_and_offers_no_retry() {
+    let mut live = run(Mode::Action(senvakara_app::workflow::NodeAction::Stop));
+    live.started("r1");
+    let failed = with(step(0, "a", StepStatus::Failed), |e| {
+        if let RunEvent::Step { failure_kind, .. } = e {
+            *failure_kind = Some(FailureKind::SudoAuth);
+        }
+    });
+    live.apply(&failed, 10);
+    live.apply(&done(RunStatus::Failed), 20);
+    let shown = bar(&live, false);
+    assert_eq!(shown.mode, "Action · Stop");
+    assert!(
+        !shown.retry,
+        "a retry would run the node's apply, not the action"
     );
-    let (_, review, health, last) = all();
-    assert_eq!(
-        status_line(None, review, health, last, own.clone()).1,
-        "Review script"
-    );
-    let (_, _, health, last) = all();
-    assert_eq!(
-        status_line(None, None, health, last, own.clone()).1,
-        "Running service"
-    );
-    let (_, _, _, last) = all();
-    assert_eq!(
-        status_line(None, None, None, last, own.clone()).1,
-        "Done in the last run"
-    );
-    assert_eq!(status_line(None, None, None, None, own.clone()), own);
+    assert_eq!(live.sudo_failed(), vec!["a".to_string()]);
+    assert_eq!(live.ended_at(), Some(20));
 }

@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use slint::Model;
 
-use super::live::{bar, now_ms, run_shape, status_line};
+use super::live::{bar, now_ms, run_shape, run_word_holds, status_line, RunLive, Sources};
 use super::scope::{Mode, Scope};
 use crate::run::{past_title, Header, LiveBatch, RunPane};
 use crate::{App, Pane, TabInfo};
@@ -67,6 +67,10 @@ impl App {
         if was_active != is_active {
             self.workflows_fill_run_buttons();
         }
+        // node actions (ADR-038): the pills come back and a password sudo refused is asked again.
+        if was_active && !is_active {
+            self.workflows_live_ended(&batch.workflow_id);
+        }
     }
 
     /// Rewrites the status line of the cards of `nodes`: the live word over the card's own.
@@ -93,10 +97,10 @@ impl App {
                 .get(id)
                 .cloned()
                 .unwrap_or_else(|| (row.tone.to_string(), row.state_text.to_string()));
-            let word = live
-                .and_then(|l| l.word(id, outdated))
-                .map(|(tone, text)| (tone.to_string(), text));
-            let (tone, text) = status_line(word, None, None, None, own);
+            let sources = live
+                .map(|l| self.workflows_run_sources(l, id, outdated))
+                .unwrap_or_default();
+            let (tone, text) = status_line(sources, own);
             if row.tone != tone.as_str() || row.state_text != text.as_str() {
                 row.tone = tone.into();
                 row.state_text = text.into();
@@ -108,20 +112,46 @@ impl App {
         }
     }
 
-    /// The live word of `node_id` in the open workflow's latest run, if it has one.
+    /// What the open workflow's latest run says of `node_id`, in its slot: the run while it
+    /// goes (or until the node's state is read after it ended), or a dry run's verdict.
     pub(super) fn workflows_live_word(
         &self,
         graph: &senvakara_app::Workflow,
         id: &str,
         node_id: &str,
         shape: &mut Option<String>,
-    ) -> Option<(String, String)> {
+    ) -> Sources {
         let lives = self.wf.live.borrow();
-        let live = lives.get(id)?;
+        let Some(live) = lives.get(id) else {
+            return Sources::default();
+        };
         let outdated = live.mode == Mode::Check
             && live.outdated(shape.get_or_insert_with(|| run_shape(graph)));
-        live.word(node_id, outdated)
-            .map(|(tone, text)| (tone.to_string(), text))
+        self.workflows_run_sources(live, node_id, outdated)
+    }
+
+    /// The slots `live` fills for `node_id` (see [`run_word_holds`]).
+    fn workflows_run_sources(&self, live: &RunLive, node_id: &str, outdated: bool) -> Sources {
+        let Some((tone, text)) = live.word(node_id, outdated) else {
+            return Sources::default();
+        };
+        let line = Some((tone.to_string(), text));
+        let dry = live.mode == Mode::Check;
+        let state_ms = self.workflows_node_state(node_id).map(|(_, at)| at);
+        if !run_word_holds(live.active(), dry, live.ended_at(), state_ms) {
+            return Sources::default();
+        }
+        if dry {
+            Sources {
+                dry: line,
+                ..Sources::default()
+            }
+        } else {
+            Sources {
+                live: line,
+                ..Sources::default()
+            }
+        }
     }
 
     /// Shows the run bar of the open workflow's latest run, or hides it.

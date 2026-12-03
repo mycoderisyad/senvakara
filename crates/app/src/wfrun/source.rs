@@ -16,7 +16,7 @@ use senvakara_adapters_github::Error as GhError;
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_workflow::{
     check_params, parse_deploy_key, source_exports, Catalog, CheckedNode, FailureKind, ParamValue,
-    Workflow,
+    ResolvedScript, Workflow,
 };
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -80,7 +80,7 @@ pub(super) async fn register_deploy_key(
     node: &CheckedNode,
     n: usize,
     head: &str,
-    body: &str,
+    script: &ResolvedScript,
     title: &str,
     timeout: Duration,
     secrets: &NodeSecrets,
@@ -90,10 +90,9 @@ pub(super) async fn register_deploy_key(
         ctx,
         host,
         node,
-        "key.sh",
+        script,
         n,
         head,
-        body,
         title,
         timeout,
         secrets,

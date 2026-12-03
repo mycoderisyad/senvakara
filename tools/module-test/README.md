@@ -2,13 +2,14 @@
 
 Tests every bundled workflow module (`crates/workflow/modules/`) the way the plan's
 "Verifikasi" section asks: `bash -n` and shellcheck over all scripts, then, per module, in a
-fresh systemd container of Debian 12, Debian 13, Ubuntu 22.04 and Ubuntu 24.04:
+fresh systemd container of Debian 12, Debian 13, Ubuntu 22.04, Ubuntu 24.04, Rocky Linux 9 and
+Fedora 44 (each module only on the systems its `os` list names, ADR-035):
 
 ```text
 key.sh (deploy modules) -> check (10) -> apply (0) -> check (0)
   -> [guarded: rollback by the armed timer -> check (10) -> apply -> check (0)]
   -> apply again (0) + check (0) + nothing changed -> health (as the user, no sudo)
-  -> remove (0) -> check (10) and health (stopped)
+  -> remove (0) -> check (10) and health (stopped, absent or failed)
 ```
 
 | Path | What it is |
@@ -16,7 +17,7 @@ key.sh (deploy modules) -> check (10) -> apply (0) -> check (0)
 | `cases/<category>/<id>.json` | One test case per host module. **Adding a module means adding its case file, nothing else.** |
 | `run.sh` | Container runner (bash + Docker). |
 | `lint.sh` | Static checks: syntax, shellcheck, the script contract, a case per module, version bumps. |
-| `images/Dockerfile` | The stand-in for a fresh VPS, one image per system. |
+| `images/Dockerfile`, `images/Dockerfile.rhel` | The stand-in for a fresh VPS, one image per system (Debian and Ubuntu; Rocky 9 and Fedora). |
 | `../../crates/workflow/examples/module_case/` | Turns cases into the exact files the app uploads (see "How it mirrors the app"). |
 | `../../.github/workflows/modules.yml` | CI: lint on every pull request, container tests when the catalog or harness changes. |
 
@@ -27,7 +28,8 @@ is given, cargo.
 
 ```sh
 tools/module-test/lint.sh
-tools/module-test/run.sh                                   # every case on all four systems
+tools/module-test/run.sh                                   # every case on every system its module lists
+tools/module-test/run.sh --system rocky:9 --module database.postgresql   # RHEL family: rocky:9 or fedora:44
 tools/module-test/run.sh --system debian:12 --module database.redis   # one module, one system
 tools/module-test/run.sh --module app.adminer --keep       # leave the container for a look
 ```
@@ -74,9 +76,9 @@ emitted files are the same as on Linux.)
 | `scripts` | no | The node's own script edits (`check.sh`, `apply.sh`, ...), used instead of the bundled file as the app does. `automation.custom_script` needs it. |
 | `source` | for `source` modules | Settings of the GitHub repository node a deploy module takes its source from (`repo`, `branch`). |
 | `skip` | yes (`null`) | `null`, or a sentence saying why the module cannot run in a container at all. |
-| `skip_on` | no (`[]`) | Systems (`debian:13`, ...) the case is not run on; say why in `notes`. |
+| `skip_on` | no (`[]`) | Systems (`debian:13`, `rocky:9`, `fedora:44`, ...) the case is not run on; say why in `notes`. A system the module's `os` list does not name is skipped without this. |
 | `skip_steps` | no | Steps left out, with the reason in `notes`: `check`, `apply`, `recheck`, `rollback`, `reapply`, `idempotence`, `health`, `remove`, `after_remove`. Leaving out `apply` leaves out everything after the first check. `ps_secrets` accepts a secret seen in `ps` (only for a vendor process the module cannot change; say which in `notes`). |
-| `expect_health` | when the module has `health.sh` | `running`, `degraded`, `stopped` or `unknown`: the state the probe must report after the second apply (monitoring modules: right away). `null` for modules without `health.sh`. |
+| `expect_health` | when the module has `health.sh` | `running`, `degraded`, `stopped`, `unknown`, `absent` or `failed`: the state the probe must report after the second apply (monitoring modules: right away). `stopped` also accepts `absent` and `failed`, which count as stopped everywhere `stopped` did. `null` for modules without `health.sh`. |
 | `expect_check` | no (`10`) | Exit status of the first `check.sh` on a fresh system. `0` only when a fresh image already has what the module sets up; apply then still runs, to prove it changes nothing. |
 | `needs` | no (`[]`) | Modules applied first in the same container with their own cases; `"docker"` is short for `runtime.docker` (all `app.*` modules). |
 | `notes` | yes | One sentence: what the case covers and why anything is skipped. |
@@ -95,8 +97,9 @@ module that runs nothing on a host, a `needs` without a case, a secret given und
 | Secret block after the password line (`secrets.rs`) | `secret_block` with a fresh nonce; the runner asserts no secret (nor the sudo password) is in any uploaded file, in `ps` output sampled every 0.5 s during each step, or in a step's output. |
 | Timeout: `KILL_GROUP` through sudo on the process group in the pidfile | The same, after the module's `timeout_secs`. |
 | Guarded modules: `ARM` (systemd-run timer with `rollback.sh`), apply, check, sign-in proof, `DISARM` (`guard.rs`) | `ARM`/`DISARM` text from `guard.rs`. The sign-in proof cannot happen in a container, so the first apply is left armed and the timer's service is started at once: `rollback.sh` must restore the old state (check back at 10, `.ran` marker, backup removed). Then apply again with a new guard unit and disarm, as a later run would. |
-| Health: `batch_script(probe_head(params, wait))` on `bash -s` as the user, no sudo, no secrets; 90 s wait after an apply | The same batch, as `svtest` without the password; parsed like `parse_batch`; the probe must print exactly one `SV_HEALTH` line. |
-| `check_os` against `/etc/os-release` | `Manifest::supports_os` decides which systems run; the runner checks the container really is that system. |
+| Health: `host_exports` then `probe_head(params, wait)` in `batch_script` on `bash -s` as the user, no sudo, no secrets; 90 s wait after an apply | The same batch, as `svtest` without the password; parsed like `parse_batch` (every health word, `absent` and `failed` included); the probe must print exactly one `SV_HEALTH` line. |
+| Script variants and host facts (ADR-035): `resolve_script` picks `<base>.<pm>.sh` or the base file for the host's package manager, and `host_exports` puts `SV_HOST_PKG`, `SV_HOST_OS_ID`, `SV_HOST_OS_VERSION` and `SV_HOST_INIT` in front of every script and probe | For every system the module's `os` list names, `module_case` writes `<module>/<system>/` (`debian-12`, `rocky-9`, `fedora-44`, ...) with the scripts `resolve_script` (the crate's own function) picks for that system's package manager and the same `SV_HOST_*` lines (`SV_HOST_OS_VERSION` is the major, `9` for Rocky; `SV_HOST_INIT` is `systemd`). |
+| `check_os` against `/etc/os-release` | `Manifest::supports_os` decides which systems run; the runner checks the container really is that system (the RHEL family by major version). |
 
 Before the steps the runner opens one TCP connection to port 22, because on a real host the
 app's own SSH session keeps sshd running (Ubuntu 22.10+ starts it by socket activation, and
@@ -115,7 +118,18 @@ and compares after. Rewriting a file with the same content passes; a changed fil
 unit fails the case. It does not see changes elsewhere (for example `/var/lib`) or a restarted
 service.
 
-## The test image
+## The test images
+
+`images/Dockerfile.rhel` builds Rocky Linux 9 (`rockylinux:9`) and Fedora 44 (`fedora:44`, a pinned
+release, never `latest` or rawhide): the base image plus `systemd`, `systemd-pam`, `dbus`, `sudo`,
+`openssh-server` (enabled), `tzdata`, `iproute`, `procps-ng`, `kmod`, `util-linux`, `findutils`,
+`gawk`, with `dnf` (4 on Rocky, 5 on Fedora) and an empty metadata cache. As on Debian, `gnupg2` is
+not there on purpose (the Docker and nginx modules install it when `gpg` is missing); `curl` comes
+with the base images, as on cloud images. The signed-in test user is made with the group `wheel`
+(Debian: `sudo`). There is no SELinux inside the container, so SELinux outcomes of the RHEL-family
+scripts are "not tested" here; only a real VPS proves them (WF-PROD-30).
+
+The Debian/Ubuntu image:
 
 `images/Dockerfile`: the distribution's Docker base image plus `systemd`, `systemd-sysv`, `dbus`,
 `libpam-systemd`, `sudo`, `openssh-server`, `ca-certificates`, `tzdata`, `iproute2`, `procps` and
@@ -145,7 +159,8 @@ host), SC2016 (modules write `$` text into config files and pass single-quoted p
 `bash -c` and awk on purpose). Single reviewed findings are listed in `ALLOW` in `lint.sh`, each
 with its reason; anything new fails.
 
-Contract checks: no `set -x`; `health.sh` prints `SV_HEALTH` with one of the four states, ends
+Contract checks: no `set -x`; `health.sh` prints `SV_HEALTH` with one of the six states (the four
+and `absent`, `failed`), ends
 with `exit 0`, uses no sudo, and outside `monitoring` runs no curl, wget or docker; `check.sh`
 runs no package, service, file, user, firewall, sysctl or compose change and redirects only to
 `/dev/null`/stderr; `remove.sh` deletes no volume or `/var/lib` data; every host module has a
@@ -157,7 +172,7 @@ case and every case a module; with `--base <ref>`, a module whose files changed 
 `.github/workflows/modules.yml`:
 
 - `lint` on every pull request (about a minute: checkout, shellcheck image pull, lint).
-- `containers` (matrix of the four systems, in parallel) when a pull request touches the catalog,
+- `containers` (matrix of the six systems, in parallel; a module is only tested on the systems its `os` list names) when a pull request touches the catalog,
   the harness, the example or the launch code, and by manual dispatch (optionally with module
   ids). A pull request that changes only some module folders tests only those modules. Each job
   builds the `module_case` example (cached), emits the scripts, builds its image, runs the cases

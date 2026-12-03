@@ -1,11 +1,11 @@
 # Runs as the signed-in user: is docker active, and does Forgejo answer on its published port?
 wait=${SV_HEALTH_WAIT:-0}
-host=$SV_BIND; [ "$host" = "0.0.0.0" ] && host=127.0.0.1
-state=unknown; detail="could not read the service state"
-if [ ! -d /opt/senvakara/apps/forgejo ]; then
-  echo "SV_HEALTH stopped Forgejo is not installed"
+if [ ! -f /opt/senvakara/apps/forgejo/compose.yml ]; then
+  echo "SV_HEALTH absent Forgejo is not installed"
   exit 0
 fi
+host=$SV_BIND; [ "$host" = "0.0.0.0" ] && host=127.0.0.1
+state=unknown; detail="could not read the service state"
 for ((i = 0; i <= wait; i++)); do
   if systemctl is-active --quiet docker 2>/dev/null; then
     if timeout 2 bash -c ": >/dev/tcp/$host/$SV_PORT" 2>/dev/null; then

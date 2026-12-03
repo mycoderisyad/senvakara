@@ -16,9 +16,11 @@ import { ManySection } from "inspector/many.slint";
 import { FrameSection } from "inspector/frame.slint";
 import { ConnectionsSection } from "inspector/links.slint";
 import { ScriptSection } from "inspector/script.slint";
-import { WorkflowSection, SudoSection, BeforeRunSection, PermissionsSection, ReadySection, RunsSection } from "inspector/workflow.slint";
+import { WorkflowSection, BeforeRunSection, PermissionsSection, ReadySection, RunsSection } from "inspector/workflow.slint";
 import { WatchSection } from "inspector/watch.slint";
 import { ImportNotes } from "manage.slint";
+// node actions
+import { ActionsSection, SystemSection, SudoHostsSection } from "inspector/actions.slint";
 
 export component WorkflowInspector inherits Rectangle {
     private property <bool> node: Workflows.selected != "";
@@ -72,6 +74,10 @@ export component WorkflowInspector inherits Rectangle {
                 text: Workflows.sel-upstream;
             }
 
+            if root.node && Workflows.system-shown: SystemSection { }
+
+            if root.node && Workflows.actions-shown: ActionsSection { }
+
             if root.node && Workflows.security-shown: SecuritySection { }
 
             if root.node && Workflows.service-shown: ServiceSection { }
@@ -107,7 +113,7 @@ export component WorkflowInspector inherits Rectangle {
 
             if root.workflow && Workflows.blockers.length > 0: BeforeRunSection { }
 
-            if root.workflow && Workflows.needs-sudo: SudoSection { }
+            if root.workflow && Workflows.sudo-hosts.length > 0: SudoHostsSection { }
 
             if root.workflow: PermissionsSection { }
 

@@ -100,6 +100,7 @@ pub fn repo_health(status: &RepoStatus) -> Health {
     Health {
         state,
         detail: format!("{} at {} · {ci}", status.branch, short_sha(&status.sha)),
+        reason: None,
     }
 }
 

@@ -4,7 +4,7 @@
 //! cannot be used now stays in the menu with the reason. A node offers its run actions
 //! (WF-PROD-21): run it alone, run from it, and its log in the latest run.
 
-use senvakara_app::workflow::{EdgeKind, GROUP_COLORS, MAX_GROUPS};
+use senvakara_app::workflow::{EdgeKind, NodeAction, GROUP_COLORS, MAX_GROUPS};
 
 use super::commands::{command, Command};
 use super::groups::{color_name, FULL};
@@ -83,6 +83,9 @@ pub enum Action {
     RunFromHere,
     /// Opens the run tab at the selected node's step of the latest run.
     ShowLog,
+    // node actions (ADR-038)
+    /// Install, Start, Stop, Restart or Test of the selected node.
+    Node(NodeAction),
 }
 
 /// The action an item id names; None for an id this build does not know.
@@ -99,6 +102,9 @@ pub fn action(id: &str) -> Option<Action> {
         "edge-after" => Some(Action::UsesService(false)),
         "run-from-here" => Some(Action::RunFromHere),
         "show-log" => Some(Action::ShowLog),
+        _ if id.starts_with("node-") => {
+            super::node_state::action_of(&id["node-".len()..]).map(Action::Node)
+        }
         _ => id
             .strip_prefix("color-")
             .and_then(|n| n.parse::<u8>().ok())
@@ -285,6 +291,33 @@ pub fn items(target: Target, facts: &Facts) -> Vec<MenuItem> {
         }));
         items.extend(pick(FRAME_END));
     }
+    items
+}
+
+// node actions (ADR-038)
+/// The node menu's action items from (id, label, why not), the first one starting a block.
+pub fn node_action_items(rows: &[(String, String, Option<String>)]) -> Vec<MenuItem> {
+    rows.iter()
+        .enumerate()
+        .map(|(i, (id, label, reason))| MenuItem {
+            id: id.clone(),
+            label: label.clone(),
+            enabled: reason.is_none(),
+            reason: reason.clone().unwrap_or_default(),
+            checked: false,
+            divider: i == 0,
+            danger: false,
+        })
+        .collect()
+}
+
+/// `items` with the node's action items after its run items ("Show log"), or at the end.
+pub fn with_node_actions(mut items: Vec<MenuItem>, actions: Vec<MenuItem>) -> Vec<MenuItem> {
+    let at = items
+        .iter()
+        .position(|i| i.id == "show-log")
+        .map_or(items.len(), |i| i + 1);
+    items.splice(at..at, actions);
     items
 }
 

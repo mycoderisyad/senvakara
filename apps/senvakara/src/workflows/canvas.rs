@@ -9,7 +9,7 @@ use slint::Model;
 
 use super::edit;
 use super::geometry::{grid, node_rect, step_zoom, View, NODE_H, NODE_W};
-use super::live::status_line;
+use super::live::{status_line, Sources};
 use super::selection::Selection;
 use super::view::{
     last_run_state, node_row, palette_rows, problems_by_node, sentence, title_of, zoom_text,
@@ -56,20 +56,32 @@ impl App {
                         if let Some(badge) = self.workflows_badge(n) {
                             row.state_text = format!("{} · {badge}", row.state_text).into();
                         }
+                        // An SSH host with known facts names its system (ADR-035).
+                        if let Some(line) =
+                            row.anchor.then(|| self.workflows_anchor_line(n)).flatten()
+                        {
+                            row.detail = line.into();
+                        }
                         // A repository says which commit it is at, or why it could not be asked.
                         if let Some(line) = self.workflows_repo_line(n) {
                             row.detail = line.into();
                         }
-                        // One status line (WF-PROD-22): "Review script" or "Needs setup", then an
-                        // action's service health when it was checked, then how its step ended
-                        // last time; the live run comes over all of them below.
+                        // One status line (WF-PROD-22, ADR-038): "Review script" or "Needs
+                        // setup", then the node's state on its host (a repository's CI word, or
+                        // the health of a node with no state), then how its step ended last time;
+                        // the run and a dry run's verdicts come over all of them below.
                         let health = self.workflows_health_of(&n.id);
                         let review = (row.tone == "attention")
                             .then(|| (row.tone.to_string(), row.state_text.to_string()));
-                        let monitor = health.as_ref().filter(|_| !row.anchor).map(|h| {
-                            let (tone, word) = self.workflows_words(&n.id, h.state);
-                            (tone.to_string(), word)
-                        });
+                        let state = (!row.anchor)
+                            .then(|| self.workflows_state_line(&o.graph, &n.id))
+                            .flatten()
+                            .or_else(|| {
+                                health.as_ref().filter(|_| !row.anchor).map(|h| {
+                                    let (tone, word) = self.workflows_words(&n.id, h.state);
+                                    (tone.to_string(), word)
+                                })
+                            });
                         let last = self
                             .wf
                             .last_run
@@ -80,9 +92,15 @@ impl App {
                                 let (tone, word) = last_run_state(status, *changed);
                                 (tone.to_string(), word.to_string())
                             });
-                        let own_known = monitor.is_some() || last.is_some();
+                        let own_known = state.is_some() || last.is_some();
                         let own = (row.tone.to_string(), row.state_text.to_string());
-                        let (tone, text) = status_line(None, review, monitor, last, own);
+                        let sources = Sources {
+                            review,
+                            state,
+                            last_run: last,
+                            ..Sources::default()
+                        };
+                        let (tone, text) = status_line(sources, own);
                         row.tone = tone.into();
                         row.state_text = text.into();
                         // A service it uses is not running (WF-IMPL-09): said after the node's
@@ -101,7 +119,7 @@ impl App {
                         }
                         let own = (row.tone.to_string(), row.state_text.to_string());
                         let live = self.workflows_live_word(&o.graph, &o.id, &n.id, &mut shape);
-                        let (tone, text) = status_line(live, None, None, None, own.clone());
+                        let (tone, text) = status_line(live, own.clone());
                         bases.insert(n.id.clone(), own);
                         row.tone = tone.into();
                         row.state_text = text.into();
@@ -115,6 +133,18 @@ impl App {
                 (problems, nodes, edges)
             }
             None => (Vec::new(), Vec::new(), Vec::new()),
+        };
+        // node actions (ADR-038): each card's pill, in node order.
+        let pills: Vec<crate::WfPill> = match open.as_ref() {
+            Some(o) => {
+                let blocked = self.workflows_pills_blocked_with(problems.len());
+                o.graph
+                    .nodes
+                    .iter()
+                    .map(|n| self.workflows_pill(n, blocked))
+                    .collect()
+            }
+            None => Vec::new(),
         };
         let all: Vec<WfProblem> = match open.as_ref() {
             Some(o) => problems
@@ -142,11 +172,9 @@ impl App {
         drop(drag);
         drop(open);
 
-        let problem_count = problems.len();
         *self.wf.problems.borrow_mut() = problems;
-        let needs_sudo =
-            problem_count == 0 && self.workflows_plan().is_some_and(|p| p.needs_root());
         super::sync_rows(&self.wf.nodes, nodes);
+        super::sync_rows(&self.wf.pills, pills);
         self.wf.edges.set_all(edges);
         self.wf.all_problems.set_vec(all);
         let empty = self
@@ -163,7 +191,6 @@ impl App {
             v.set_zoom(view.zoom);
             v.set_zoom_text(zoom_text(view.zoom).into());
             v.set_preview(WfEdge::default());
-            v.set_needs_sudo(needs_sudo);
             v.set_selected(selected.into());
             v.set_sel_count(count);
         });
@@ -255,11 +282,26 @@ impl App {
 
     /// Fills the palette for the typed search and the folded categories.
     pub(super) fn workflows_palette(&self) {
-        let rows = palette_rows(
-            senvakara_app::catalog(),
-            &self.wf.query.borrow(),
-            &self.wf.folded.borrow(),
-        );
+        let catalog = senvakara_app::catalog();
+        let mut rows = palette_rows(catalog, &self.wf.query.borrow(), &self.wf.folded.borrow());
+        // node actions (ADR-035): a module no SSH host of the workflow supports says so.
+        let hosts = self.workflows_anchor_facts();
+        let hosts: Vec<_> = hosts.iter().map(Option::as_ref).collect();
+        for row in rows.iter_mut().filter(|r| !r.header) {
+            let Some(m) = catalog.get(&row.id) else {
+                continue;
+            };
+            if m.is_anchor() || m.manifest.executor != senvakara_app::workflow::Executor::SshScript
+            {
+                continue;
+            }
+            let word = super::node_state::not_for(&hosts, |f| {
+                f.os().is_some_and(|(id, v)| m.manifest.supports_os(id, v))
+            });
+            if let Some(word) = word {
+                row.summary = format!("{word} · {}", row.summary).into();
+            }
+        }
         // Folding changes no row count, so the heading that was clicked keeps the focus.
         super::sync_rows(&self.wf.modules, rows);
     }
@@ -315,6 +357,10 @@ impl App {
         }
         self.workflows_error("");
         self.workflows_refresh(true);
+        // node actions (ADR-038): a selected node's states are read again when old.
+        if changed {
+            self.workflows_states_on_select();
+        }
     }
 
     pub(super) fn workflows_zoom_step(self: &Rc<Self>, by: i32) {

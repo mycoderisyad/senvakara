@@ -49,12 +49,23 @@ mod review;
 mod savestate;
 mod transfer;
 
+// node icons (WF-PROD-32)
+mod icons;
+// node actions: node states, actions, the sudo prompt, host facts and script variants
+// (WF-PROD-26, -27, -28, -29)
+mod node_action;
+mod node_state;
+mod scripts;
+mod states;
+mod sudo;
+mod system;
+
 pub(crate) use scope::Scope;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use senvakara_app::{Secret, Workflow, WorkflowProblem};
+use senvakara_app::{Workflow, WorkflowProblem};
 use slint::{ComponentHandle, Model, SharedString, VecModel};
 
 use crate::{
@@ -99,8 +110,6 @@ pub struct State {
     down: RefCell<Option<std::collections::HashSet<String>>>,
     /// Saves the open workflow a moment after the last change.
     save_timer: slint::Timer,
-    /// Sudo password for the next run; memory only, handed to that run.
-    sudo: RefCell<Option<Secret>>,
     nodes: Rc<VecModel<WfNode>>,
     /// Connection rows by how they are drawn, in graph order inside each.
     edges: layers::Layers,
@@ -182,6 +191,23 @@ pub struct State {
     run_ids: RefCell<Vec<String>>,
     /// Steps of the newest recorded run that wrote a log: node id to (run id, ordinal).
     latest_logs: RefCell<std::collections::HashMap<String, (String, usize)>>,
+    // node actions (WF-PROD-26, -27, -28, -29)
+    /// Each node's state on its host and the actions it allows, with when it arrived
+    /// (milliseconds since the Unix epoch); memory only (`states.rs`).
+    states: RefCell<std::collections::HashMap<String, (senvakara_app::NodeStateView, u64)>>,
+    /// When each host's states last arrived, and the hosts to ask again once their call ends.
+    states_at: RefCell<std::collections::HashMap<String, std::time::Instant>>,
+    states_again: RefCell<std::collections::HashSet<String>>,
+    /// Host facts by host id, as the backend last cached them (`system.rs`).
+    facts: RefCell<std::collections::HashMap<String, senvakara_app::HostFactsView>>,
+    facts_busy: RefCell<std::collections::HashSet<String>>,
+    facts_errors: RefCell<std::collections::HashMap<String, String>>,
+    /// The sudo prompt and what was typed into it (`sudo.rs`).
+    sudo: sudo::Prompt,
+    /// The Workflows section is the one on Home (until another section opens).
+    shown: Cell<bool>,
+    /// Each card's action pill, in node order.
+    pills: Rc<VecModel<crate::WfPill>>,
 }
 
 /// Replaces a model's rows but keeps the row instances when the count is unchanged, so the
@@ -217,6 +243,8 @@ impl App {
         w.set_runs(s.runs.clone().into());
         w.set_blockers(s.blockers.clone().into());
         w.set_security(s.security.clone().into());
+        // node actions
+        w.set_pills(s.pills.clone().into());
         // The catalog is fixed while the app runs: the palette is built once, then filtered.
         *s.folded.borrow_mut() = view::folded_at_start(senvakara_app::catalog());
         self.workflows_palette();
@@ -231,6 +259,7 @@ impl App {
 
     /// The Workflows section was opened: read the saved workflows and the machines.
     pub fn workflows_opened(self: &Rc<Self>) {
+        self.wf.shown.set(true);
         self.workflows_account_opened();
         self.workflows_reload(None);
     }
