@@ -1,0 +1,59 @@
+// The Service section of a selected node: the last health check of its service and, when it
+// can be removed from the host, the sudo password and the Remove button.
+
+import { Theme } from "../../../theme.slint";
+import { Button, Hint, Labeled, StatusMark, TextField } from "../../../components/widgets.slint";
+import { Workflows } from "../model.slint";
+import { Section } from "parts.slint";
+
+export component ServiceSection inherits Section {
+    title: "Service";
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            StatusMark {
+                tone: Workflows.service-tone;
+                text: Workflows.service-state;
+            }
+        }
+        Button {
+            text: Workflows.service-busy ? "Checking..." : "Refresh";
+            kind: "ghost";
+            enabled: !Workflows.service-busy;
+            clicked => {
+                Workflows.service-refresh();
+            }
+        }
+    }
+    Hint {
+        text: Workflows.service-detail;
+    }
+    if Workflows.service-needs-sudo: Labeled {
+        label: "Sudo password for the removal";
+        TextField {
+            label: "Sudo password for the removal";
+            secret: true;
+            text <=> Workflows.sudo-text;
+            edited(text) => {
+                Workflows.sudo-edited(text);
+            }
+        }
+    }
+    if Workflows.service-removable: HorizontalLayout {
+        alignment: start;
+        Button {
+            text: "Remove from host...";
+            kind: "danger";
+            enabled: Workflows.service-remove-reason == "";
+            reason: Workflows.service-remove-reason;
+            clicked => {
+                Workflows.service-remove();
+            }
+        }
+    }
+    if Workflows.service-removable && Workflows.service-remove-reason != "": Hint {
+        text: Workflows.service-remove-reason;
+    }
+}

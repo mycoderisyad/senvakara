@@ -1,0 +1,76 @@
+// The Security section of a selected host: its posture score and one row per control.
+
+import { Theme } from "../../../theme.slint";
+import { Button, Hint, StatusMark } from "../../../components/widgets.slint";
+import { Workflows, WfControl } from "../model.slint";
+import { Section } from "parts.slint";
+
+// One posture control: its state as a word and a shape, the evidence, and Fix when a module
+// sets it right.
+component ControlRow inherits HorizontalLayout {
+    in property <WfControl> control;
+    spacing: Theme.space-2;
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 2px;
+        Text {
+            text: control.label;
+            color: Theme.text;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            StatusMark {
+                tone: control.tone;
+                text: control.state-text;
+            }
+        }
+        if control.evidence != "": Text {
+            text: control.evidence;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
+    }
+
+    if control.fixable: VerticalLayout {
+        alignment: start;
+        Button {
+            text: "Fix";
+            kind: "ghost";
+            clicked => {
+                Workflows.posture-fix(control.id);
+            }
+        }
+    }
+}
+
+export component SecuritySection inherits Section {
+    title: "Security";
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: Workflows.security-score;
+            color: Theme.text;
+            font-weight: Theme.weight-strong;
+        }
+        Button {
+            text: Workflows.security-busy ? "Checking..." : "Refresh";
+            kind: "ghost";
+            enabled: !Workflows.security-busy;
+            clicked => {
+                Workflows.posture-refresh();
+            }
+        }
+    }
+    Hint {
+        text: Workflows.security-state;
+    }
+    for c in Workflows.security: ControlRow {
+        control: c;
+    }
+}

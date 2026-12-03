@@ -18,6 +18,7 @@ mod store;
 mod upstream;
 mod view;
 mod watch;
+mod wire;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -146,82 +147,7 @@ impl App {
         // The catalog is fixed while the app runs: the palette is built once, then filtered.
         *s.folded.borrow_mut() = view::folded_at_start(senvakara_app::catalog());
         self.workflows_palette();
-
-        macro_rules! wire {
-            ($on:ident, |$app:ident $(, $arg:ident)*| $body:expr) => {{
-                let $app = self.clone();
-                w.$on(move |$($arg),*| $body);
-            }};
-        }
-        wire!(on_pick, |app, index| app.workflows_pick(index));
-        wire!(on_create, |app| app.workflows_create());
-        wire!(on_rename, |app, name| app.workflows_rename(&name));
-        wire!(on_remove, |app| app.workflows_remove_ask());
-        wire!(on_search, |app, text| app.workflows_search(&text));
-        wire!(on_fold_category, |app, name| app.workflows_fold(&name));
-        wire!(on_add_module, |app, id| app.workflows_add(&id));
-        wire!(on_canvas_resized, |app, wd, ht| app
-            .workflows_resized(wd, ht));
-        wire!(on_canvas_pressed, |app| app.workflows_canvas_pressed());
-        wire!(on_canvas_panned, |app, dx, dy| app.workflows_panned(dx, dy));
-        wire!(on_canvas_wheel, |app, dx, dy, x, y, zoom| app
-            .workflows_wheel(dx, dy, x, y, zoom));
-        wire!(on_zoom_step, |app, by| app.workflows_zoom_step(by));
-        wire!(on_zoom_reset, |app| app.workflows_zoom_reset());
-        wire!(on_node_pressed, |app, id| app.workflows_select(&id));
-        wire!(on_node_dragged, |app, id, dx, dy| app
-            .workflows_drag(&id, dx, dy));
-        wire!(on_node_released, |app, id| app.workflows_dropped(&id));
-        wire!(on_link_dragged, |app, from, x, y| app
-            .workflows_link_drag(&from, x, y));
-        wire!(on_link_released, |app, from, x, y| app
-            .workflows_link_drop(&from, x, y));
-        wire!(on_key_move, |app, dx, dy| app.workflows_key_move(dx, dy));
-        wire!(on_delete_selected, |app| app.workflows_delete_selected());
-        wire!(on_auto_layout, |app| app.workflows_auto_layout());
-        wire!(on_undo_layout, |app| app.workflows_undo_layout());
-        wire!(on_canvas_shortcut, |app, text| app
-            .workflows_canvas_shortcut(&text));
-        wire!(on_select_node, |app, id| app.workflows_select(&id));
-        wire!(on_set_title, |app, text| app.workflows_set_title(&text));
-        wire!(on_pick_machine, |app, index| app
-            .workflows_pick_machine(index));
-        wire!(on_field_text, |app, name, text| app
-            .workflows_field_text(&name, &text));
-        wire!(on_field_checked, |app, name, on| app
-            .workflows_field_checked(&name, on));
-        wire!(on_field_choice, |app, name, index| app
-            .workflows_field_choice(&name, index));
-        wire!(on_field_browse, |app, name| app
-            .workflows_field_browse(&name));
-        wire!(on_pick_script, |app, index| app
-            .workflows_pick_script(index));
-        wire!(on_script_edited, |app, text| app
-            .workflows_script_edited(&text));
-        wire!(on_script_reset, |app| app.workflows_script_reset());
-        wire!(on_connect_to, |app, index| app.workflows_connect_to(index));
-        wire!(on_link_remove, |app, from, to| app
-            .workflows_link_remove(&from, &to));
-        wire!(on_link_service, |app, from, to, on| app
-            .workflows_link_service(&from, &to, on));
-        wire!(on_set_permission, |app, which, on| app
-            .workflows_set_permission(&which, on));
-        wire!(on_run, |app| app.workflows_run_ask());
-        wire!(on_sudo_edited, |app, text| app.workflows_sudo(&text));
-        wire!(on_posture_refresh, |app| app.workflows_posture_refresh());
-        wire!(on_posture_fix, |app, control| app
-            .workflows_posture_fix(&control));
-        wire!(on_add_template, |app, id| app.workflows_add_template(&id));
-        wire!(on_service_refresh, |app| app.workflows_service_refresh());
-        wire!(on_service_remove, |app| app.workflows_service_remove_ask());
-        wire!(on_repo_refresh, |app| app.workflows_repo_refresh());
-        wire!(on_field_secret_save, |app, name, value| app
-            .workflows_secret_save(&name, &value));
-        wire!(on_field_secret_clear, |app, name| app
-            .workflows_secret_clear(&name));
-        wire!(on_watch_toggled, |app, on| app.workflows_watch_toggle(on));
-        wire!(on_watch_picked, |app, index| app
-            .workflows_watch_pick(index));
+        self.workflows_wire(&w);
         self.workflows_account_init(ui);
         self.workflows_watch_init();
     }
