@@ -86,6 +86,7 @@ pub(super) async fn remove_node(
         detail,
         changed: Some(true),
         exit_code: Some(0),
+        verdict: None,
     })
 }
 

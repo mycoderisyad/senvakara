@@ -112,6 +112,7 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, node: &CheckedNode) -> StepResul
         detail,
         changed: None,
         exit_code: None,
+        verdict: None,
     })
 }
 

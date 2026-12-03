@@ -11,7 +11,7 @@
 //!   ended, so with one machine at a time the events come in the serial
 //!   engine's order.
 
-use super::event::{next_step, RunEvent, RunStatus, StepStatus};
+use super::event::{next_step, DryVerdict, RunEvent, RunStatus, StepStatus};
 use super::runner::{Failure, NodeRunner, StepRequest, StepResult};
 use crate::workflows::catalog;
 use senvakara_workflow::{
@@ -34,6 +34,10 @@ pub(crate) struct Options {
     pub max_parallel_hosts: usize,
     /// The name shown for each step, same index as the plan.
     pub titles: Vec<String>,
+    /// A dry run (ADR-036): every finished check counts as succeeded for
+    /// ordering, so a failed check skips nothing, and only a refused
+    /// connection is tried again.
+    pub dry_run: bool,
 }
 
 /// Resolves once `cancel` turns true. A switch whose sender is gone never
@@ -80,6 +84,7 @@ struct Report {
     changed: Option<bool>,
     failure_kind: Option<FailureKind>,
     detail: Option<String>,
+    verdict: Option<DryVerdict>,
 }
 
 struct Engine<'a, R, E> {
@@ -98,9 +103,12 @@ struct Engine<'a, R, E> {
     /// Skips waiting for the steps before them to end.
     held: BTreeMap<usize, SkipReason>,
     stopping: bool,
+    dry_run: bool,
     done: usize,
     failed: usize,
     unchanged: usize,
+    /// Dry run: how many checks found each verdict.
+    verdicts: BTreeMap<DryVerdict, usize>,
 }
 
 /// Runs `plan` in `mode` with `runner`; returns the run's final status and a
@@ -129,9 +137,11 @@ pub(crate) async fn execute<R: NodeRunner + 'static>(
         cursor: 0,
         held: BTreeMap::new(),
         stopping: false,
+        dry_run: opts.dry_run,
         done: 0,
         failed: 0,
         unchanged: 0,
+        verdicts: BTreeMap::new(),
     };
     let stop = stopped(cancel.clone());
     tokio::pin!(stop);
@@ -163,7 +173,7 @@ pub(crate) async fn execute<R: NodeRunner + 'static>(
             Ok((id, (step, ended))) => {
                 engine.task_steps.remove(&id);
                 if let Some(outcome) = engine.ended(step, ended) {
-                    scheduler.finish(step, outcome);
+                    scheduler.finish(step, engine.for_order(outcome));
                 }
             }
             Err(error) => {
@@ -173,7 +183,7 @@ pub(crate) async fn execute<R: NodeRunner + 'static>(
                 };
                 let lost = Failure::new(FailureKind::Lost, "the step ended unexpectedly");
                 let outcome = engine.failed_for_good(step, lost);
-                scheduler.finish(step, outcome);
+                scheduler.finish(step, engine.for_order(outcome));
             }
         }
     }
@@ -186,6 +196,15 @@ pub(crate) async fn execute<R: NodeRunner + 'static>(
 impl<R: NodeRunner + 'static, E: FnMut(RunEvent)> Engine<'_, R, E> {
     fn node(&self, step: usize) -> &CheckedNode {
         &self.plan.steps[step]
+    }
+
+    /// The outcome the scheduler hears: in a dry run every finished check
+    /// counts as succeeded, so the whole plan is checked.
+    fn for_order(&self, outcome: StepOutcome) -> StepOutcome {
+        match outcome {
+            StepOutcome::Failed if self.dry_run => StepOutcome::Succeeded,
+            other => other,
+        }
     }
 
     fn step_event(&mut self, step: usize, status: StepStatus, report: Report) {
@@ -207,6 +226,7 @@ impl<R: NodeRunner + 'static, E: FnMut(RunEvent)> Engine<'_, R, E> {
             failure_kind: report.failure_kind,
             detail: report.detail,
             next_step: next,
+            verdict: report.verdict,
         };
         (self.emit)(event);
     }
@@ -262,6 +282,10 @@ impl<R: NodeRunner + 'static, E: FnMut(RunEvent)> Engine<'_, R, E> {
                 report.exit_code = outcome.exit_code.and_then(|c| i32::try_from(c).ok());
                 report.changed = outcome.changed;
                 report.detail = Some(outcome.detail);
+                report.verdict = outcome.verdict;
+                if let Some(verdict) = outcome.verdict {
+                    *self.verdicts.entry(verdict).or_default() += 1;
+                }
                 self.done += 1;
                 if outcome.changed == Some(false) {
                     self.unchanged += 1;
@@ -276,7 +300,11 @@ impl<R: NodeRunner + 'static, E: FnMut(RunEvent)> Engine<'_, R, E> {
             Ended::Attempt(Err(failure)) => {
                 let attempt = self.track[step].attempt;
                 let facts = retry_facts(self.node(step));
-                match retry_allowed(failure.kind, attempt, &facts).filter(|_| !self.stopping) {
+                // A dry run tries again only what never reached the host.
+                let retry = retry_allowed(failure.kind, attempt, &facts)
+                    .filter(|_| !self.stopping)
+                    .filter(|_| !self.dry_run || failure.kind == FailureKind::Refused);
+                match retry {
                     Some(wait) => {
                         let line = format!(
                             "[{}] attempt {attempt} failed ({}): {}. Trying again in {} s.",
@@ -380,6 +408,14 @@ impl<R: NodeRunner + 'static, E: FnMut(RunEvent)> Engine<'_, R, E> {
     /// The run's final status and the sentence the serial engine gave.
     fn summary(&self, cancelled: bool) -> (RunStatus, String) {
         let (done, failed, unchanged) = (self.done, self.failed, self.unchanged);
+        if self.dry_run && !cancelled {
+            let status = if failed > 0 {
+                RunStatus::Failed
+            } else {
+                RunStatus::Succeeded
+            };
+            return (status, dry_summary(&self.verdicts, failed));
+        }
         if cancelled {
             (
                 RunStatus::Cancelled,
@@ -400,6 +436,26 @@ impl<R: NodeRunner + 'static, E: FnMut(RunEvent)> Engine<'_, R, E> {
             (RunStatus::Succeeded, message)
         }
     }
+}
+
+/// The sentence that ends a dry run: "2 would change, 5 up to date,
+/// 1 unsupported", with unknown and failed checks when there are any.
+fn dry_summary(verdicts: &BTreeMap<DryVerdict, usize>, failed: usize) -> String {
+    let count = |v| verdicts.get(&v).copied().unwrap_or(0);
+    let mut parts = vec![
+        format!("{} would change", count(DryVerdict::WillChange)),
+        format!("{} up to date", count(DryVerdict::UpToDate)),
+    ];
+    for (n, words) in [
+        (count(DryVerdict::Unsupported), "unsupported"),
+        (count(DryVerdict::Unknown), "unknown"),
+        (failed, "could not be checked"),
+    ] {
+        if n > 0 {
+            parts.push(format!("{n} {words}"));
+        }
+    }
+    parts.join(", ")
 }
 
 /// How a skip is shown: a step cancelled before its turn is "cancelled"

@@ -66,6 +66,18 @@ pub struct Manifest {
     /// GitHub node names the GitHub repository module.
     #[serde(default)]
     pub source: Option<String>,
+    /// Least memory in MiB the host should have; preflight warns below it
+    /// (WF-PROD-23).
+    #[serde(default)]
+    pub min_memory_mb: Option<u32>,
+    /// Names of `port` or `port_list` settings holding the ports the module's
+    /// service listens on; preflight warns when one is already taken.
+    #[serde(default)]
+    pub listens: Vec<String>,
+    /// Replaces the risk class derived from `needs` and the guard; the
+    /// reasons stay (WF-PROD-24).
+    #[serde(default)]
+    pub risk: Option<crate::risk::Risk>,
 }
 
 /// Anti-lockout for a change to SSH or the firewall (plan WF §4): before
@@ -384,6 +396,7 @@ pub(crate) fn check_manifest(m: &Manifest, files: &BTreeMap<String, String>) -> 
         }
     }
     crate::source::check_manifest(m, files)?;
+    crate::preflight::check_manifest(m)?;
     let runs_nothing = m.guard.is_none()
         && m.root_switch.is_none()
         && !m.user_scripts

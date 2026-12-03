@@ -4,9 +4,9 @@
 //! it (scripts over SSH, recipe steps on a phone, a GitHub call, a wait),
 //! exactly as the serial engine did. Tests use a scripted fake.
 
-use super::event::RunEvent;
+use super::event::{DryVerdict, RunEvent};
 use super::remote::{self, Hosts};
-use super::{device, github, remove, secrets, Outcome, RunCtx};
+use super::{device, github, remove, secrets, Outcome, RunCtx, ScriptFacts};
 use crate::state::CmdResult;
 use crate::workflows::catalog;
 use senvakara_core::ErrorCode;
@@ -110,6 +110,18 @@ impl<'a> StepCtx<'a> {
             node_id: Some(self.node_id.to_string()),
             text,
         });
+    }
+
+    /// Notes the script this step sent, for `workflow_steps`: the apply or
+    /// remove script once one ran, else the last check.
+    pub fn note_script(&self, facts: ScriptFacts) {
+        let mut scripts = self.run.scripts.lock().unwrap();
+        let decided = scripts
+            .get(&self.ordinal)
+            .is_some_and(|f| f.file == "apply.sh" || f.file == "remove.sh");
+        if !decided || facts.file != "check.sh" {
+            scripts.insert(self.ordinal, facts);
+        }
     }
 
     /// Notes that a script of this step was started on the host.
@@ -227,6 +239,9 @@ impl NodeRunner for LiveRunner {
             ctx.log(format!("[{}] attempt {}", ctx.title(&node.id), req.attempt));
         }
         let executor = catalog().get(&node.module).map(|m| m.manifest.executor);
+        if ctx.dry_run {
+            return dry_run(&ctx, &self.hosts, node, route(executor, false)).await;
+        }
         match route(executor, ctx.removing.is_some()) {
             Route::Remove => remove::remove_node(&ctx, &self.hosts, node).await,
             Route::Remote => remote::run_node(&ctx, &self.hosts, node).await,
@@ -242,6 +257,22 @@ impl NodeRunner for LiveRunner {
 
     async fn clean_up(&self) {
         self.hosts.clean_up(&self.ctx).await;
+    }
+}
+
+/// One step of a dry run: an SSH step runs its check, every other step is
+/// reported as unknown without reaching anything.
+async fn dry_run(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNode, route: Route) -> StepResult {
+    let unknown = |why: &str| Ok(remote::dry_verdict(DryVerdict::Unknown, why));
+    match route {
+        Route::Remote | Route::Remove => remote::check_node(ctx, hosts, node).await,
+        Route::Device => unknown("a phone step is not checked in a dry run"),
+        Route::Github => unknown("a GitHub repository is checked only in a real run"),
+        Route::Wait => unknown("a wait changes nothing"),
+        Route::Unsupported => Err(Failure::new(
+            FailureKind::Unsupported,
+            format!("{} cannot run", node.module),
+        )),
     }
 }
 
@@ -265,6 +296,7 @@ async fn wait(ctx: &StepCtx<'_>, node: &CheckedNode) -> StepResult {
         detail: format!("{secs} s"),
         changed: None,
         exit_code: None,
+        verdict: None,
     })
 }
 

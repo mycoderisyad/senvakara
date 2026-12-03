@@ -11,6 +11,8 @@ enum Act {
     Ok,
     UpToDate,
     Fail(FailureKind),
+    /// A dry-run check that found this.
+    Verdict(DryVerdict),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +77,10 @@ impl NodeRunner for Fake {
             () = tokio::time::sleep(self.took) => match act {
                 Act::Ok => Ok(outcome(Some(true))),
                 Act::UpToDate => Ok(outcome(Some(false))),
+                Act::Verdict(verdict) => Ok(Outcome {
+                    verdict: Some(verdict),
+                    ..outcome(None)
+                }),
                 Act::Fail(FailureKind::Exit) => Err(Failure::exit(1, "apply.sh failed with exit status 1")),
                 Act::Fail(kind) => Err(Failure::new(kind, kind.as_str())),
             },
@@ -102,6 +108,7 @@ fn outcome(changed: Option<bool>) -> Outcome {
         },
         changed,
         exit_code: Some(0),
+        verdict: None,
     }
 }
 
@@ -174,6 +181,18 @@ async fn run(
     took: Duration,
     cancel_at: Option<Duration>,
 ) -> Ran {
+    run_as(plan, limit, acts, took, cancel_at, false).await
+}
+
+/// [`run`], as a dry run when `dry_run`.
+async fn run_as(
+    plan: &Plan,
+    limit: usize,
+    acts: &[(usize, &[Act])],
+    took: Duration,
+    cancel_at: Option<Duration>,
+    dry_run: bool,
+) -> Ran {
     let (tx, rx) = watch::channel(false);
     let t0 = Instant::now();
     let fake = Arc::new(Fake {
@@ -187,16 +206,15 @@ async fn run(
     let opts = Options {
         max_parallel_hosts: limit,
         titles: plan.steps.iter().map(|s| s.id.clone()).collect(),
+        dry_run,
+    };
+    let mode = if dry_run {
+        RunMode::DryRun
+    } else {
+        RunMode::Full
     };
     let (status, message) = {
-        let engine = execute(
-            fake.clone(),
-            plan,
-            &RunMode::Full,
-            opts,
-            |e| events.push(e),
-            rx,
-        );
+        let engine = execute(fake.clone(), plan, &mode, opts, |e| events.push(e), rx);
         tokio::pin!(engine);
         match cancel_at {
             None => engine.await,
@@ -507,3 +525,5 @@ async fn continue_on_error_lets_a_success_connection_go_on_and_the_run_still_fai
     assert_eq!(ran.status, RunStatus::Failed);
     assert_eq!(ran.message, "1 failed, 1 done");
 }
+
+mod dry;

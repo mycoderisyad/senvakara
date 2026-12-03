@@ -72,5 +72,6 @@ pub(super) async fn run_node(ctx: &StepCtx<'_>, node: &CheckedNode) -> StepResul
         detail: format!("{} at {short}", repo.branch),
         changed: Some(false),
         exit_code: None,
+        verdict: None,
     })
 }

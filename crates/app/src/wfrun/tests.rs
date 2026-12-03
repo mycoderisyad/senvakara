@@ -21,7 +21,7 @@ pub(crate) fn checked(id: &str, module: &str) -> senvakara_workflow::CheckedNode
 
 /// An app on a database of its own under `dir`, with none of the
 /// background work `App::start` begins.
-fn app_in(dir: &std::path::Path) -> Arc<App> {
+pub(crate) fn app_in(dir: &std::path::Path) -> Arc<App> {
     let paths = crate::AppPaths::in_dir(dir);
     std::fs::create_dir_all(&paths.data_dir).unwrap();
     let state = crate::state::AppState::open(paths.db_path.clone()).unwrap();
@@ -44,7 +44,7 @@ fn app_in(dir: &std::path::Path) -> Arc<App> {
 
 /// A saved workflow whose custom script node "seed" runs on a host; with
 /// `imported`, its apply.sh came from an imported file and is unreviewed.
-fn saved(app: &App, imported: bool) -> String {
+pub(crate) fn saved(app: &App, imported: bool) -> String {
     let mut host = workflow::Node {
         id: "web".into(),
         module: "host.ssh".into(),
@@ -148,7 +148,8 @@ async fn a_normal_workflow_is_not_held_back_by_the_review_rule() {
     let dir = std::env::temp_dir().join(format!("sv-review-{}", uuid::Uuid::new_v4()));
     let app = app_in(&dir);
     let id = saved(&app, false);
-    // A dry run stops at its own refusal, so nothing reaches a host.
+    // The graph lacks a permission, so the run stops at that problem and
+    // nothing reaches a host.
     let sink: Sink<RunEvent> = Arc::new(|_| true);
     let error = workflow_execute(&app, request(&id, RunMode::DryRun), sink)
         .await
@@ -161,3 +162,6 @@ async fn a_normal_workflow_is_not_held_back_by_the_review_rule() {
     drop(app);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+mod fake_host;
+mod ssh;

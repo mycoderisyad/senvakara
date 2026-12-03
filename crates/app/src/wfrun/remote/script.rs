@@ -2,8 +2,10 @@
 //! cancel and kill handling, and the module's extra files.
 
 use super::super::log::NodeLog;
+use super::super::record::text_sha256;
 use super::super::runner::{Failure, StepCtx};
 use super::super::secrets::{NodeSecrets, LAUNCHER_WITH_SECRETS};
+use super::super::ScriptFacts;
 use super::{never_cancelled, password_line, HostRun, SFTP_TIMEOUT, SUDO};
 use senvakara_adapters_ssh::sftp::{ensure_private_dir, upload_bytes};
 use senvakara_adapters_ssh::{ExecEnd, ExecEvent, ExecLimits, Secret};
@@ -111,6 +113,11 @@ pub(in crate::wfrun) async fn run_script(
             crate::state::to_core("upload the script", e).message,
         )
     })?;
+    ctx.note_script(ScriptFacts {
+        file: file.to_string(),
+        source: super::script_source(ctx, &node.id, file),
+        sha256: text_sha256(&text),
+    });
 
     let mut argv: Vec<&str> = Vec::new();
     if node.needs_root {

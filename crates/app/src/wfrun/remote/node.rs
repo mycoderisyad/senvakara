@@ -96,6 +96,7 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
                     detail: "already up to date".into(),
                     changed: Some(false),
                     exit_code: Some(0),
+                    verdict: None,
                 })
             }
             CHECK_NEEDS_APPLY => {}
@@ -179,6 +180,7 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
         detail,
         changed: Some(true),
         exit_code: Some(0),
+        verdict: None,
     })
 }
 

@@ -14,6 +14,7 @@ mod guard;
 pub(crate) mod health;
 mod host;
 mod log;
+mod preflight;
 mod record;
 mod remote;
 mod remove;
@@ -21,7 +22,11 @@ mod runner;
 pub(crate) mod secrets;
 mod source;
 
-pub use event::{RunEvent, RunStatus, StepStatus};
+pub use event::{DryVerdict, RunEvent, RunStatus, StepStatus};
+pub(crate) use log::file_name as log_file_name;
+pub(crate) use preflight::workflow_preflight;
+pub use preflight::PreflightRequest;
+pub(crate) use record::plain_name;
 
 use crate::flow::FlowEvent;
 use crate::logging;
@@ -66,8 +71,8 @@ pub struct WorkflowRemoveRequest {
 pub enum RunMode {
     /// Every action.
     Full,
-    /// Only the checks, reported as will change, up to date or unsupported.
-    /// Not available yet.
+    /// Only the read-only checks, reported per step as will change, up to
+    /// date, unsupported or unknown; nothing on a host changes.
     DryRun,
     /// This node alone.
     Only(String),
@@ -96,6 +101,20 @@ pub(crate) struct Outcome {
     /// `Some(false)`: it was already as wanted and nothing ran.
     pub changed: Option<bool>,
     pub exit_code: Option<i64>,
+    /// In a dry run: what the check found.
+    pub verdict: Option<DryVerdict>,
+}
+
+/// The script that decided a step, as `workflow_steps` records it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ScriptFacts {
+    /// The file (`apply.sh`, `check.sh`, `remove.sh`).
+    pub file: String,
+    /// `bundled` or `override`.
+    pub source: &'static str,
+    /// SHA-256 of the exact text sent: settings preamble (no secret values)
+    /// and body.
+    pub sha256: String,
 }
 
 /// Everything one run shares between its steps.
@@ -111,6 +130,10 @@ pub(crate) struct RunCtx {
     pub graph: Workflow,
     /// Set for a Remove: the node whose `remove.sh` runs instead of an apply.
     pub removing: Option<String>,
+    /// A dry run: only the read-only checks run (ADR-036).
+    pub dry_run: bool,
+    /// The script that decided each step, by ordinal.
+    pub scripts: std::sync::Mutex<HashMap<usize, ScriptFacts>>,
     /// Secret values of this run (and the sudo password), masked in every
     /// line the run shows or writes (ADR-033).
     pub masks: std::sync::Mutex<Vec<String>>,
@@ -240,12 +263,7 @@ fn schedule(
     };
     Ok(match mode {
         RunMode::Full => ("full", workflow::RunMode::Full),
-        RunMode::DryRun => {
-            return Err(CoreError::new(
-                ErrorCode::UnsupportedCapability,
-                "a dry run is not available yet",
-            ))
-        }
+        RunMode::DryRun => ("dry_run", workflow::RunMode::DryRun),
         RunMode::Only(id) => ("node", workflow::RunMode::Only(known(id)?)),
         RunMode::FromHere(id) => ("from_here", workflow::RunMode::FromHere(known(id)?)),
         RunMode::RetryFailed(run_id) => ("retry", retry_failed(app, workflow_id, run_id)?),
@@ -273,6 +291,22 @@ fn retry_failed(app: &App, workflow_id: &str, run_id: &str) -> CmdResult<workflo
         .into_iter()
         .collect();
     Ok(workflow::RunMode::RetryFailed { failed, done })
+}
+
+/// Whether a dry run of `plan` needs the sudo password: only when a step
+/// whose `check.sh` would run has to run it as root, as a real run does.
+/// Steps a dry run does not check (no `check.sh`, monitors, phones, GitHub,
+/// waits) never do.
+pub(crate) fn dry_run_needs_root(plan: &Plan, graph: &Workflow) -> bool {
+    plan.steps.iter().any(|step| {
+        let Some(module) = catalog().get(&step.module) else {
+            return false;
+        };
+        let checks = module.manifest.executor == workflow::Executor::SshScript
+            && !module.is_monitor()
+            && remote::has_script(graph, &step.id, module, "check.sh");
+        step.needs_root && checks
+    })
 }
 
 async fn start(
@@ -318,13 +352,20 @@ async fn start(
         RunMode::RetryFailed(run_id) if removing.is_none() => Some(run_id.as_str()),
         _ => None,
     };
-    if plan.needs_root() && req.sudo.as_ref().is_none_or(|s| s.is_empty()) {
+    let dry_run = removing.is_none() && req.mode == RunMode::DryRun;
+    let needs_root = if dry_run {
+        dry_run_needs_root(&plan, &graph)
+    } else {
+        plan.needs_root()
+    };
+    if needs_root && req.sudo.as_ref().is_none_or(|s| s.is_empty()) {
         return Err(CoreError::new(
             ErrorCode::Unauthorized,
             "some steps run as root: enter the sudo password",
         ));
     }
-    for step in &plan.steps {
+    // A dry run does not reach phones, so it needs no confirmed serial.
+    for step in plan.steps.iter().filter(|_| !dry_run) {
         if let Binding::Device { route_id } = &step.target {
             if !req.serials.contains_key(route_id) {
                 return Err(CoreError::new(
@@ -381,6 +422,8 @@ async fn start(
         serials: req.serials,
         graph,
         removing,
+        dry_run,
+        scripts: Default::default(),
         masks: std::sync::Mutex::new(masks),
     });
     logging::info(&format!("workflow {} run {run_id} started", record.id));
@@ -404,6 +447,7 @@ async fn start(
     let opts = Options {
         max_parallel_hosts: req.max_parallel_hosts.unwrap_or(DEFAULT_PARALLEL_HOSTS),
         titles: plan.steps.iter().map(|s| ctx.title(&s.id)).collect(),
+        dry_run,
     };
     app.rt.spawn(async move {
         let started = Instant::now();

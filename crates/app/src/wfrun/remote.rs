@@ -8,9 +8,12 @@
 //! doing (exit 0), applied when it says so (exit 10), and checked again after
 //! `apply.sh`, which must leave it at exit 0.
 
+mod dry;
 mod node;
 mod script;
 
+pub(crate) use dry::check_node;
+pub(super) use dry::verdict as dry_verdict;
 pub(crate) use node::run_node;
 pub(super) use node::time_limit;
 pub(super) use script::{run_script, upload_module_files};
@@ -21,7 +24,7 @@ use crate::workflows::catalog;
 use senvakara_adapters_ssh::sftp::{ensure_private_dir, remove};
 use senvakara_adapters_ssh::{ExecEnd, ExecLimits, Secret, SshConnection};
 use senvakara_storage::SshAuth;
-use senvakara_workflow::{FailureKind, Session};
+use senvakara_workflow::{FailureKind, Module, Session, Workflow};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -219,10 +222,35 @@ pub(super) async fn check_sudo(ctx: &StepCtx<'_>, host: &mut HostRun) -> Result<
             "enter the sudo password for this run",
         )
     })?;
+    let end = sudo_check(&host.conn, &line).await.map_err(|e| {
+        Failure::new(
+            ctx.transport_kind(),
+            crate::state::to_core("check sudo", e).message,
+        )
+    })?;
+    if end == ExecEnd::Exited(0) {
+        host.sudo_ok = Some(true);
+        return Ok(());
+    }
+    host.sudo_ok = Some(false);
+    // Only an answer from sudo says the password was refused; a check that
+    // never finished says nothing about the password.
+    let kind = match end {
+        ExecEnd::Exited(_) => FailureKind::SudoAuth,
+        _ => ctx.transport_kind(),
+    };
+    Err(Failure::new(
+        kind,
+        format!("{} did not accept the sudo password", host.name),
+    ))
+}
+
+/// Runs `sudo -k -S -p '' -- true` with the password line on stdin: exit 0
+/// means sudo accepted it. The same check for a run and for preflight.
+pub(super) async fn sudo_check(conn: &SshConnection, line: &Secret) -> anyhow::Result<ExecEnd> {
     let mut argv: Vec<&str> = SUDO.to_vec();
     argv.push("true");
-    let report = host
-        .conn
+    let report = conn
         .exec_stream(
             &argv,
             Some(line.as_bytes()),
@@ -234,28 +262,33 @@ pub(super) async fn check_sudo(ctx: &StepCtx<'_>, host: &mut HostRun) -> Result<
             |_| {},
             || async {},
         )
-        .await
-        .map_err(|e| {
-            Failure::new(
-                ctx.transport_kind(),
-                crate::state::to_core("check sudo", e).message,
-            )
-        })?;
-    if report.end == ExecEnd::Exited(0) {
-        host.sudo_ok = Some(true);
-        return Ok(());
+        .await?;
+    Ok(report.end)
+}
+
+/// Whether node `node_id` of `graph` has `file` to run: its own edit, or the
+/// module's bundled file when its scripts are not the user's.
+pub(super) fn has_script(graph: &Workflow, node_id: &str, module: &Module, file: &str) -> bool {
+    edited(graph, node_id, file).is_some()
+        || (!module.manifest.user_scripts && module.files.contains_key(file))
+}
+
+fn edited<'a>(graph: &'a Workflow, node_id: &str, file: &str) -> Option<&'a String> {
+    graph
+        .node(node_id)
+        .and_then(|n| n.scripts.get(file))
+        .filter(|s| !s.trim().is_empty())
+}
+
+/// Where the text [`script_text`] gives for `file` comes from: `override`
+/// for the node's own edit (and every script of a custom script node),
+/// `bundled` for the catalog's file.
+pub(super) fn script_source(ctx: &RunCtx, node_id: &str, file: &str) -> &'static str {
+    if edited(&ctx.graph, node_id, file).is_some() {
+        "override"
+    } else {
+        "bundled"
     }
-    host.sudo_ok = Some(false);
-    // Only an answer from sudo says the password was refused; a check that
-    // never finished says nothing about the password.
-    let kind = match report.end {
-        ExecEnd::Exited(_) => FailureKind::SudoAuth,
-        _ => ctx.transport_kind(),
-    };
-    Err(Failure::new(
-        kind,
-        format!("{} did not accept the sudo password", host.name),
-    ))
 }
 
 /// The text of one script file: the node's edit, else the bundled file.
