@@ -4,6 +4,8 @@ Changes to documentation and (later) shipped product are tracked separately. For
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
 ### Added — Workflows production round (WF-PROD-01..35, ADR-035 to ADR-040)
 
 - **Run engine**: a run starts up to three hosts at once; each host still runs its steps one at a time, in order. Edges can carry a condition (on success, on failure, always), a node can continue on error, have its own time limit and retry. Only a step the machine refused before the script started is retried by itself (twice); a failed script is retried only when the node asks for it, and a lost connection or a timeout never is.
