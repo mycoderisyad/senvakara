@@ -257,6 +257,8 @@ mod tests {
             detail: "nginx is active".into(),
             checked_at: checked.then_some(1_764_770_712_000),
             actions: Vec::new(),
+            details: Vec::new(),
+            summary: None,
         }
     }
 

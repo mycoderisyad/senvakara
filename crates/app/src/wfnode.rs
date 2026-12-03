@@ -1,12 +1,15 @@
 //! Per-node and per-host workflow calls of the production round: host facts
 //! (ADR-035), the scripts a node would run on a host, the sudo cache
-//! (ADR-037), node actions and node states (ADR-038). The run engine calls
-//! are in `wfapi.rs`.
+//! (ADR-037), node actions, node states and root-only details (ADR-038).
+//! The run engine calls are in `wfapi.rs`.
 
 use crate::facts::{self, HostFactsView};
 use crate::sink::Sink;
 use crate::state::CmdResult;
-use crate::wfrun::{self, health::saved_graph, NodeActionRequest, NodeStateView, RunEvent};
+use crate::wfrun::{
+    self, health::saved_graph, NodeActionRequest, NodeDetailRequest, NodeDetailView, NodeStateView,
+    RunEvent,
+};
 use crate::workflows::catalog;
 use crate::App;
 use senvakara_core::{CoreError, ErrorCode};
@@ -95,6 +98,21 @@ impl App {
     ) -> CmdResult<Vec<NodeStateView>> {
         let app = self.clone();
         self.run(async move { wfrun::workflow_node_states(&app, workflow_id, host_id, live).await })
+            .await
+    }
+
+    /// Reads the root-only details (`fw`, `journal`) of one node now, with
+    /// the sudo password typed for its host or the cached one: one exec of
+    /// at most 20 s, connecting when needed. Never part of node states or
+    /// Watch (ADR-038). Fails with `Unauthorized` when no password is known
+    /// or sudo refuses it, `InvalidInput` for a kind the node does not
+    /// offer or that is not root-only.
+    pub async fn workflow_node_detail_root(
+        self: &Arc<Self>,
+        request: NodeDetailRequest,
+    ) -> CmdResult<NodeDetailView> {
+        let app = self.clone();
+        self.run(async move { wfrun::workflow_node_detail_root(&app, request).await })
             .await
     }
 }

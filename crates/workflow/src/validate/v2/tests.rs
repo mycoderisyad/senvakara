@@ -139,6 +139,7 @@ fn a_bad_input_name_source_or_node_is_rejected() {
         ("ok", "a", "must read"),
         ("ok", "a.", "must read"),
         ("ok", "a.bad key", "must read"),
+        ("ok", "a.Url", "must read"),
         ("ok", "ghost.url", "not a node"),
         ("ok", "b.url", "does not run before"),
     ];

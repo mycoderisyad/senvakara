@@ -87,4 +87,6 @@ fi
 if ! systemctl is-enabled --quiet valkey-server || ! systemctl is-active --quiet valkey-server; then
   echo "valkey-server is not enabled and running."; exit 10
 fi
+# An output for later nodes (WF-PROD-34).
+echo "SV_OUT port $SV_PORT"
 echo "Valkey runs on port $SV_PORT with these settings."

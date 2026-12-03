@@ -7,9 +7,8 @@ use crate::graph::{
     valid_id, valid_input_name, Edge, EdgeKind, Group, Node, When, Workflow, GROUP_COLORS,
     MAX_GROUPS, MAX_TITLE_LEN, RETRY_BACKOFF_SECS, RETRY_MAX, TIMEOUT_SECS,
 };
+use crate::outputs::input_source;
 use std::collections::{BTreeSet, HashMap, HashSet};
-
-const MAX_OUTPUT_KEY_LEN: usize = 64;
 
 /// Every version 2 problem of the workflow.
 pub(super) fn check(wf: &Workflow) -> Vec<Problem> {
@@ -79,11 +78,9 @@ fn input_problem(
             "input name \"{name}\" must start with a lowercase letter and use only lowercase letters, digits and _ (up to 32)"
         ));
     }
-    let valid_key = |key: &str| {
-        (1..=MAX_OUTPUT_KEY_LEN).contains(&key.len())
-            && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-    };
-    let Some((from, _)) = source.split_once('.').filter(|(_, key)| valid_key(key)) else {
+    // The key follows the `SV_OUT` rule, so an input can only name a value a
+    // node is able to print.
+    let Some((from, _)) = input_source(source) else {
         return Some(format!(
             "input {name} must read \"<node>.<value>\" from an earlier node"
         ));

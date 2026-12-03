@@ -31,7 +31,8 @@ other platforms, and no third-party logo or branding ships with a module.
   or not installed (an app whose port stays silent counts as stopped); `unknown` = cannot tell
   without root. Right after an apply, `stopped` fails the step. A module that is not installed must report `stopped` (or `absent`), never `unknown`; the test harness checks this after `remove.sh`.
 - Engine names (`SV_SESSION_*`, `SV_GUARD_*`, `SV_MODULE_DIR`, `SV_HEALTH_WAIT`,
-  `SV_SOURCE_*`, `SV_DEPLOY_KEY`, `SV_HOST_*`) cannot be parameter names.
+  `SV_SOURCE_*`, `SV_DEPLOY_KEY`, `SV_HOST_*`, `SV_IN_*`, and `out_` for outputs) cannot be
+  parameter names.
 - Every script, health probes included, also gets the host's system from its cached facts
   (ADR-035): `SV_HOST_PKG` (`apt`, `dnf`, `apk`, `pacman`, `zypper`, or empty), `SV_HOST_OS_ID`,
   `SV_HOST_OS_VERSION` and `SV_HOST_INIT` (`systemd` or the name of process 1), empty when not
@@ -66,7 +67,7 @@ is ever built from the manifest):
 kind = "systemd"
 unit = "redis-server"     # letters, digits and :_.@- ; never starts with -
 units = { dnf = "redis" } # optional: the unit's name with another package manager (apt, dnf)
-details = ["service", "ports"]  # optional, reserved for detail probes: service ports container db res fw journal
+details = ["service", "ports"]  # optional detail probes: service ports container db res fw journal
 
 [service]                 # a bundled Docker app
 kind = "compose"
@@ -85,6 +86,58 @@ dir = "/opt/senvakara/apps/adminer"   # exactly /opt/senvakara/apps/<name>
   systemd reports the unit failed. Both count as `stopped` everywhere `stopped` did (after an
   apply, after Remove, in Watch); node states read them as Not installed and Failed. Put the
   absent check first, right after `wait=`, in the same shape as the bundled modules.
+
+## Detail probes (ADR-038, WF-PROD-33)
+
+`details` names what a node's card and inspector may show besides its health. The probes are
+fixed scripts of the app (`crates/workflow/src/detail/scripts.rs`), never module files, and each
+prints `SV_DETAIL <kind> <key>=<value> ...` lines (keys `[a-z][a-z0-9_]{0,23}`, values
+percent-encoded, at most 200 bytes decoded, 512 bytes per line, 32 lines per node, 64 KiB per
+host; unknown kinds and keys are ignored). They read the unit and the compose project from
+`[service]` and the ports from the node's `port` settings, as quoted `SV_DETAIL_*` exports.
+
+| Kind | Runs as | Shows |
+|---|---|---|
+| `service` | signed-in user | systemd: active and sub state, since, main pid, memory, restarts; compose: each container's state and health (`docker ps`, only when the user may talk to Docker) |
+| `ports` | signed-in user | the unit's listening sockets when `ss -p` can tell them, else each `port` setting and whether it listens |
+| `container` | signed-in user | name, image, state, health, status and published ports of the project's containers |
+| `db` | signed-in user | PostgreSQL (`pg_isready`, installed major version), MariaDB (`mariadb-admin ping --no-defaults`), Redis and Valkey (`PING` without a password; "asks for a password" when it does): never reads or sends a password |
+| `res` | signed-in user | load, memory total and available, free disk of `/` and of a compose app's folder |
+| `fw` | root, on demand | ufw rules (numbered) or the firewalld zones with their ports and services |
+| `journal` | root, on demand | the unit's last 20 journal lines, masked with the node's secrets and the sudo password |
+
+The user-level kinds join the per-host health batch of the node states (one exec per host, the
+same rounds as Watch, no timer of their own). `fw` and `journal` never join it and never run in
+Watch: only an explicit call with the host's sudo password reads them (one exec, 20 s). Host
+nodes show `res`; firewall and SSH-hardening nodes offer `fw` on demand without a `[service]`.
+
+## Outputs and inputs (WF-PROD-34)
+
+- In a real run (not a dry run), a step may print `SV_OUT <key> <value>` on standard output:
+  key `[a-z][a-z0-9_]{0,31}`, the value the rest of the line, at most 1024 bytes and no control
+  characters, at most 32 per node. Anything else is dropped with one line in the run log. A
+  key printed again keeps its last value. The line shows in the log as written.
+- **`SV_OUT` must never carry a secret.** A value that holds a secret of the run is stored and
+  shown masked, but outputs are kept in the database and offered to other nodes.
+- A later node takes a value through its `inputs` (`name = "<node id>.<key>"`) and reads it as
+  `SV_IN_<NAME>`, exported like a setting. In a full run the value comes from this run; a run of
+  one node, from a node, a retry of what failed and a dry run also look in the newest earlier run
+  of the workflow. A missing value fails the step before anything is sent to the host.
+- `[[outputs]] name = "..." summary = "..."` declares what the scripts print so the canvas can
+  offer it before the first run; declare only what a script really prints. Prefer printing from
+  `check.sh` (it runs again after `apply.sh`), so a node that was already up to date still
+  gives its outputs. Parameter names starting with `in_` or `out_` are reserved.
+
+## Copy files (WF-PROD-35)
+
+`automation.copy_files` is carried out by Senvakara itself (`executor = "builtin"`, no scripts):
+it copies one file or one folder from `from_path` on the host named by `from_host` (a
+`host_node` setting: an SSH host node of the same workflow) into the folder `dest_path` of the
+host the node runs on, as the signed-in user on both, streamed through this PC. The source path
+may come from an input named `from_path`. It refuses an existing destination unless
+`overwrite` is on, stops above `max_bytes` (1 GiB by default, 20 GiB at most), then compares
+`sha256sum` (or `shasum -a 256`) of every file on both hosts and removes what it wrote when one
+differs. It prints the output `path`.
 
 ## Preflight, risk and dry run (WF-PROD-21, -23, -24)
 

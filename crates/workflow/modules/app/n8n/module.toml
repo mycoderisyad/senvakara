@@ -2,7 +2,7 @@ id = "app.n8n"
 name = "n8n"
 category = "app"
 summary = "n8n, workflow automation, run as a Docker container that keeps its data in a Docker volume (SQLite, no database node needed). Needs the Docker Engine node first. For webhooks from outside, put Caddy in front of it and set the public address."
-version = 2
+version = 3
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]
@@ -48,3 +48,4 @@ help = "The address people and other services reach n8n at, for example https://
 kind = "compose"
 project = "sv-n8n"
 dir = "/opt/senvakara/apps/n8n"
+details = ["service", "container", "ports", "res"]

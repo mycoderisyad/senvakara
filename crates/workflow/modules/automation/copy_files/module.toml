@@ -1,0 +1,48 @@
+id = "automation.copy_files"
+name = "Copy files"
+category = "automation"
+summary = "Copies one file or one folder from a path on another SSH host of this workflow into a folder on the host this node runs on. Senvakara streams it through this PC as the signed-in user on both hosts, then compares the SHA-256 of every file on both sides and removes the copy when they differ."
+icon = "own:upload"
+version = 1
+executor = "builtin"
+timeout_secs = 3600
+
+[[params]]
+name = "from_host"
+label = "Copy from host"
+kind = "host_node"
+required = true
+help = "The SSH host node of this workflow that holds the file or folder."
+
+[[params]]
+name = "from_path"
+label = "Source path"
+kind = "host_path"
+help = "A full path on the source host, such as /srv/build/app.tar.gz. Leave empty to take it from an earlier node as the input from_path."
+
+[[params]]
+name = "dest_path"
+label = "Destination folder"
+kind = "host_path"
+required = true
+help = "A folder that exists on this node's host. The file or folder keeps its name inside it."
+
+[[params]]
+name = "overwrite"
+label = "Replace an existing copy"
+kind = "bool"
+default = false
+help = "Off: the node stops when the destination already holds something of that name."
+
+[[params]]
+name = "max_bytes"
+label = "Largest copy (bytes)"
+kind = "int"
+default = 1073741824
+min = 1
+max = 21474836480
+help = "The node stops before copying more than this. 1 GiB by default, 20 GiB at most."
+
+[[outputs]]
+name = "path"
+summary = "The full path of the copy on this node's host."

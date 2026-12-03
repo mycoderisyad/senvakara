@@ -126,6 +126,7 @@ mod tests {
             risk: None,
             service: None,
             icon: None,
+            outputs: Vec::new(),
         };
         let module = |executor, files: &[(&str, &str)]| Module {
             manifest: manifest(executor),
@@ -390,6 +391,7 @@ mod tests {
             risk: None,
             service: None,
             icon: None,
+            outputs: Vec::new(),
         };
         Module {
             manifest,

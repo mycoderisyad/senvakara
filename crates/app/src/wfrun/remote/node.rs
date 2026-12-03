@@ -10,8 +10,8 @@ use super::script::{run_script, upload_module_files};
 use super::{check_sudo, prepare, resolve, Hosts};
 use crate::workflows::catalog;
 use senvakara_workflow::{
-    host_exports, preamble, session_exports, without_secrets, Binding, CheckedNode, FailureKind,
-    HealthState, AFTER_APPLY_WAIT_SECS,
+    host_exports, input_exports, preamble, session_exports, without_secrets, Binding, CheckedNode,
+    FailureKind, HealthState, AFTER_APPLY_WAIT_SECS,
 };
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -36,6 +36,10 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
     let module = catalog()
         .get(&node.module)
         .ok_or_else(|| precondition("this step's module is unknown"))?;
+    // Inputs are read before anything reaches the host: a missing one stops
+    // the step here (WF-PROD-34).
+    let inputs = super::super::outputs::resolve_inputs(ctx, node)?;
+    let inputs = input_exports(&inputs).map_err(precondition)?;
     // Secrets go to the launcher on stdin, never into the script file. Every
     // way reading them fails (gone from Credential Manager, no store) needs
     // the user before the step can run.
@@ -67,7 +71,7 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
         .as_ref()
         .map(|_| guard::unit_name(&ctx.run_id, hosts.next_guard()));
     let head = format!(
-        "{settings}{source}{}{}{module_dir}",
+        "{settings}{inputs}{source}{}{}{module_dir}",
         session_exports(
             &host.session,
             unit.as_deref().map(guard::guard_dir).as_deref()

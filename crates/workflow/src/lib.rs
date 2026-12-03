@@ -6,6 +6,8 @@
 //! the graph as JSON.
 
 mod catalog;
+mod copy;
+mod detail;
 mod export;
 mod facts;
 mod graph;
@@ -16,6 +18,7 @@ mod legacy;
 mod load;
 mod module;
 mod node_state;
+mod outputs;
 mod params;
 mod plan;
 mod posture;
@@ -34,6 +37,16 @@ mod validate;
 mod variant;
 
 pub use catalog::Catalog;
+pub use copy::{
+    compare_sums, copy_path_problem, host_of_node, parse_sums, COPY_FILES, COPY_HARD_MAX_BYTES,
+    COPY_MAX_FILES, SOURCE_INPUT, SUM_SCRIPT,
+};
+pub use detail::{
+    detail_batch, detail_probes, node_host, offered as detail_offered, parse_detail_batch,
+    parse_details, root_detail_args, summary as detail_summary, DetailKind, DetailProbe,
+    DetailTarget, NodeDetail, DETAIL_SECS, MAX_DETAIL_BYTES, MAX_DETAIL_LINES, ROOT_DETAIL_SCRIPT,
+    ROOT_DETAIL_SECS,
+};
 pub use export::{
     export as export_workflow, import as import_workflow, ImportError, Imported, FORMAT_VERSION,
     MAX_IMPORT_BYTES,
@@ -63,6 +76,10 @@ pub use module::{
 pub use node_state::{
     actions_for, derive_state, ActionSpec, CheckVerdict, NodeAction, NodeState,
     SERVICE_TEST_WAIT_SECS,
+};
+pub use outputs::{
+    input_exports, input_source, parse_out_line, valid_output_key, Collected, OutProblem,
+    OutputDecl, MAX_OUTPUTS, MAX_OUTPUT_KEY, MAX_OUTPUT_VALUE, OUT_MARK,
 };
 pub use params::{check_params, preamble, shell_quote, valid_package, ParamValue};
 pub use plan::{plan, Plan};

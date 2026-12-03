@@ -149,7 +149,7 @@ pub fn import(text: &str, catalog: &Catalog) -> Result<Imported, ImportError> {
     }
     // A file never grants anything: the user turns permissions on (SECURITY §6).
     let asked = permissions_asked(&std::mem::take(&mut workflow.permissions));
-    let left_out = renumber(&mut workflow);
+    let left_out = renumber(&mut workflow, catalog);
     let notes = notes(&workflow, catalog, left_out, asked);
     Ok(Imported {
         name: clean_name(envelope.get("name")),
@@ -175,10 +175,11 @@ fn clean_name(name: Option<&Value>) -> String {
 }
 
 /// Gives every node `n1`, `n2`, .. and every group `g1`, `g2`, .. in file
-/// order, and rewrites connections and inputs to match. When two nodes share
-/// an id the connections follow the first. Returns how many connections and
-/// inputs pointed at a node that is not in the graph and were removed.
-fn renumber(wf: &mut Workflow) -> usize {
+/// order, and rewrites connections, inputs and `host_node` settings to
+/// match. When two nodes share an id the connections follow the first.
+/// Returns how many connections and inputs pointed at a node that is not in
+/// the graph and were removed.
+fn renumber(wf: &mut Workflow, catalog: &Catalog) -> usize {
     let mut new_id: HashMap<String, String> = HashMap::new();
     for (i, node) in wf.nodes.iter_mut().enumerate() {
         let fresh = format!("n{}", i + 1);
@@ -201,6 +202,20 @@ fn renumber(wf: &mut Workflow) -> usize {
     });
     left_out += edges - wf.edges.len();
     for node in &mut wf.nodes {
+        let host_params = catalog.get(&node.module).into_iter().flat_map(|m| {
+            m.manifest
+                .params
+                .iter()
+                .filter(|p| p.kind == ParamKind::HostNode)
+        });
+        for spec in host_params {
+            if let Some(Value::String(id)) = node.params.get_mut(&spec.name) {
+                match new_id.get(id.as_str()) {
+                    Some(fresh) => id.clone_from(fresh),
+                    None => id.clear(),
+                }
+            }
+        }
         node.inputs.retain(|_, source| {
             let moved = source
                 .split_once('.')

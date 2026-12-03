@@ -149,6 +149,7 @@ pub(super) async fn run_full(
         removing: None,
         service_op,
         dry_run,
+        reuse_outputs: dry_run,
         scripts: Default::default(),
         masks: Mutex::new(Vec::new()),
     });

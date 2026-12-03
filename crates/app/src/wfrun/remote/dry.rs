@@ -13,7 +13,8 @@ use super::script::{run_script, upload_module_files};
 use super::{check_sudo, prepare, resolve, Hosts};
 use crate::workflows::catalog;
 use senvakara_workflow::{
-    host_exports, preamble, session_exports, without_secrets, Binding, CheckedNode, FailureKind,
+    host_exports, input_exports, preamble, session_exports, without_secrets, Binding, CheckedNode,
+    FailureKind, OUT_MARK,
 };
 use std::collections::BTreeMap;
 
@@ -67,9 +68,14 @@ pub(crate) async fn check_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedN
         };
         return Ok(verdict(DryVerdict::Unknown, why));
     };
-    // The check gets what it gets in a real run: settings, the source
-    // node's settings, the session and the module files, and secrets on
-    // stdin. No guard folder: nothing is armed.
+    // The check gets what it gets in a real run: settings, inputs (from an
+    // earlier run: a dry run prints none), the source node's settings, the
+    // session and the module files, and secrets on stdin. No guard folder:
+    // nothing is armed.
+    let inputs = match super::super::outputs::resolve_inputs(ctx, node) {
+        Ok(values) => input_exports(&values).map_err(precondition)?,
+        Err(missing) => return Ok(verdict(DryVerdict::Unknown, missing.message)),
+    };
     let secrets = node_secrets::resolve(ctx, node)
         .await
         .fail_as(FailureKind::Precondition)?;
@@ -82,7 +88,7 @@ pub(crate) async fn check_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedN
     }
     let module_dir = upload_module_files(host, node, module).await?;
     let head = format!(
-        "{settings}{source}{}{}{module_dir}",
+        "{settings}{inputs}{source}{}{}{module_dir}",
         session_exports(&host.session, None),
         host_exports(host.facts.as_ref()),
     );
@@ -108,7 +114,7 @@ pub(crate) async fn check_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedN
         .lines()
         .rev()
         .map(str::trim)
-        .find(|l| !l.is_empty())
+        .find(|l| !l.is_empty() && !l.starts_with(OUT_MARK))
         // Masked before it is shortened, so no secret is cut in two.
         .map(|l| {
             node_secrets::apply_masks(l, &ctx.masks())

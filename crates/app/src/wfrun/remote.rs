@@ -36,7 +36,7 @@ use tokio::sync::watch;
 /// Longest wait for one SFTP step (open, folder, upload, cleanup).
 const SFTP_TIMEOUT: Duration = Duration::from_secs(30);
 
-const SUDO: [&str; 6] = ["sudo", "-k", "-S", "-p", "", "--"];
+pub(super) const SUDO: [&str; 6] = ["sudo", "-k", "-S", "-p", "", "--"];
 
 /// One host as prepared for this run.
 pub(super) struct HostRun {

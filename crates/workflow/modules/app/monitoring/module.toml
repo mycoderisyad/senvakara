@@ -3,7 +3,7 @@ name = "Grafana + Prometheus monitoring"
 category = "app"
 summary = "Grafana dashboards backed by Prometheus and node-exporter, which records this server's CPU, memory, disk and network, run as one Docker compose project. Needs the Docker Engine node first."
 icon = "own:pulse"
-version = 2
+version = 3
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]
@@ -43,3 +43,4 @@ max = 3650
 kind = "compose"
 project = "sv-monitoring"
 dir = "/opt/senvakara/apps/monitoring"
+details = ["service", "container", "ports", "res"]

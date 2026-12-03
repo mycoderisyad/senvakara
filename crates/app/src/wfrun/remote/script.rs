@@ -251,6 +251,7 @@ async fn exec_logged(
                     if let Some(out) = stdout.as_deref_mut().filter(|o| o.len() < MAX_CAPTURE) {
                         out.extend_from_slice(&b);
                     }
+                    ctx.capture_stdout(&b);
                     log.push(false, &b)
                 }
                 ExecEvent::Stderr(b) => log.push(true, &b),
@@ -284,6 +285,7 @@ async fn exec_logged(
             )
         })?;
     ctx.mark_started();
+    ctx.capture_end();
     log.finish();
     script_end(report.end, file, timeout, &host.name)
 }

@@ -230,6 +230,9 @@ pub fn validate(wf: &Workflow, catalog: &Catalog) -> Result<Vec<CheckedNode>, Ve
         if let Some(message) = script_problem(node, m) {
             problems.push(Problem::on(&node.id, message));
         }
+        if let Some(message) = crate::copy::node_problem(wf, node, m, target.as_ref(), &params) {
+            problems.push(Problem::on(&node.id, message));
+        }
         let source = match &m.manifest.source {
             Some(wanted) => {
                 match crate::source::source_node(wf, &modules, catalog, &node.id, wanted) {

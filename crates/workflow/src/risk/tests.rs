@@ -23,6 +23,7 @@ const TABLE: &[(&str, Risk, Risk)] = &[
     ("app.umami", Medium, Medium),
     ("app.uptime_kuma", Medium, Medium),
     ("app.vaultwarden", Medium, Medium),
+    ("automation.copy_files", Medium, Medium),
     ("automation.custom_script", High, High),
     ("automation.wait", Low, Low),
     ("database.mariadb", Medium, Medium),
@@ -132,6 +133,20 @@ fn custom_scripts_are_high_and_monitors_are_low_whatever_the_action() {
         let note = risk(monitor, action);
         assert_eq!((note.level, note.reasons), (Low, vec![REASON_READ_ONLY]));
     }
+}
+
+#[test]
+fn copying_files_is_medium_because_it_writes_on_the_target() {
+    let copy = catalog().get("automation.copy_files").unwrap().clone();
+    for action in [Action::Apply, Action::Remove] {
+        let note = risk(&copy, action);
+        assert_eq!(
+            (note.level, note.reasons),
+            (Medium, vec![REASON_WRITES_FILES])
+        );
+    }
+    let wait = risk(catalog().get("automation.wait").unwrap(), Action::Apply);
+    assert_eq!(wait.reasons, [REASON_READ_ONLY]);
 }
 
 #[test]

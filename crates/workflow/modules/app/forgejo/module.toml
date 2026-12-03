@@ -3,7 +3,7 @@ name = "Forgejo"
 category = "app"
 summary = "Forgejo, a self-hosted Git forge (repositories, issues, pull requests) with a SQLite database, run as a Docker container. Needs the Docker Engine node first."
 icon = "own:folder"
-version = 2
+version = 3
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]
@@ -36,3 +36,4 @@ help = "Forgejo's own Git-over-SSH server (container port 22). Keep it different
 kind = "compose"
 project = "sv-forgejo"
 dir = "/opt/senvakara/apps/forgejo"
+details = ["service", "container", "ports", "res"]
