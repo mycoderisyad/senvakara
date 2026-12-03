@@ -84,8 +84,17 @@ pub(crate) fn redaction(lab: &mut Lab) -> Result<()> {
 fn on_real_run(lab: &mut Lab, host: usize, value: &str, reference: &str) -> Result<()> {
     let mut v = node("v", MODULE);
     v.params.insert("password".into(), json!(reference));
-    v.scripts.insert("check.sh".into(), "exit 10\n".into());
-    v.scripts.insert("apply.sh".into(), PRINT_FORMS.into());
+    // Up to date once the apply has run: the engine checks again after it.
+    v.scripts.insert(
+        "check.sh".into(),
+        "[ -f /tmp/sv-prod-probe/redact-done ] && exit 0 || exit 10\n".into(),
+    );
+    v.scripts.insert(
+        "apply.sh".into(),
+        format!(
+            "{PRINT_FORMS}\nmkdir -p /tmp/sv-prod-probe && touch /tmp/sv-prod-probe/redact-done\n"
+        ),
+    );
     v.scripts.insert(
         "health.sh".into(),
         "echo 'SV_HEALTH running probe'\n".into(),
