@@ -7,6 +7,7 @@
 use crate::graph::{Binding, EdgeKind, Workflow};
 use crate::module::Executor;
 use crate::params::{check_params, preamble, shell_quote, ParamValue};
+use crate::review::NOT_REVIEWED_DETAIL;
 use crate::Catalog;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -91,7 +92,8 @@ pub fn probe_head(values: &BTreeMap<String, ParamValue>, wait_secs: u32) -> Stri
 
 /// Every service node of the workflow that runs on an SSH host and has a
 /// `health.sh`, with the node's own edit of it when there is one. A node
-/// whose settings do not check out yet is left out with the reason.
+/// whose settings do not check out yet, or whose imported scripts are not
+/// reviewed yet, is left out with the reason.
 pub fn probes(wf: &Workflow, catalog: &Catalog) -> (Vec<Probe>, Vec<(String, Health)>) {
     let mut out = Vec::new();
     let mut skipped = Vec::new();
@@ -121,6 +123,12 @@ pub fn probes(wf: &Workflow, catalog: &Catalog) -> (Vec<Probe>, Vec<(String, Hea
         let Some(host_id) = host else {
             continue;
         };
+        // An imported script is sent nowhere before the user reviewed it
+        // (ADR-040), not even the read-only probe.
+        if crate::review::awaits_review(node) {
+            skipped.push((node.id.clone(), Health::unknown(NOT_REVIEWED_DETAIL)));
+            continue;
+        }
         match check_params(&module.manifest.params, &node.params) {
             Ok(values) => out.push(Probe {
                 node_id: node.id.clone(),
@@ -331,5 +339,55 @@ mod tests {
         assert_eq!(skipped.len(), 1);
         assert_eq!(skipped[0].0, "b");
         assert!(skipped[0].1.detail.starts_with("not checked:"));
+    }
+
+    #[test]
+    fn a_node_with_unreviewed_scripts_is_left_out_and_the_others_are_probed() {
+        let catalog = Catalog::bundled().unwrap();
+        let mut wf = Workflow::default();
+        let node = |id: &str, module: &str| -> Node {
+            serde_json::from_value(serde_json::json!({ "id": id, "module": module })).unwrap()
+        };
+        let mut host = node("h", "host.ssh");
+        host.binding = Some(Binding::Host {
+            host_id: "host-1".into(),
+        });
+        wf.nodes.push(host);
+        let mut imported = node("i", "security.fail2ban");
+        imported.scripts.insert(
+            "health.sh".into(),
+            "echo 'SV_HEALTH running imported'".into(),
+        );
+        imported.unreviewed.insert("health.sh".into());
+        wf.nodes.push(imported);
+        // Its health.sh is the bundled one; an imported apply.sh still holds it back.
+        let mut other_file = node("o", "database.redis");
+        other_file.scripts.insert("apply.sh".into(), "true".into());
+        other_file.unreviewed.insert("apply.sh".into());
+        wf.nodes.push(other_file);
+        wf.nodes.push(node("f", "database.redis"));
+        for from in ["i", "o", "f"] {
+            wf.edges.push(Edge {
+                from: from.into(),
+                to: "h".into(),
+                kind: EdgeKind::Target,
+                when: Default::default(),
+            });
+        }
+        let (probes, skipped) = probes(&wf, &catalog);
+        let probed: Vec<&str> = probes.iter().map(|p| p.node_id.as_str()).collect();
+        assert_eq!(probed, ["f"]);
+        assert!(probes.iter().all(|p| !p.body.contains("imported")));
+        let left: Vec<(&str, HealthState, &str)> = skipped
+            .iter()
+            .map(|(id, h)| (id.as_str(), h.state, h.detail.as_str()))
+            .collect();
+        assert_eq!(
+            left,
+            [
+                ("i", HealthState::Unknown, NOT_REVIEWED_DETAIL),
+                ("o", HealthState::Unknown, NOT_REVIEWED_DETAIL),
+            ]
+        );
     }
 }

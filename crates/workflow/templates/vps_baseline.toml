@@ -1,0 +1,79 @@
+# Positions are given here so the layout stays exactly what the toolbar button always made.
+id = "vps_baseline"
+name = "New VPS baseline"
+summary = "Updates a fresh server, adds a sudo user, hardens SSH, turns on the firewall and fail2ban, and enables automatic security updates."
+category = "Server setup"
+
+# The machine every step runs on. Choose a host after adding the template.
+[[nodes]]
+key = "host"
+module = "host.ssh"
+x = 0
+y = 0
+
+[[nodes]]
+key = "update"
+module = "security.system_update"
+on = "host"
+x = 0
+y = 150
+
+[[nodes]]
+key = "sudo_user"
+module = "security.sudo_user"
+on = "host"
+x = 260
+y = 150
+
+[[nodes]]
+key = "ssh_hardening"
+module = "security.ssh_hardening"
+on = "host"
+x = 520
+y = 150
+
+[[nodes]]
+key = "firewall"
+module = "networking.firewall"
+on = "host"
+x = 780
+y = 150
+
+[[nodes]]
+key = "fail2ban"
+module = "security.fail2ban"
+on = "host"
+x = 1040
+y = 150
+
+[[nodes]]
+key = "unattended_upgrades"
+module = "security.unattended_upgrades"
+on = "host"
+x = 1300
+y = 150
+
+[[edges]]
+from = "update"
+to = "sudo_user"
+kind = "after"
+
+[[edges]]
+from = "sudo_user"
+to = "ssh_hardening"
+kind = "after"
+
+[[edges]]
+from = "ssh_hardening"
+to = "firewall"
+kind = "after"
+
+[[edges]]
+from = "firewall"
+to = "fail2ban"
+kind = "after"
+
+[[edges]]
+from = "fail2ban"
+to = "unattended_upgrades"
+kind = "after"

@@ -1,0 +1,47 @@
+id = "web_server"
+name = "Web server"
+summary = "Updates the server, installs nginx, opens ports 80 and 443 in the firewall and bans repeated failed SSH sign-ins."
+category = "Server setup"
+
+# The machine every step runs on. Choose a host after adding the template.
+[[nodes]]
+key = "host"
+module = "host.ssh"
+
+[[nodes]]
+key = "update"
+module = "security.system_update"
+on = "host"
+
+[[nodes]]
+key = "nginx"
+module = "networking.nginx"
+on = "host"
+
+[[nodes]]
+key = "firewall"
+module = "networking.firewall"
+on = "host"
+
+[nodes.params]
+allow = "80/tcp, 443/tcp"
+
+[[nodes]]
+key = "fail2ban"
+module = "security.fail2ban"
+on = "host"
+
+[[edges]]
+from = "update"
+to = "nginx"
+kind = "after"
+
+[[edges]]
+from = "nginx"
+to = "firewall"
+kind = "after"
+
+[[edges]]
+from = "firewall"
+to = "fail2ban"
+kind = "after"

@@ -23,26 +23,29 @@ impl App {
         wire!(on_add_module, |app, id| app.workflows_add(&id));
         wire!(on_canvas_resized, |app, wd, ht| app
             .workflows_resized(wd, ht));
-        wire!(on_canvas_pressed, |app| app.workflows_canvas_pressed());
-        wire!(on_canvas_panned, |app, dx, dy| app.workflows_panned(dx, dy));
+        wire!(on_pan_start, |app, x, y| app.workflows_pan_start(x, y));
+        wire!(on_pan_to, |app, x, y| app.workflows_pan_to(x, y));
+        wire!(on_pan_end, |app| app.workflows_pan_end());
+        wire!(on_marquee_done, |app, x, y, wd, ht, shift, ctrl| app
+            .workflows_marquee(x, y, wd, ht, shift, ctrl));
+        wire!(on_canvas_clicked, |app, x, y, keep| app
+            .workflows_canvas_click(x, y, keep));
         wire!(on_canvas_wheel, |app, dx, dy, x, y, zoom| app
             .workflows_wheel(dx, dy, x, y, zoom));
         wire!(on_zoom_step, |app, by| app.workflows_zoom_step(by));
         wire!(on_zoom_reset, |app| app.workflows_zoom_reset());
-        wire!(on_node_pressed, |app, id| app.workflows_lift(&id));
+        wire!(on_node_pressed, |app, id, ctrl, shift| app
+            .workflows_lift(&id, ctrl, shift));
         // Every lifted card is dropped, whichever one the pointer held.
-        wire!(on_node_released, |app, _id| app.workflows_drop());
+        wire!(on_node_released, |app, _id, alt| app.workflows_drop(alt));
         wire!(on_link_dragged, |app, from, x, y| app
             .workflows_link_drag(&from, x, y));
         wire!(on_link_released, |app, from, x, y| app
             .workflows_link_drop(&from, x, y));
-        wire!(on_key_move, |app, dx, dy| app.workflows_key_move(dx, dy));
-        wire!(on_delete_selected, |app| app.workflows_delete_selected());
-        wire!(on_auto_layout, |app| app.workflows_auto_layout());
-        wire!(on_undo_layout, |app| app.workflows_undo_layout());
-        wire!(on_canvas_shortcut, |app, text| app
-            .workflows_canvas_shortcut(&text));
+        wire!(on_command, |app, id| app.workflows_command(&id));
         wire!(on_select_node, |app, id| app.workflows_select(&id));
+        wire!(on_pick_node, |app, id, ctrl, shift| app
+            .workflows_pick_node(&id, ctrl, shift));
         wire!(on_set_title, |app, text| app.workflows_set_title(&text));
         wire!(on_pick_machine, |app, index| app
             .workflows_pick_machine(index));
@@ -82,6 +85,33 @@ impl App {
         wire!(on_watch_toggled, |app, on| app.workflows_watch_toggle(on));
         wire!(on_watch_picked, |app, index| app
             .workflows_watch_pick(index));
+        // workflow management
+        wire!(on_manage_open, |app| app.workflows_manage_open());
+        wire!(on_manage, |app, id| app.workflows_manage(&id));
+        wire!(on_save_retry, |app| app.workflows_save_retry());
+        wire!(on_rename_apply, |app, text| app
+            .workflows_rename_apply(&text));
+        wire!(on_dialog_close, |app| app.workflows_dialog_close());
+        wire!(on_template_add, |app, id| app.workflows_template_add(&id));
+        wire!(on_template_new, |app, id| app.workflows_template_new(&id));
+        wire!(on_note_dismiss, |app| app.workflows_note(""));
+        wire!(on_import_note_dismiss, |app, index| app
+            .workflows_import_note_dismiss(index));
+        wire!(on_script_reviewed, |app, file| app
+            .workflows_script_reviewed(&file));
+        // canvas menu and frames (WF-PROD-14, WF-PROD-16, WF-PROD-20)
+        wire!(on_menu_open, |app, target, id, x, y| app
+            .workflows_menu_open(&target, &id, x, y));
+        wire!(on_menu_run, |app, id| app.workflows_menu_run(&id));
+        wire!(on_frame_pressed, |app, id| app.workflows_frame_lift(&id));
+        wire!(on_frame_resized, |app, id, hx, hy, dx, dy, free| app
+            .workflows_frame_resize(&id, (hx, hy), (dx, dy), free));
+        wire!(on_frame_title, |app, id, text, typing| app
+            .workflows_frame_title(&id, &text, typing));
+        wire!(on_frame_color, |app, id, color| app
+            .workflows_frame_color(&id, color));
+        wire!(on_pick_frame, |app, id| app.workflows_pick_frame(&id));
+        // end of canvas menu and frames
     }
 
     /// Connects the callbacks of the `WfCanvas` global: the card drag (WF-PROD-10).

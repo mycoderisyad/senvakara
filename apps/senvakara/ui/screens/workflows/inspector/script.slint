@@ -2,7 +2,7 @@
 // the bundled script.
 
 import { Theme } from "../../../theme.slint";
-import { Button, Hint, Segmented, Select, TextArea } from "../../../components/widgets.slint";
+import { Button, Hint, Notice, Segmented, Select, TextArea } from "../../../components/widgets.slint";
 import { Workflows } from "../model.slint";
 import { Section } from "parts.slint";
 
@@ -24,6 +24,24 @@ export component ScriptSection inherits Section {
         current: Workflows.script-index == 1 ? "1" : "0";
         picked(id) => {
             Workflows.pick-script(id == "1" ? 1 : 0);
+        }
+    }
+    // Scripts that came in with an import never run before the user has read them (ADR-040):
+    // the run is refused until each one is marked here.
+    for file in Workflows.sel.review: VerticalLayout {
+        spacing: Theme.space-2;
+        Notice {
+            text: file + " came in with an imported workflow. Read it below, then mark it as reviewed; a run waits for that.";
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: "Mark as reviewed";
+                clicked => {
+                    Workflows.script-reviewed(file);
+                }
+            }
         }
     }
     TextArea {

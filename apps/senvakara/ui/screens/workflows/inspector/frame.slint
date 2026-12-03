@@ -1,0 +1,117 @@
+// The inspector while a frame is selected (WF-PROD-16): its title, its colour among the eight of
+// the palette (each named by its word, the chosen one with a check mark), how many nodes it holds
+// and Ungroup, which removes the frame and keeps the nodes.
+
+import { Theme } from "../../../theme.slint";
+import { Button, Hint, Labeled, TextField } from "../../../components/widgets.slint";
+import { Icon } from "../../../components/controls.slint";
+import { Workflows } from "../model.slint";
+import { Section } from "parts.slint";
+
+component Swatch inherits Rectangle {
+    in property <int> hue;
+    in property <string> word;
+    in property <bool> chosen;
+    callback picked();
+
+    width: 30px;
+    height: 30px;
+    border-radius: Theme.radius-small;
+    background: Theme.frame-hue(root.hue).with-alpha(0.3);
+    border-width: focus.has-focus ? 2px : 1px;
+    border-color: focus.has-focus ? Theme.accent : Theme.frame-hue(root.hue);
+    accessible-role: radio-button;
+    accessible-label: root.word;
+    accessible-checkable: true;
+    accessible-checked: root.chosen;
+    accessible-action-default => {
+        root.picked();
+    }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.picked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            focus.focus();
+            root.picked();
+        }
+    }
+
+    if root.chosen: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: @image-url("../../../icons/check.svg");
+        tint: Theme.text;
+    }
+}
+
+export component FrameSection inherits Section {
+    // F2 or "Rename" asks for the title field, as for a node.
+    private property <bool> rename: Workflows.rename-pending;
+    // The palette's words, in the order of `Theme.frame-hues` (`groups.rs` checks both lists).
+    private property <[string]> words: ["Teal", "Blue", "Violet", "Pink", "Orange", "Yellow", "Green", "Grey"];
+    title: "Frame";
+    changed rename => {
+        if root.rename {
+            title-field.focus-input();
+            Workflows.rename-pending = false;
+        }
+    }
+    init => {
+        if Workflows.rename-pending {
+            title-field.focus-input();
+            Workflows.rename-pending = false;
+        }
+    }
+
+    Labeled {
+        label: "Title";
+        title-field := TextField {
+            label: "Frame title";
+            placeholder: "Untitled frame";
+            text: Workflows.sel-frame-title;
+            edited(text) => {
+                Workflows.frame-title(Workflows.sel-frame.id, text, true);
+            }
+        }
+    }
+
+    Labeled {
+        label: "Colour: " + Workflows.sel-frame.color-name;
+        HorizontalLayout {
+            alignment: start;
+            spacing: Theme.space-1;
+            for word[i] in root.words: Swatch {
+                hue: i;
+                word: word;
+                chosen: i == Workflows.sel-frame.color;
+                picked => {
+                    Workflows.frame-color(Workflows.sel-frame.id, i);
+                }
+            }
+        }
+    }
+
+    Hint {
+        text: Workflows.sel-frame.count-text + " in this frame. A node belongs to the smallest frame that holds its centre; drag the title bar to move the frame with them.";
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        Button {
+            text: "Ungroup";
+            clicked => {
+                Workflows.command("ungroup");
+            }
+        }
+    }
+}

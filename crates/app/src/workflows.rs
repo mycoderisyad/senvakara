@@ -78,7 +78,12 @@ pub(crate) fn workflow_save(
     save(&app.state.db.lock().unwrap(), id, name, graph)
 }
 
-fn save(db: &Db, id: Option<String>, name: String, graph: &Workflow) -> CmdResult<WorkflowView> {
+pub(crate) fn save(
+    db: &Db,
+    id: Option<String>,
+    name: String,
+    graph: &Workflow,
+) -> CmdResult<WorkflowView> {
     // Whatever version came in, what is written is the current one.
     let current = Workflow {
         version: GRAPH_VERSION,
@@ -90,6 +95,11 @@ fn save(db: &Db, id: Option<String>, name: String, graph: &Workflow) -> CmdResul
         .save_workflow(&WorkflowSave { id, name, graph })
         .map_err(|e| db_err("save workflow", e))?;
     view(record)
+}
+
+/// One saved workflow with its graph parsed.
+pub(crate) fn get(db: &Db, id: &str) -> CmdResult<WorkflowView> {
+    view(db.get_workflow(id).map_err(|e| db_err("get workflow", e))?)
 }
 
 pub(crate) fn workflow_delete(app: &App, id: &str) -> CmdResult<()> {

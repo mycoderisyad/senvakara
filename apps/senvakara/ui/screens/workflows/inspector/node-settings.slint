@@ -93,7 +93,9 @@ component Field inherits VerticalLayout {
         }
     }
 
+    // A long label wraps inside the panel instead of widening it.
     if field.kind == "bool": CheckBox {
+        wrap: true;
         text: field.label;
         checked: field.checked;
         toggled(on) => {
@@ -123,10 +125,25 @@ component Field inherits VerticalLayout {
 }
 
 export component NodeSection inherits Section {
+    // F2 on the canvas asks for the title field (WF-PROD-12).
+    private property <bool> rename: Workflows.rename-pending;
     title: "Node";
+    changed rename => {
+        if root.rename {
+            title-field.focus-input();
+            Workflows.rename-pending = false;
+        }
+    }
+    init => {
+        if Workflows.rename-pending {
+            title-field.focus-input();
+            Workflows.rename-pending = false;
+        }
+    }
+
     Labeled {
         label: "Title";
-        TextField {
+        title-field := TextField {
             label: "Title";
             placeholder: Workflows.sel.title;
             text: Workflows.sel-title;

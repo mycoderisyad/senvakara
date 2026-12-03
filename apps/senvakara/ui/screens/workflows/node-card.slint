@@ -1,7 +1,9 @@
 // One card on the workflow canvas (ADR-028): the icon tile, title, state and the two ports. Its
-// position and size arrive in screen pixels from Rust; the card reports presses, releases and
-// link drags to the Workflows global. While Rust has it lifted, the card follows the pointer
-// through `WfCanvas.drag-dx/dy` alone, so a move does not call Rust for the card (WF-PROD-10).
+// position and size arrive in screen pixels from Rust; the card reports presses (with Ctrl and
+// Shift), releases (with Alt) and link drags to the Workflows global. While Rust has it lifted,
+// the card follows the pointer through `WfCanvas.drag-dx/dy` alone, so a move does not call Rust
+// for the card (WF-PROD-10). A middle press, or a left press with Space held or the Hand tool on,
+// pans the canvas instead (ADR-039). A right press asks for the card's menu (WF-PROD-14).
 
 import { Theme } from "../../theme.slint";
 import { Icon } from "../../components/controls.slint";
@@ -12,8 +14,13 @@ export component NodeCard inherits Rectangle {
     in property <float> zoom;
     private property <color> ink: node.tone == "live" ? Theme.success : node.tone == "attention" ? Theme.warning : node.tone == "busy" ? Theme.info : Theme.text-faint;
     private property <length> handle: max(14px, 16px * zoom);
+    // Under the marquee being drawn: a partial overlap counts, as in Rust's hit test.
+    private property <bool> swept: WfCanvas.marquee-shown && root.x < WfCanvas.marquee-x + WfCanvas.marquee-w && root.x + root.width > WfCanvas.marquee-x && root.y < WfCanvas.marquee-y + WfCanvas.marquee-h && root.y + root.height > WfCanvas.marquee-y;
+    private property <bool> pans: WfCanvas.space-held || WfCanvas.hand;
     // Pressed: the canvas takes keyboard focus so Delete and the arrows reach it.
     callback grabbed();
+    // A right press, at canvas (x, y): Rust selects the card unless it is already selected.
+    callback menu-asked(x: length, y: length);
 
     // Only a lifted card reads the drag offset, so a drag re-evaluates no other card.
     x: node.lifted ? node.x + WfCanvas.drag-dx : node.x;
@@ -21,9 +28,9 @@ export component NodeCard inherits Rectangle {
     width: node.w;
     height: node.h;
     border-radius: Theme.radius * zoom;
-    background: body.has-hover && !node.selected ? Theme.surface-hover : Theme.surface;
-    border-width: node.selected ? 2px : 1px;
-    border-color: node.selected ? Theme.accent : Theme.hairline-strong;
+    background: (body.has-hover && !node.selected) || root.swept ? Theme.surface-hover : Theme.surface;
+    border-width: node.selected || root.swept ? 2px : 1px;
+    border-color: node.selected ? Theme.accent : root.swept ? Theme.accent-hover : Theme.hairline-strong;
 
     accessible-role: list-item;
     accessible-label: node.title + ", " + node.kind + ", " + node.state-text;
@@ -34,19 +41,43 @@ export component NodeCard inherits Rectangle {
     }
 
     body := TouchArea {
-        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.default;
+        mouse-cursor: WfCanvas.gesture == "pan" ? MouseCursor.grabbing : root.pans ? MouseCursor.grab : self.pressed ? MouseCursor.grabbing : MouseCursor.default;
         pointer-event(event) => {
-            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+            if event.kind == PointerEventKind.down {
                 root.grabbed();
-                Workflows.node-pressed(node.id);
-            } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
-                Workflows.node-released(node.id);
+                WfCanvas.hint-shown = false;
+                // Positions of a pan are canvas pixels: the card moves under the pointer.
+                if event.button == PointerEventButton.middle || (event.button == PointerEventButton.left && root.pans) {
+                    WfCanvas.gesture = "pan";
+                    Workflows.pan-start(root.x + self.mouse-x, root.y + self.mouse-y);
+                } else if event.button == PointerEventButton.left {
+                    WfCanvas.gesture = "drag";
+                    Workflows.node-pressed(node.id, event.modifiers.control, event.modifiers.shift);
+                } else if event.button == PointerEventButton.right {
+                    root.menu-asked(root.x + self.mouse-x, root.y + self.mouse-y);
+                }
+            } else if event.kind == PointerEventKind.up {
+                if WfCanvas.gesture == "pan" {
+                    WfCanvas.gesture = "";
+                    Workflows.pan-end();
+                } else if WfCanvas.gesture == "drag" && event.button == PointerEventButton.left {
+                    WfCanvas.gesture = "";
+                    Workflows.node-released(node.id, event.modifiers.alt);
+                }
+                WfCanvas.space-held = false;
             } else if event.kind == PointerEventKind.cancel {
-                WfCanvas.drag-cancelled();
+                if WfCanvas.gesture == "pan" {
+                    Workflows.pan-end();
+                } else if WfCanvas.gesture == "drag" {
+                    WfCanvas.drag-cancelled();
+                }
+                WfCanvas.gesture = "";
             }
         }
         moved => {
-            if self.pressed && node.lifted {
+            if WfCanvas.gesture == "pan" {
+                Workflows.pan-to(root.x + self.mouse-x, root.y + self.mouse-y);
+            } else if self.pressed && node.lifted {
                 // The card follows each step, so the offset from the press point is the step.
                 WfCanvas.drag-dx += self.mouse-x - self.pressed-x;
                 WfCanvas.drag-dy += self.mouse-y - self.pressed-y;
@@ -133,13 +164,23 @@ export component NodeCard inherits Rectangle {
         height: root.handle;
         mouse-cursor: MouseCursor.crosshair;
         moved => {
-            if self.pressed {
+            if WfCanvas.gesture == "link" {
                 Workflows.link-dragged(node.id, root.x + self.x + self.mouse-x, root.y + self.y + self.mouse-y);
             }
         }
         pointer-event(event) => {
-            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
-                Workflows.link-released(node.id, root.x + self.x + self.mouse-x, root.y + self.y + self.mouse-y);
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.grabbed();
+                WfCanvas.gesture = "link";
+            } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                // Esc may have cancelled the link already.
+                if WfCanvas.gesture == "link" {
+                    WfCanvas.gesture = "";
+                    Workflows.link-released(node.id, root.x + self.x + self.mouse-x, root.y + self.y + self.mouse-y);
+                }
+            } else if event.kind == PointerEventKind.cancel && WfCanvas.gesture == "link" {
+                WfCanvas.gesture = "";
+                Workflows.link-released(node.id, -1px, -1px);
             }
         }
 

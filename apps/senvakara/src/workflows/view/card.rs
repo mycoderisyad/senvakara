@@ -8,6 +8,7 @@ use senvakara_app::{Catalog, Workflow};
 
 use super::Machines;
 use crate::workflows::geometry::{node_rect, View};
+use crate::workflows::review::{card_state, pending, review_rows};
 use crate::WfNode;
 
 pub fn icon_of(module: &str) -> &'static str {
@@ -72,7 +73,12 @@ pub fn node_row(
         },
     };
     let has_problem = problems.get(&node.id).is_some_and(|p| !p.is_empty());
-    let (tone, state) = if has_problem {
+    let review = review_rows(node);
+    let unreviewed = !pending(node).is_empty();
+    let (tone, state) = if unreviewed {
+        // An imported script is not run before the user read it (ADR-040): said on the card.
+        ("attention", card_state(has_problem).to_string())
+    } else if has_problem {
         ("attention", "Needs setup".to_string())
     } else if anchor {
         match &machine {
@@ -109,7 +115,10 @@ pub fn node_row(
         lifted: false,
         tone: tone.into(),
         state_text: state.into(),
-        custom: module.is_some_and(|m| !m.manifest.user_scripts) && !node.scripts.is_empty(),
+        custom: module.is_some_and(|m| !m.manifest.user_scripts)
+            && !node.scripts.is_empty()
+            && !unreviewed,
+        review,
     }
 }
 
@@ -198,6 +207,43 @@ mod tests {
         });
         let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, false);
         assert_eq!(host.detail, "No longer in the inventory");
+    }
+
+    #[test]
+    fn a_card_with_an_imported_script_says_review_script_until_it_is_marked() {
+        let (mut wf, catalog, machines) = setup();
+        wf.nodes[1]
+            .scripts
+            .insert("apply.sh".into(), "echo hi".into());
+        wf.nodes[1].unreviewed.insert("apply.sh".into());
+        let none = HashMap::new();
+        let view = View::default();
+        let row = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, false);
+        assert_eq!(
+            (row.tone.as_str(), row.state_text.as_str(), row.custom),
+            ("attention", "Review script", false)
+        );
+        assert_eq!(slint::Model::row_count(&row.review), 1);
+        // A node that also needs setup says both.
+        let mut problems = HashMap::new();
+        problems.insert("n2".to_string(), vec!["Choose a host.".to_string()]);
+        let row = node_row(
+            &wf,
+            &wf.nodes[1],
+            &catalog,
+            &machines,
+            &problems,
+            &view,
+            false,
+        );
+        assert_eq!(row.state_text, "Needs setup · Review script");
+        wf.nodes[1].unreviewed.clear();
+        let row = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, false);
+        assert_eq!(
+            (row.tone.as_str(), row.state_text.as_str()),
+            ("idle", "Not run yet")
+        );
+        assert_eq!(slint::Model::row_count(&row.review), 0);
     }
 
     #[test]

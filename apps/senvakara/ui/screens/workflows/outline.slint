@@ -1,14 +1,27 @@
 // Outline: the workflow's nodes as a list, for keyboard and screen-reader use (DESIGN.md §8).
-// Tab moves between rows, Enter or Space selects one, Delete removes it; the inspector then
-// edits it, connections included ("Connect to"), so nothing needs the pointer.
+// Tab moves between rows, Enter or Space selects one, Ctrl+Space toggles it and Shift+Space adds
+// it to the selection, Delete removes the selection; the canvas shortcuts (Ctrl+A, Ctrl+C/X/V,
+// Ctrl+D, Ctrl+Z/Y, Esc, F2, Ctrl+G, Ctrl+Shift+G) work here too (WF-PROD-20). The inspector then
+// edits the selected node, connections included ("Connect to"; a connection is removed there), so
+// nothing needs the pointer. Frames are headings with the nodes they hold beneath them (the same
+// rule as the canvas: a node's centre in the smallest frame); a heading is selected like a row, F2
+// renames it and Delete ungroups it. The Menu key or Shift+F10 on a row opens the same menu as a
+// right click on the canvas (`menu.rs`).
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../../theme.slint";
 import { StatusMark } from "../../components/widgets.slint";
-import { Workflows, WfNode } from "model.slint";
+import { Workflows, WfNode, WfOutlineItem } from "model.slint";
+import { CommandKeys } from "command-keys.slint";
+import { MenuPanel } from "menu.slint";
 
 component OutlineRow inherits Rectangle {
     in property <WfNode> node;
+    // The menu was asked for, at window (x, y).
+    callback menu-asked(x: length, y: length);
+    // Ctrl and Shift as held when the row was pressed, for the click that follows.
+    private property <bool> ctrl;
+    private property <bool> shift;
 
     height: 52px;
     border-radius: Theme.radius;
@@ -26,12 +39,19 @@ component OutlineRow inherits Rectangle {
     focus := FocusScope {
         key-pressed(event) => {
             if event.text == Key.Return || event.text == " " {
-                Workflows.select-node(node.id);
+                Workflows.pick-node(node.id, event.modifiers.control, event.modifiers.shift);
                 return accept;
             }
+            if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+                root.menu-asked(root.absolute-position.x + Theme.space-6, root.absolute-position.y + root.height);
+                return accept;
+            }
+            // The whole selection goes when this row is part of it; else this row alone.
             if event.text == Key.Delete {
-                Workflows.select-node(node.id);
-                Workflows.delete-selected();
+                if !node.selected {
+                    Workflows.select-node(node.id);
+                }
+                Workflows.command("delete");
                 return accept;
             }
             reject
@@ -39,9 +59,19 @@ component OutlineRow inherits Rectangle {
     }
 
     touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.ctrl = event.modifiers.control;
+                root.shift = event.modifiers.shift;
+                if event.button == PointerEventButton.right {
+                    focus.focus();
+                    root.menu-asked(root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
         clicked => {
             focus.focus();
-            Workflows.select-node(node.id);
+            Workflows.pick-node(node.id, root.ctrl, root.shift);
         }
     }
 
@@ -75,30 +105,172 @@ component OutlineRow inherits Rectangle {
     }
 }
 
+// A frame's heading: its colour swatch, title and how many nodes it holds. Enter, Space or a click
+// selects the frame (the inspector then renames, recolours and ungroups it); Delete ungroups it.
+component FrameHeading inherits Rectangle {
+    in property <WfOutlineItem> item;
+    callback menu-asked(x: length, y: length);
+
+    height: 40px;
+    border-radius: Theme.radius;
+    border-width: focus.has-focus || item.selected ? 1px : 0px;
+    border-color: Theme.accent;
+    background: item.selected ? Theme.surface-selected : touch.has-hover || focus.has-focus ? Theme.surface-hover : transparent;
+    accessible-role: list-item;
+    accessible-label: item.title + ", frame, " + item.color-name + ", " + item.count-text;
+    accessible-item-selectable: true;
+    accessible-item-selected: item.selected;
+    accessible-action-default => {
+        Workflows.pick-frame(item.id);
+    }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                Workflows.pick-frame(item.id);
+                return accept;
+            }
+            if event.text == Key.Delete {
+                if !item.selected {
+                    Workflows.pick-frame(item.id);
+                }
+                Workflows.command("delete");
+                return accept;
+            }
+            if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+                root.menu-asked(root.absolute-position.x + Theme.space-6, root.absolute-position.y + root.height);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                focus.focus();
+                root.menu-asked(root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
+        clicked => {
+            focus.focus();
+            Workflows.pick-frame(item.id);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-3;
+        spacing: Theme.space-2;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                border-radius: 3px;
+                background: Theme.frame-hue(item.color).with-alpha(0.3);
+                border-width: 1px;
+                border-color: Theme.frame-hue(item.color);
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: item.title;
+            color: Theme.text;
+            font-weight: Theme.weight-strong;
+            overflow: elide;
+        }
+
+        Text {
+            vertical-alignment: center;
+            text: item.count-text;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+        }
+    }
+}
+
 export component WorkflowOutline inherits Rectangle {
     background: Theme.shell;
 
-    ScrollView {
-        VerticalLayout {
-            alignment: start;
-            padding: Theme.space-5;
-            spacing: Theme.space-2;
+    // Rust builds the menu for the row and returns whether there is one; positions arrive in
+    // window pixels and are made relative to the Outline here.
+    function open-menu(target: string, id: string, x: length, y: length) {
+        if Workflows.menu-open(target, id, x - root.absolute-position.x, y - root.absolute-position.y) {
+            menu.show();
+        }
+    }
 
-            Text {
-                text: "Every node of this workflow. Select one to set it up and connect it in the panel on the right.";
-                color: Theme.text-muted;
-                font-size: Theme.text-small;
-                wrap: word-wrap;
+    // The shortcuts reach the rows' scope from inside: a key a row does not use goes up to here.
+    keys := CommandKeys {
+        canvas: false;
+        menu-asked => {
+            root.open-menu("selection", "", root.absolute-position.x + Theme.space-5, root.absolute-position.y + Theme.space-5);
+        }
+
+        ScrollView {
+            width: parent.width;
+            height: parent.height;
+            VerticalLayout {
+                alignment: start;
+                padding: Theme.space-5;
+                spacing: Theme.space-2;
+
+                Text {
+                    text: "Every node of this workflow, under the frame that holds it. Select one to set it up and connect it in the panel on the right.";
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                    wrap: word-wrap;
+                }
+
+                for item in Workflows.outline: HorizontalLayout {
+                    padding-left: item.framed ? Theme.space-4 : 0px;
+
+                    if item.heading: FrameHeading {
+                        item: item;
+                        menu-asked(x, y) => {
+                            root.open-menu("frame", item.id, x, y);
+                        }
+                    }
+
+                    if !item.heading: OutlineRow {
+                        node: Workflows.nodes[item.index];
+                        menu-asked(x, y) => {
+                            root.open-menu("node", Workflows.nodes[item.index].id, x, y);
+                        }
+                    }
+                }
+
+                if Workflows.nodes.length == 0 && Workflows.frames.length == 0: Text {
+                    text: "No nodes yet. Add one from the list on the left.";
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
             }
+        }
+    }
 
-            for node in Workflows.nodes: OutlineRow {
-                node: node;
+    // The same menu as on the canvas (WF-PROD-14); focus goes back to the Outline before the
+    // pop-up closes.
+    menu := PopupWindow {
+        x: Math.max(0px, Math.min(Workflows.menu-x, root.width - panel.width - Theme.space-2));
+        y: Math.max(0px, Math.min(Workflows.menu-y, root.height - panel.height - Theme.space-2));
+        width: panel.width;
+        height: panel.height;
+        close-policy: close-on-click-outside;
+
+        panel := MenuPanel {
+            run(id) => {
+                Workflows.menu-run(id);
+                keys.focus();
+                menu.close();
             }
-
-            if Workflows.nodes.length == 0: Text {
-                text: "No nodes yet. Add one from the list on the left.";
-                color: Theme.text-muted;
-                wrap: word-wrap;
+            dismissed => {
+                keys.focus();
+                menu.close();
             }
         }
     }

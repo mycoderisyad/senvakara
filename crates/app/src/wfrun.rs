@@ -165,6 +165,17 @@ fn invalid(message: impl Into<String>) -> CoreError {
     CoreError::new(ErrorCode::InvalidInput, message)
 }
 
+/// Refuses a run or Remove of `graph` while a node still has a script from
+/// an imported file that the user has not reviewed (ADR-040): nothing of the
+/// workflow is sent anywhere then, whatever the mode. `Unauthorized`, which
+/// the engine's mapping (`runner::connect_kind`) reads as `Precondition`.
+fn refuse_unreviewed(graph: &Workflow) -> CmdResult<()> {
+    match workflow::review_first(&workflow::unreviewed_nodes(graph), catalog()) {
+        Some(message) => Err(CoreError::new(ErrorCode::Unauthorized, message)),
+        None => Ok(()),
+    }
+}
+
 /// The old step events, for the run tab that reads them.
 fn flow_sink(sink: Sink<FlowEvent>) -> Sink<RunEvent> {
     Arc::new(move |event: RunEvent| sink(event.into()))
@@ -281,6 +292,7 @@ async fn start(
     let snapshot = record.graph.clone();
     let graph = load_graph(record.graph)
         .map_err(|e| invalid(format!("this workflow could not be read: {e}")))?;
+    refuse_unreviewed(&graph)?;
     let plan = plan(&graph, catalog()).map_err(|problems| {
         let first = problems
             .first()
@@ -427,25 +439,4 @@ async fn start(
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-    use std::collections::BTreeMap;
-
-    /// A checked node of `module` on host `h`, as a plan holds it.
-    pub(crate) fn checked(id: &str, module: &str) -> senvakara_workflow::CheckedNode {
-        senvakara_workflow::CheckedNode {
-            id: id.into(),
-            module: module.into(),
-            target: Binding::Host {
-                host_id: "h".into(),
-            },
-            params: BTreeMap::new(),
-            needs_root: false,
-            source: None,
-            timeout_secs: None,
-            retry: None,
-            continue_on_error: false,
-            inputs: BTreeMap::new(),
-        }
-    }
-}
+pub(crate) mod tests;

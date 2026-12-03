@@ -333,7 +333,10 @@ impl App {
         let Some(id) = self.selected_node() else {
             return;
         };
-        self.workflows_edit(|wf| edit::set_title(wf, &id, text));
+        // Typing in one field undoes as one step (WF-PROD-15).
+        self.workflows_edit_as(Some(&format!("title:{id}")), |wf| {
+            edit::set_title(wf, &id, text)
+        });
         self.workflows_refresh(false);
     }
 
@@ -374,7 +377,9 @@ impl App {
             Ok(n) if numeric => serde_json::json!(n),
             _ => serde_json::json!(text),
         };
-        self.workflows_edit(|wf| edit::set_param(wf, &id, name, value));
+        self.workflows_edit_as(Some(&format!("field:{id}:{name}")), |wf| {
+            edit::set_param(wf, &id, name, value)
+        });
         self.workflows_refresh(false);
     }
 
@@ -466,7 +471,9 @@ impl App {
         let Some(file) = self.shown_script(&id) else {
             return;
         };
-        self.workflows_edit(|wf| edit::set_script(wf, senvakara_app::catalog(), &id, file, text));
+        self.workflows_edit_as(Some(&format!("script:{id}:{file}")), |wf| {
+            edit::set_script(wf, senvakara_app::catalog(), &id, file, text)
+        });
         let custom = {
             let open = self.wf.open.borrow();
             open.as_ref()

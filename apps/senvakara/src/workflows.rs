@@ -4,12 +4,21 @@
 //! shortly after it is made. Runs arrive with the run engine (WF-SPIKE-02); until then Run says
 //! why it is unavailable.
 
+mod actions;
+mod area;
 mod canvas;
+mod clipboard;
+mod commands;
+mod context;
 mod edit;
+mod frames;
 mod geometry;
+mod groups;
+mod hit;
 mod inspector;
 mod layers;
 mod layout;
+mod menu;
 mod notes;
 mod pointer;
 mod posture;
@@ -17,11 +26,20 @@ mod repo;
 mod run;
 mod selection;
 mod service;
+mod snap;
 mod store;
+mod undo;
 mod upstream;
 mod view;
 mod watch;
 mod wire;
+
+// workflow management (WF-PROD-17, -18, -19)
+mod gallery;
+mod manage;
+mod review;
+mod savestate;
+mod transfer;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -30,7 +48,8 @@ use senvakara_app::{Secret, Workflow, WorkflowProblem};
 use slint::{ComponentHandle, Model, SharedString, VecModel};
 
 use crate::{
-    App, WfCanvas, WfControl, WfField, WfLink, WfModule, WfNode, WfProblem, WfRun, Workflows,
+    App, WfCanvas, WfControl, WfField, WfLink, WfManageItem, WfModule, WfNode, WfProblem, WfRun,
+    WfTemplate, Workflows,
 };
 
 use geometry::View;
@@ -61,8 +80,8 @@ pub struct State {
     folded: RefCell<std::collections::HashSet<String>>,
     problems: RefCell<Vec<WorkflowProblem>>,
     machines: RefCell<Machines>,
-    /// The view when the empty canvas was pressed: panning moves from there.
-    pan_from: Cell<Option<View>>,
+    /// A pan in progress: the view and the pointer when it started (WF-PROD-11).
+    pan_from: Cell<Option<(View, f32, f32)>>,
     /// The cards being dragged and how far (WF-PROD-10).
     drag: RefCell<pointer::Drag>,
     /// Nodes whose service was not running at its last check, for the dotted connections;
@@ -118,8 +137,28 @@ pub struct State {
     watch_choice: Cell<usize>,
     watch_timer: slint::Timer,
     watch_last: Cell<Option<std::time::Instant>>,
-    /// Where the cards were before the last Auto layout (WF-IMPL-12).
-    layout_undo: RefCell<Option<layout::Undo>>,
+    /// Every change to the open workflow since it was opened, for Undo and Redo (WF-PROD-15).
+    history: RefCell<Option<senvakara_app::workflow::History>>,
+    /// Nodes copied in this app (WF-PROD-13).
+    clipboard: RefCell<actions::Clipboard>,
+
+    // workflow management (WF-PROD-17, -18, -19)
+    /// An import, an export or a copy is being worked on in the background.
+    busy: Cell<bool>,
+    /// The entries of the toolbar menu, filled when it opens.
+    manage_items: Rc<VecModel<WfManageItem>>,
+    /// The template gallery's rows, and the templates as the backend listed them.
+    templates: Rc<VecModel<WfTemplate>>,
+    template_infos: RefCell<Vec<senvakara_app::workflow::TemplateInfo>>,
+    /// What to do before the first run of the imported workflow that is open.
+    import_notes: Rc<VecModel<SharedString>>,
+    // Canvas menu and frames (WF-PROD-14, WF-PROD-16, WF-PROD-20).
+    /// Frame rows in drawing order, the Outline rows and the items of the open menu.
+    frames: Rc<VecModel<crate::WfFrame>>,
+    outline: Rc<VecModel<crate::WfOutlineItem>>,
+    menu: Rc<VecModel<crate::WfMenuItem>>,
+    /// The world point the canvas menu was opened at, for "New frame here".
+    menu_at: Cell<(f32, f32)>,
 }
 
 /// Replaces a model's rows but keeps the row instances when the count is unchanged, so the
@@ -157,10 +196,13 @@ impl App {
         // The catalog is fixed while the app runs: the palette is built once, then filtered.
         *s.folded.borrow_mut() = view::folded_at_start(senvakara_app::catalog());
         self.workflows_palette();
+        self.workflows_manage_init(&w);
         self.workflows_wire(&w);
         self.workflows_wire_canvas(&ui.global::<WfCanvas>());
+        self.workflows_frames_init(&w);
         self.workflows_account_init(ui);
         self.workflows_watch_init();
+        self.workflows_fill_undo();
     }
 
     /// The Workflows section was opened: read the saved workflows and the machines.

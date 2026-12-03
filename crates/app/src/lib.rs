@@ -41,6 +41,7 @@ pub mod sink;
 pub mod state;
 pub mod terminal;
 mod wfapi;
+mod wfportable;
 pub mod wfrun;
 pub mod workflows;
 pub mod workspaces;
@@ -64,6 +65,7 @@ pub use shells::LocalShell;
 pub use sink::Sink;
 pub use state::{ActivePath, AppState, CmdResult};
 pub use terminal::ShellRequest;
+pub use wfportable::{ExportedWorkflow, ImportedWorkflow, TemplateAdded};
 pub use wfrun::{
     RunEvent, RunMode, RunRequest, RunStatus, StepStatus, WorkflowRemoveRequest, WorkflowRunRequest,
 };

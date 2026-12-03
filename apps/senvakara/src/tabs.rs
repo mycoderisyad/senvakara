@@ -227,6 +227,8 @@ impl App {
     pub fn section_opened(self: &Rc<Self>, section: &str) {
         // Watch runs only while Workflows is on screen (ADR-034).
         self.workflows_watch_sync();
+        // A change made just before leaving Workflows is written now, not when the timer fires.
+        self.workflows_flush();
         match section {
             "keychain" => self.keychain_reload(),
             "workspaces" => self.workspaces_reload(),

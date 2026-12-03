@@ -6,6 +6,7 @@
 //! the graph as JSON.
 
 mod catalog;
+mod export;
 mod graph;
 mod health;
 mod history;
@@ -17,6 +18,7 @@ mod params;
 mod plan;
 mod posture;
 mod retry;
+mod review;
 mod schedule;
 mod secrets;
 mod session;
@@ -26,6 +28,10 @@ mod upstream;
 mod validate;
 
 pub use catalog::Catalog;
+pub use export::{
+    export as export_workflow, import as import_workflow, ImportError, Imported, FORMAT_VERSION,
+    MAX_IMPORT_BYTES,
+};
 pub use graph::{
     group_of, valid_id, valid_input_name, Binding, Edge, EdgeKind, Group, Node, Permissions, Retry,
     Viewport, When, Workflow, GRAPH_VERSION, GROUP_COLORS, MAX_EDGES, MAX_GROUPS, MAX_NODES,
@@ -47,10 +53,13 @@ pub use params::{check_params, preamble, shell_quote, valid_package, ParamValue}
 pub use plan::{plan, Plan};
 pub use posture::{control_info, Control, ControlInfo, Posture, Status, CONTROLS, POSTURE_SCRIPT};
 pub use retry::{retry_allowed, FailureKind, RetryFacts};
+pub use review::{awaits_review, review_first, unreviewed_nodes, NOT_REVIEWED_DETAIL};
 pub use schedule::{Decision, RunMode, Scheduler, SkipReason, StepOutcome};
 pub use secrets::{secret_block, secret_refs, without_secrets};
 pub use session::{session_exports, Session};
 pub use source::{parse_deploy_key, source_exports};
-pub use template::{add_vps_baseline, VPS_BASELINE};
+pub use template::{
+    add_vps_baseline, instantiate, templates, TemplateError, TemplateInfo, VPS_BASELINE,
+};
 pub use upstream::{upstream_edge_down, upstream_issues, Upstream};
 pub use validate::{validate, CheckedNode, Problem};
