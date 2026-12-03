@@ -57,7 +57,11 @@ fi
 rm -f "$tmp"
 
 dnf -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-systemctl enable --now docker
+if ! systemctl enable --now docker; then
+  echo "The docker service did not start. Its log and the container runtime's:" >&2
+  journalctl -u docker -u containerd --no-pager -n 40 >&2 || true
+  exit 1
+fi
 
 if [ "${SV_ADD_USER:-0}" = 1 ] && [ -n "${SV_SESSION_USER:-}" ] && [ "$SV_SESSION_USER" != root ]; then
   usermod -aG docker "$SV_SESSION_USER"
