@@ -9,7 +9,7 @@ if ! installed fail2ban || ! installed python3-systemd; then
   exit 10
 fi
 
-ports=$( { echo "$SV_SESSION_PORT"; sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'; } | sort -un | paste -sd, -)
+ports=$( { echo "$SV_SESSION_PORT"; { sshd -T 2>/dev/null || true; } | awk '$1 == "port" { print $2 }'; } | sort -un | paste -sd, -)
 render() {
   echo "# Written by Senvakara (fail2ban node). Change it there."
   echo "[sshd]"

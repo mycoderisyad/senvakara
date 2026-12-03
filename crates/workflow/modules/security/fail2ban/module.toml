@@ -2,7 +2,7 @@ id = "security.fail2ban"
 name = "fail2ban for SSH"
 category = "security"
 summary = "Installs fail2ban and bans addresses that keep failing to sign in over SSH, reading sshd's messages from the systemd journal."
-version = 1
+version = 2
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]
