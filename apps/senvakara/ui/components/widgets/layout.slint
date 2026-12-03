@@ -90,7 +90,8 @@ export component CardGrid inherits Rectangle {
     @children
 }
 
-// A page heading with the line of state under it ("2 of 3 hosts reachable").
+// A section heading with the line of state beside it. Settings uses it; the other pages put
+// that line in `PageToolbar.detail` and leave the title to the sidebar.
 export component SectionHeader inherits HorizontalLayout {
     in property <string> title;
     in property <string> detail;
@@ -171,7 +172,8 @@ export component EmptyState inherits Rectangle {
 
 // The top of a page, the same single row everywhere: the page's own actions on the left (the
 // children, with the filled "New ..." `ToolButton` first), then the search field if the page
-// has one, and Refresh at the far right if the page has one; then a hairline.
+// has one, then the line of state ("2 of 3 hosts reachable") if there is one, and Refresh at the
+// far right if the page has one; then a hairline.
 export component PageToolbar inherits VerticalLayout {
     in property <bool> searchable;
     in-out property <string> query;
@@ -181,8 +183,12 @@ export component PageToolbar inherits VerticalLayout {
     in property <bool> search-action-enabled;
     // What the Refresh button reloads, as its accessible name; "" for no Refresh button.
     in property <string> refresh-label;
+    // One muted line of state after the search field (after the actions when there is none), cut
+    // with an ellipsis when the row is short of room; "" for none. It takes the row's stretch.
+    in property <string> detail;
     // The page has its own stretch among the children (actions at both ends of the row), so
-    // none is added after them: two stretches would leave the right-hand actions short of the edge.
+    // none is added after them: two stretches would leave the right-hand actions short of the
+    // edge. A page that spreads has no `detail`.
     in property <bool> spread;
     callback searched(string);
     // Enter in the search field, or a click on its action.
@@ -218,7 +224,21 @@ export component PageToolbar inherits VerticalLayout {
             }
         }
 
-        if !root.spread: Rectangle {
+        if root.detail != "": HorizontalLayout {
+            horizontal-stretch: 1;
+            padding-left: Theme.space-2;
+
+            Text {
+                min-width: 0px;
+                vertical-alignment: center;
+                text: root.detail;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+        }
+
+        if !root.spread && root.detail == "": Rectangle {
             horizontal-stretch: 1;
         }
 

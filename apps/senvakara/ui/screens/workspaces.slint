@@ -3,7 +3,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icon } from "../components/controls.slint";
-import { Button, EmptyState, Notice, PageToolbar, SectionHeader, ToolButton } from "../components/widgets.slint";
+import { Button, EmptyState, Notice, PageToolbar, ToolButton } from "../components/widgets.slint";
 import { Workspaces, WorkspaceItem } from "../components/workspace-view.slint";
 
 component WorkspaceRow inherits Rectangle {
@@ -107,6 +107,8 @@ component WorkspaceRow inherits Rectangle {
 
 export component WorkspacesPage inherits VerticalLayout {
     PageToolbar {
+        detail: "Up to four panels side by side; opening one starts its sessions";
+
         ToolButton {
             icon: @image-url("../icons/plus.svg");
             text: "New workspace";
@@ -125,11 +127,6 @@ export component WorkspacesPage inherits VerticalLayout {
             padding-top: Theme.space-5;
             padding-bottom: Theme.space-6;
             spacing: Theme.space-5;
-
-            SectionHeader {
-                title: "Workspaces";
-                detail: "Up to four panels side by side; opening one starts its sessions";
-            }
 
             if Workspaces.error != "": Notice {
                 kind: "danger";

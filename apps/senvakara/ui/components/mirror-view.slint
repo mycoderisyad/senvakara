@@ -2,7 +2,8 @@
 // frame at its aspect ratio and forwards touches, wheel, keys and the device buttons.
 
 import { Theme } from "../theme.slint";
-import { Button, StatusMark, Notice } from "widgets.slint";
+import { StatusMark, Notice } from "widgets.slint";
+import { IconButton } from "controls.slint";
 
 // What one phone screen shows; `id` names the session in every callback.
 export struct MirrorData {
@@ -35,8 +36,6 @@ export component MirrorView inherits Rectangle {
     // Inside a workspace panel: the panel header already names the phone.
     in property <bool> embedded;
     private property <color> hue: Theme.host-hue(data.hue);
-    // The full row of phone buttons needs this much room.
-    private property <bool> wide: self.width >= 660px;
     background: Theme.ground;
     forward-focus: keys;
 
@@ -154,30 +153,24 @@ export component MirrorView inherits Rectangle {
         HorizontalLayout {
             height: 48px;
             alignment: center;
-            spacing: Theme.space-2;
+            spacing: Theme.space-1;
             padding-bottom: Theme.space-2;
 
-            for item in root.wide ? [
-                { id: "back", label: "Back" },
-                { id: "home", label: "Home" },
-                { id: "recents", label: "Recents" },
-                { id: "notifications", label: "Notifications" },
-                { id: "rotate", label: "Rotate" },
-                { id: "volume-down", label: "Volume down" },
-                { id: "volume-up", label: "Volume up" },
-                { id: "power", label: "Power" },
-            ] : [
-                { id: "back", label: "Back" },
-                { id: "home", label: "Home" },
-                { id: "recents", label: "Recents" },
-                { id: "power", label: "Power" },
+            for item in [
+                { id: "back", label: "Back", icon: @image-url("../icons/back.svg") },
+                { id: "home", label: "Home", icon: @image-url("../icons/phone-home.svg") },
+                { id: "recents", label: "Recents", icon: @image-url("../icons/recents.svg") },
+                { id: "notifications", label: "Notifications", icon: @image-url("../icons/notifications.svg") },
+                { id: "rotate", label: "Rotate", icon: @image-url("../icons/rotate.svg") },
+                { id: "volume-down", label: "Volume down", icon: @image-url("../icons/volume-down.svg") },
+                { id: "volume-up", label: "Volume up", icon: @image-url("../icons/volume-up.svg") },
+                { id: "power", label: "Power", icon: @image-url("../icons/power.svg") },
             ]: VerticalLayout {
                 alignment: center;
-                Button {
-                    text: item.label;
-                    kind: "ghost";
+                IconButton {
+                    icon: item.icon;
+                    label: item.label;
                     enabled: root.data.live;
-                    reason: root.data.live ? "" : "The screen is not live.";
                     clicked => {
                         Mirror.tool(root.data.id, item.id);
                     }

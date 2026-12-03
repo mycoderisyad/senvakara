@@ -3,7 +3,7 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { CardGrid, EmptyState, ItemCard, MenuRow, Notice, PageToolbar, SectionHeader, ToolButton } from "../components/widgets.slint";
+import { CardGrid, EmptyState, ItemCard, MenuRow, Notice, PageToolbar, ToolButton } from "../components/widgets.slint";
 import { Keychain, KeyItem } from "keychain/model.slint";
 import { KeyFormPanel } from "keychain/key-form.slint";
 
@@ -11,6 +11,7 @@ export { Keychain, KeyItem }
 
 export component KeychainPage inherits VerticalLayout {
     PageToolbar {
+        detail: Keychain.keys.length == 1 ? "1 key" : Keychain.keys.length + " keys";
         // "New key" and, behind the chevron, starting from a file.
         HorizontalLayout {
             spacing: 2px;
@@ -93,11 +94,6 @@ export component KeychainPage inherits VerticalLayout {
             padding-top: Theme.space-5;
             padding-bottom: Theme.space-6;
             spacing: Theme.space-5;
-
-            SectionHeader {
-                title: "Keychain";
-                detail: Keychain.keys.length == 1 ? "1 key" : Keychain.keys.length + " keys";
-            }
 
             if Keychain.error != "": Notice {
                 kind: "danger";

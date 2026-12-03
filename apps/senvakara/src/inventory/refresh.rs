@@ -5,11 +5,11 @@ use std::rc::Rc;
 use senvakara_app::{AppEvent, Protocol};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::{App, DeviceItem, HostGroup, HostItem, Inventory, KeyValue};
+use crate::{App, DeviceItem, HostGroup, HostItem, Inventory};
 
 use super::groups::{grouped, host_matches};
 use super::quick_connect::parse_ssh_target;
-use super::text::{fact, friendly};
+use super::text::friendly;
 
 impl App {
     /// Wire Home to the backend. Called once at startup, on the UI thread.
@@ -178,7 +178,7 @@ impl App {
                 .count()
         };
         // A Remote Desktop host never holds a connection or phones: it is neither reachable nor
-        // unreachable, so it stays out of the count and out of the ADB list.
+        // unreachable, so it stays out of the count.
         let reachable_hosts: Vec<_> = hosts
             .iter()
             .filter(|host| host.protocol != Protocol::Rdp)
@@ -218,23 +218,8 @@ impl App {
             .into(),
         );
 
-        let watching = self.inv.watching.borrow();
-        let sources: Vec<KeyValue> = reachable_hosts
-            .iter()
-            .map(|host| {
-                let value = match watching.get(&host.id) {
-                    Some((true, _)) => "Watching for phones".to_string(),
-                    Some((false, detail)) if !detail.is_empty() => detail.clone(),
-                    _ if host.is_local => "Not running".to_string(),
-                    _ if !host.connected => "Connect the host to see its phones".to_string(),
-                    _ => "Not watching".to_string(),
-                };
-                fact(&host.display_name, value, false)
-            })
-            .collect();
-        inventory.set_adb_sources(ModelRc::new(VecModel::from(sources)));
         drop(reachable_hosts);
-        drop((hosts, devices, watching));
+        drop((hosts, devices));
         self.publish_selection();
         self.files_inventory_changed();
         self.launcher_refresh();
