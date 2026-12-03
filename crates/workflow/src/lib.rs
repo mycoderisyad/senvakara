@@ -69,9 +69,9 @@ pub use layout::{auto_layout, Placed, LAYOUT_GAP_X, LAYOUT_GAP_Y, LAYOUT_LANE_GA
 pub use legacy::{from_recipe, RecipeStepIn};
 pub use load::{load_graph, load_graph_str, LoadError};
 pub use module::{
-    parse_os_release, valid_unit, BindKind, Category, Executor, Guard, IconKey, Manifest, Module,
-    ParamKind, ParamSpec, Permission, Service, ServiceKind, APPS_DIR, DETAIL_KINDS, GUARD_SECS,
-    MAX_SCRIPT_LEN, SCRIPT_FILES,
+    executed_params, parse_os_release, valid_unit, BindKind, Category, Executor, Guard, IconKey,
+    Manifest, Module, ParamKind, ParamSpec, Permission, Service, ServiceKind, APPS_DIR,
+    DETAIL_KINDS, GUARD_CONFIRM_SECS, GUARD_SECS, MAX_SCRIPT_LEN, SCRIPT_FILES,
 };
 pub use node_state::{
     actions_for, derive_state, ActionSpec, CheckVerdict, NodeAction, NodeState,
@@ -90,7 +90,10 @@ pub use preflight::{
 };
 pub use redact::{redact, safe_cut, secret_forms, MIN_FORM_LEN, MIN_SECRET_CHARS, REDACTED};
 pub use retry::{retry_allowed, FailureKind, RetryFacts};
-pub use review::{awaits_review, review_first, unreviewed_nodes, NOT_REVIEWED_DETAIL};
+pub use review::{
+    awaits_review, drop_dead_marks, mark_is_live, param_mark, pending_marks, review_first,
+    unreviewed_nodes, Mark, NOT_REVIEWED_DETAIL, PARAM_MARK,
+};
 pub use risk::{risk, run_risk, Action, NodeRisk, Risk, RiskNote};
 pub use schedule::{covers, Decision, RunMode, Scheduler, SkipReason, StepOutcome};
 pub use secrets::{secret_block, secret_refs, without_secrets};

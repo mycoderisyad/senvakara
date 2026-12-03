@@ -20,6 +20,7 @@ is not to bundle. The brands, their terms and the deciding sentences are in the 
 | `apply.sh` | same | Idempotent: running it twice changes nothing the second time. Must leave `check.sh` at exit 0 |
 | `health.sh` | **the signed-in user, never sudo** | Read-only, on demand only. Ends with exactly one line `SV_HEALTH <running\|degraded\|stopped\|unknown\|absent\|failed> <detail>` and exits 0 (`absent` and `failed`: see "Service and node actions"). May wait up to `$SV_HEALTH_WAIT` seconds for the service to come up (0 on demand, up to 90 right after an apply); otherwise answers within a few seconds. Uses bash, coreutils and `systemctl` only (no curl, no docker CLI: the user may not be in the docker group). A TCP probe: `timeout 2 bash -c ': >/dev/tcp/127.0.0.1/PORT'` |
 | `remove.sh` | same as apply | Started only by the user's explicit, confirmed Remove. Undoes what `apply.sh` added (service, packages, repository, compose project) but **never deletes data**: it prints where data was left |
+| `prepare.sh` | root | Guarded modules only (ADR-031, amended 2026-12-04). Runs after `check.sh` said 10 and before the rollback is armed: installs what the change needs and changes nothing that can cut access (no rule, no sshd setting, no sign-in). Idempotent |
 | `rollback.sh` | root | Guarded modules only (ADR-031) |
 | other files (`compose.yml`, ...) | — | Uploaded with the scripts into the private run folder; scripts find them in `$SV_MODULE_DIR` (read-only copy, removed after the run) |
 
@@ -34,6 +35,7 @@ is not to bundle. The brands, their terms and the deciding sentences are in the 
   port is silent, still starting, one of two ports answers); `stopped` = not running, failed,
   or not installed (an app whose port stays silent counts as stopped); `unknown` = cannot tell
   without root. Right after an apply, `stopped` fails the step. A module that is not installed must report `stopped` (or `absent`), never `unknown`; the test harness checks this after `remove.sh`.
+- Amended 2026-12-04: a `text` or `multiline` setting whose value a script runs as a command (`bash -c`, `sh -c`, `eval`, `source`) or an executor runs (`adb shell`) carries `executes = true`; the catalog refuses a bundled script that runs an unflagged setting that way. A value of such a setting from an imported file waits for review like an imported script (ADR-040). Flagged today: `deployment.github_deploy` `command` and `android.device_shell` `command`.
 - Engine names (`SV_SESSION_*`, `SV_GUARD_*`, `SV_MODULE_DIR`, `SV_HEALTH_WAIT`,
   `SV_SOURCE_*`, `SV_DEPLOY_KEY`, `SV_HOST_*`, `SV_IN_*`, and `out_` for outputs) cannot be
   parameter names.
@@ -44,7 +46,7 @@ is not to bundle. The brands, their terms and the deciding sentences are in the 
 
 ## Script variants per package manager (ADR-035, WF-PROD-27)
 
-- Next to `<base>.sh` a module may ship `<base>.apt.sh` and/or `<base>.dnf.sh`, for base `key`,
+- Next to `<base>.sh` a module may ship `<base>.apt.sh` and/or `<base>.dnf.sh`, for base `key`, `prepare`,
   `check`, `apply`, `health`, `remove` or `rollback` (flat file names, embedded like any file). A
   variant needs its base file; any other `*.sh` name is refused.
 - On a host whose facts say `pkg = dnf` (or `apt`) the script is chosen in this order: the
@@ -233,6 +235,7 @@ in the docker group.
 - Scripts run with `set -euo pipefail`; messages are plain sentences, no colours.
 - Under `pipefail` a failing command inside `$(...)` ends the script silently. `sshd -T` can fail (for example before `/run/sshd` exists), so give it `|| true` or an explicit message when its output is only a hint (`networking.firewall` and `security.fail2ban` read the extra ports as `{ sshd -T 2>/dev/null || true; } | awk …`; the session's own port is always included).
 - Guarded modules (`rollback.sh`, ADR-031) are `security.ssh_hardening`, `networking.firewall` and `networking.tailscale`.
+  Amended 2026-12-04: a guarded step has two phases. `prepare.sh` (`networking.firewall`: ufw or firewalld, installed and left off; `networking.tailscale`: the repository, the package and tailscaled) runs before the rollback is armed; `security.ssh_hardening` installs nothing and has none. The guarded `apply.sh` then runs under `[guard] apply_secs` instead of `timeout_secs`, which the catalog and `lint.sh` require for a guarded module and which must be at most `rollback_secs` minus 60: firewall 120 of 180, SSH hardening 120 of 180, Tailscale 180 of 240. When the disarm finds the rollback already ran, the step fails (Lost) with a sentence to check the host and what `check.sh` then reports.
   The guard picks `rollback.dnf.sh` on a dnf host like any other variant, and its arm, disarm and
   undo scripts use only bash, coreutils, `find` and `systemd-run`/`systemctl`, so they are the same
   on both families. On the RHEL family (WF-PROD-30):

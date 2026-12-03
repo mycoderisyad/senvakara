@@ -51,7 +51,7 @@ fn note(host: bool, anchor: bool, unread: bool, has_state: bool, user_kinds: boo
     } else if !host {
         "Connect this node to an SSH host to read it live."
     } else if unread {
-        "Review the imported scripts first. Nothing is read until then."
+        "Review the imported scripts and commands first. Nothing is read until then."
     } else if has_state {
         "The host reported nothing for this node yet."
     } else {

@@ -9,7 +9,7 @@ use super::super::secrets::{NodeSecrets, LAUNCHER_WITH_SECRETS};
 use super::super::ScriptFacts;
 use super::{never_cancelled, password_line, HostRun, SFTP_TIMEOUT, SUDO};
 use senvakara_adapters_ssh::sftp::{ensure_private_dir, upload_bytes};
-use senvakara_adapters_ssh::{ExecEnd, ExecEvent, ExecLimits, Secret};
+use senvakara_adapters_ssh::{command_was_sent, ExecEnd, ExecEvent, ExecLimits, Secret};
 use senvakara_workflow::{shell_quote, CheckedNode, FailureKind, Module, ResolvedScript};
 use std::time::Duration;
 
@@ -279,6 +279,12 @@ async fn exec_logged(
         )
         .await
         .map_err(|e| {
+            // Once the exec request went out the script may be running:
+            // that failure is Lost, never a Refused that is tried again
+            // (ADR-036, amended 2026-12-04).
+            if command_was_sent(&e) {
+                ctx.mark_started();
+            }
             Failure::new(
                 ctx.transport_kind(),
                 crate::state::to_core("start the script", e).message,

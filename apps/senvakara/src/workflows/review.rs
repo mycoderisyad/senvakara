@@ -1,45 +1,55 @@
-//! Scripts that came in through an import (ADR-040, WF-PROD-17). A script of an imported file is
-//! marked unreviewed: its card says "Review script", a run is refused, and the node's Script
-//! section offers "Mark as reviewed" for each such file. Nothing here ever runs or previews a
-//! script; marking is an ordinary edit, so it can be undone and is saved with the workflow.
+//! Scripts and commands that came in through an import (ADR-040, WF-PROD-17). A script of an
+//! imported file is marked unreviewed: its card says "Review script", a run is refused, and the
+//! node's Script section offers "Mark as reviewed" for each such file. Nothing here ever runs or
+//! previews a script; marking is an ordinary edit, so it can be undone and is saved with the
+//! workflow.
+//!
+//! Amended 2026-12-04: a setting whose value runs as a command (`executes = true`, such as the
+//! build command of Deploy from GitHub) is marked the same way when it came from a file. Its
+//! field in Settings says "Review this command" with the value shown and its own "Mark as
+//! reviewed"; typing a new value clears the mark, because the user then wrote it.
 
 use std::rc::Rc;
 
-use senvakara_app::workflow::Node;
+use senvakara_app::workflow::{awaits_review, param_mark, pending_marks, Mark, Node};
 use senvakara_app::Workflow;
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::App;
 
-/// Why a run is refused while any imported script is unreviewed.
+/// Why a run is refused while any imported script or command is unreviewed.
 pub(super) const RUN_REASON: &str =
-    "Review the custom scripts first: open the nodes marked Review script.";
+    "Review the imported scripts and commands first: open the nodes marked Review.";
 
 /// The script files of `node` that are marked unreviewed and still replace the bundled script.
 /// A file the user restored to the bundled one has nothing left to review.
 pub(super) fn pending(node: &Node) -> Vec<&str> {
-    node.unreviewed
-        .iter()
-        .filter(|file| node.scripts.contains_key(*file))
-        .map(String::as_str)
+    pending_marks(node)
+        .filter_map(|m| match m {
+            Mark::Script(file) => Some(file),
+            Mark::Param(_) => None,
+        })
         .collect()
 }
 
-/// How many nodes of `graph` still have an unreviewed script.
-pub(super) fn unreviewed_nodes(graph: &Workflow) -> usize {
-    graph
-        .nodes
-        .iter()
-        .filter(|n| !pending(n).is_empty())
-        .count()
+/// Whether setting `name` of `node` came from a file, runs as a command and is not reviewed.
+pub(super) fn param_pending(node: &Node, name: &str) -> bool {
+    pending_marks(node).any(|m| m == Mark::Param(name))
 }
 
-/// The word under a card that has unreviewed scripts. A node that also needs setup says both.
-pub(super) fn card_state(needs_setup: bool) -> &'static str {
-    if needs_setup {
-        "Needs setup · Review script"
-    } else {
-        "Review script"
+/// How many nodes of `graph` still have an unreviewed script or command.
+pub(super) fn unreviewed_nodes(graph: &Workflow) -> usize {
+    graph.nodes.iter().filter(|n| awaits_review(n)).count()
+}
+
+/// The word under a card that has unreviewed scripts (or only commands, `scripts` false). A
+/// node that also needs setup says both.
+pub(super) fn card_state(needs_setup: bool, scripts: bool) -> &'static str {
+    match (needs_setup, scripts) {
+        (true, true) => "Needs setup · Review script",
+        (true, false) => "Needs setup · Review command",
+        (false, true) => "Review script",
+        (false, false) => "Review command",
     }
 }
 
@@ -53,13 +63,14 @@ pub(super) fn review_rows(node: &Node) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(files))
 }
 
-/// Clears the unreviewed mark of `file` on node `id`; false when it was not marked.
-pub(super) fn mark_reviewed(graph: &mut Workflow, id: &str, file: &str) -> bool {
+/// Clears the unreviewed mark `mark` (a script file, or `param:<name>`) on node `id`; false
+/// when it was not marked.
+pub(super) fn mark_reviewed(graph: &mut Workflow, id: &str, mark: &str) -> bool {
     graph
         .nodes
         .iter_mut()
         .find(|n| n.id == id)
-        .is_some_and(|n| n.unreviewed.remove(file))
+        .is_some_and(|n| n.unreviewed.remove(mark))
 }
 
 impl App {
@@ -84,12 +95,34 @@ impl App {
         });
         self.workflows_refresh(true);
     }
+
+    /// "Mark as reviewed" for a command setting of the selected node.
+    pub(super) fn workflows_param_reviewed(self: &Rc<Self>, name: &str) {
+        let id = self.workflows_selected();
+        if id.is_empty() {
+            return;
+        }
+        let marked = self
+            .wf
+            .open
+            .borrow()
+            .as_ref()
+            .and_then(|o| o.graph.node(&id))
+            .is_some_and(|n| param_pending(n, name));
+        if !marked {
+            return;
+        }
+        self.workflows_edit(|wf| {
+            mark_reviewed(wf, &id, &param_mark(name));
+        });
+        self.workflows_refresh(true);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workflows::edit::add_node;
+    use crate::workflows::edit::{add_node, set_param};
     use slint::Model;
 
     fn imported() -> Workflow {
@@ -100,6 +133,16 @@ mod tests {
         node.scripts.insert("check.sh".into(), "exit 0".into());
         node.unreviewed = ["apply.sh".to_string(), "check.sh".to_string()].into();
         add_node(&mut wf, "host.ssh", 300.0, 0.0);
+        wf
+    }
+
+    fn deploy() -> Workflow {
+        let mut wf = Workflow::default();
+        let id = add_node(&mut wf, "deployment.github_deploy", 0.0, 0.0);
+        let node = wf.nodes.iter_mut().find(|n| n.id == id).unwrap();
+        node.params
+            .insert("command".into(), serde_json::json!("make install"));
+        node.unreviewed.insert(param_mark("command"));
         wf
     }
 
@@ -146,9 +189,28 @@ mod tests {
     }
 
     #[test]
-    fn the_card_says_review_script_with_or_without_a_problem() {
-        assert_eq!(card_state(false), "Review script");
-        assert!(card_state(true).starts_with("Needs setup"));
-        assert!(card_state(true).ends_with("Review script"));
+    fn an_imported_command_holds_the_run_back_until_marked_or_typed_anew() {
+        let mut wf = deploy();
+        let id = wf.nodes[0].id.clone();
+        assert_eq!(unreviewed_nodes(&wf), 1);
+        assert!(param_pending(&wf.nodes[0], "command"));
+        // A command is not a script row: it is reviewed in Settings.
+        assert_eq!(review_rows(&wf.nodes[0]), ModelRc::default());
+        assert!(mark_reviewed(&mut wf, &id, &param_mark("command")));
+        assert_eq!(unreviewed_nodes(&wf), 0);
+        // Typing a value by hand clears the mark: the user wrote it.
+        let mut typed = deploy();
+        set_param(&mut typed, &id, "command", serde_json::json!("make deploy"));
+        assert!(!param_pending(&typed.nodes[0], "command"));
+        assert!(typed.nodes[0].unreviewed.is_empty());
+    }
+
+    #[test]
+    fn the_card_says_review_script_or_command_with_or_without_a_problem() {
+        assert_eq!(card_state(false, true), "Review script");
+        assert_eq!(card_state(false, false), "Review command");
+        assert!(card_state(true, true).starts_with("Needs setup"));
+        assert!(card_state(true, true).ends_with("Review script"));
+        assert!(card_state(true, false).ends_with("Review command"));
     }
 }

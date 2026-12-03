@@ -1,23 +1,94 @@
-//! Scripts that came in through an import (ADR-040, WF-PROD-17). A node
-//! whose `unreviewed` set is not empty sends none of its scripts anywhere:
-//! a run or a Remove of its workflow is refused, and its health is not
-//! checked, until the user has marked every such file as reviewed. The rule
-//! lives here so the app and the UI decide it the same way.
+//! Scripts and commands that came in through an import (ADR-040,
+//! WF-PROD-17). A node with a pending mark in its `unreviewed` set sends
+//! none of its scripts anywhere: a run or a Remove of its workflow is
+//! refused, and its health is not checked, until the user has marked every
+//! such file or setting as reviewed. The rule lives here so the app and the
+//! UI decide it the same way.
+//!
+//! Amended 2026-12-04: a mark names a script file (`apply.sh`) or, with the
+//! [`PARAM_MARK`] prefix, a setting whose value runs as a command
+//! (`executes = true`, such as `param:command`). Script names end in `.sh`
+//! and never hold a colon, so the two never collide, and an older graph
+//! with script marks only reads as before.
 
 use crate::graph::{Node, Workflow};
 use crate::Catalog;
 
 /// The health detail of a node left out of a check for this reason.
-pub const NOT_REVIEWED_DETAIL: &str = "Not checked: its scripts are not reviewed yet";
+pub const NOT_REVIEWED_DETAIL: &str =
+    "Not checked: its imported scripts or commands are not reviewed yet";
+
+/// The prefix of a mark that names a setting rather than a script file.
+pub const PARAM_MARK: &str = "param:";
 
 /// Nodes named in [`review_first`] before the rest are counted.
 const NAMED: usize = 3;
 
-/// Whether `node` still has a script from an imported file that the user
-/// has not marked as reviewed. Only a node's own override scripts can be
-/// marked, so a node without any is never held back.
+/// The mark of setting `name`: `param:<name>`.
+pub fn param_mark(name: &str) -> String {
+    format!("{PARAM_MARK}{name}")
+}
+
+/// What one mark of a node names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark<'a> {
+    Script(&'a str),
+    Param(&'a str),
+}
+
+impl<'a> Mark<'a> {
+    pub fn parse(mark: &'a str) -> Self {
+        match mark.strip_prefix(PARAM_MARK) {
+            Some(name) => Self::Param(name),
+            None => Self::Script(mark),
+        }
+    }
+}
+
+/// Whether `mark` still names something that would run: a script override
+/// with text in it, or a setting holding a value. A mark that names nothing
+/// holds nothing back (the bundled script runs, or no command is set).
+pub fn mark_is_live(node: &Node, mark: &str) -> bool {
+    match Mark::parse(mark) {
+        Mark::Script(file) => node.scripts.get(file).is_some_and(|s| !s.trim().is_empty()),
+        Mark::Param(name) => node.params.get(name).is_some_and(|v| match v {
+            serde_json::Value::String(s) => !s.trim().is_empty(),
+            serde_json::Value::Null => false,
+            _ => true,
+        }),
+    }
+}
+
+/// The marks of `node` that still hold it back, in name order.
+pub fn pending_marks(node: &Node) -> impl Iterator<Item = Mark<'_>> {
+    node.unreviewed
+        .iter()
+        .filter(|m| mark_is_live(node, m))
+        .map(|m| Mark::parse(m))
+}
+
+/// Drops the marks of every node that name nothing any more (a script put
+/// back to the bundled one, a command cleared); see [`mark_is_live`].
+pub fn drop_dead_marks(wf: &mut Workflow) {
+    for node in &mut wf.nodes {
+        let dead: Vec<String> = node
+            .unreviewed
+            .iter()
+            .filter(|m| !mark_is_live(node, m))
+            .cloned()
+            .collect();
+        for mark in dead {
+            node.unreviewed.remove(&mark);
+        }
+    }
+}
+
+/// Whether `node` still has a script or a command from an imported file
+/// that the user has not marked as reviewed. Only a node's own override
+/// scripts and its settings that run as commands can be marked, so a node
+/// without any is never held back.
 pub fn awaits_review(node: &Node) -> bool {
-    !node.unreviewed.is_empty()
+    pending_marks(node).next().is_some()
 }
 
 /// The nodes of `wf` that hold back every script of theirs, in graph order.
@@ -46,8 +117,16 @@ pub fn review_first(nodes: &[&Node], catalog: &Catalog) -> Option<String> {
         Some((last, head)) => format!("{} and {last}", head.join(", ")),
         None => String::new(),
     };
+    let commands = nodes
+        .iter()
+        .any(|n| pending_marks(n).any(|m| matches!(m, Mark::Param(_))));
+    let what = if commands {
+        "custom scripts and commands"
+    } else {
+        "custom scripts"
+    };
     Some(format!(
-        "Review the custom scripts of {list} first: they came from an imported file."
+        "Review the {what} of {list} first: they came from an imported file."
     ))
 }
 
@@ -142,6 +221,46 @@ mod tests {
             say(5),
             "Review the custom scripts of One, Two, Three and 2 more first: they came from an imported file."
         );
+    }
+
+    #[test]
+    fn a_marked_command_holds_its_node_back_while_it_holds_a_value() {
+        let catalog = Catalog::bundled().unwrap();
+        let mut n = node("a", "Deploy", &[]);
+        n.module = "deployment.github_deploy".into();
+        n.params
+            .insert("command".into(), serde_json::json!("make install"));
+        n.unreviewed.insert(param_mark("command"));
+        assert!(awaits_review(&n));
+        assert_eq!(
+            pending_marks(&n).collect::<Vec<_>>(),
+            [Mark::Param("command")]
+        );
+        let text = review_first(&[&n], &catalog).unwrap();
+        assert_eq!(
+            text,
+            "Review the custom scripts and commands of Deploy first: they came from an imported file."
+        );
+        // A setting named like a script never collides with a script mark.
+        assert_eq!(Mark::parse("param:apply.sh"), Mark::Param("apply.sh"));
+        assert_eq!(Mark::parse("apply.sh"), Mark::Script("apply.sh"));
+        // Cleared, the command runs nothing, so nothing waits.
+        n.params.insert("command".into(), serde_json::json!("  "));
+        assert!(!awaits_review(&n));
+    }
+
+    #[test]
+    fn marks_that_name_nothing_are_dropped_and_hold_nothing_back() {
+        let mut n = node("a", "Seed", &["apply.sh", "check.sh"]);
+        n.scripts.remove("check.sh");
+        n.unreviewed.insert(param_mark("command"));
+        let mut wf = graph(vec![n]);
+        assert_eq!(unreviewed_nodes(&wf).len(), 1);
+        drop_dead_marks(&mut wf);
+        let left: Vec<&str> = wf.nodes[0].unreviewed.iter().map(String::as_str).collect();
+        assert_eq!(left, ["apply.sh"]);
+        wf.nodes[0].scripts.insert("apply.sh".into(), "\n".into());
+        assert!(unreviewed_nodes(&wf).is_empty());
     }
 
     #[test]

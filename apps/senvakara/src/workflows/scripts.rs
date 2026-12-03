@@ -226,11 +226,7 @@ impl App {
         let Some(file) = self.shown_script(&id) else {
             return;
         };
-        self.workflows_edit(|wf| {
-            if let Some(n) = wf.nodes.iter_mut().find(|n| n.id == id) {
-                n.scripts.remove(&file);
-            }
-        });
+        self.workflows_edit(|wf| edit::reset_script(wf, &id, &file));
         self.workflows_refresh(true);
     }
 }

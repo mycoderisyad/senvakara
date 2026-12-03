@@ -22,7 +22,7 @@ pub mod pty;
 pub mod sftp;
 
 pub use auth::{Auth, Secret};
-pub use exec::{ExecEnd, ExecEvent, ExecLimits, ExecReport};
+pub use exec::{command_was_sent, CommandSent, ExecEnd, ExecEvent, ExecLimits, ExecReport};
 pub use paths::{connect_any, first_reachable, Candidate, Connected};
 pub use pty::{SshPtyEvent, SshPtyReader, SshPtyWriter};
 /// The SFTP session `SshConnection::sftp` returns, for the `sftp` helpers.

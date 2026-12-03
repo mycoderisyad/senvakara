@@ -2,7 +2,7 @@
 // module declares (text, multiline, bool, choice and secret fields).
 
 import { Theme } from "../../../theme.slint";
-import { Button, CheckBox, Hint, Labeled, Select, StatusMark, TextArea, TextField } from "../../../components/widgets.slint";
+import { Button, CheckBox, Hint, Labeled, Notice, Select, StatusMark, TextArea, TextField } from "../../../components/widgets.slint";
 import { Workflows, WfField } from "../model.slint";
 import { WfLive } from "../live-model.slint";
 import { Section } from "parts.slint";
@@ -60,6 +60,24 @@ component SecretField inherits Labeled {
 component Field inherits VerticalLayout {
     in property <WfField> field;
     spacing: Theme.space-1;
+
+    // A command that came in with an imported file never runs before the user has read it
+    // (ADR-040, amended 2026-12-04): the value stays in its field below, and typing a new one
+    // clears the mark as well.
+    if field.review: HorizontalLayout {
+        spacing: Theme.space-2;
+        Notice {
+            horizontal-stretch: 1;
+            text: "Review this command: " + field.label + " came in with an imported workflow and runs on the machine. Read it below, then mark it as reviewed; a run waits for that.";
+        }
+
+        Button {
+            text: "Mark as reviewed";
+            clicked => {
+                Workflows.param-reviewed(field.name);
+            }
+        }
+    }
 
     // A setting that takes its value from an input (WF-PROD-35) shows where it comes from.
     if field.kind == "text" && field.bound != "": Labeled {

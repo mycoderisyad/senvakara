@@ -123,6 +123,17 @@ pub(super) async fn run_full(
     node: workflow::CheckedNode,
     how: How,
 ) -> Ran {
+    run_steps(app, graph, vec![node], how).await
+}
+
+/// Runs `steps` one after the other (each whatever the one before did)
+/// through the real runner and engine.
+pub(super) async fn run_steps(
+    app: &Arc<App>,
+    graph: Workflow,
+    steps: Vec<workflow::CheckedNode>,
+    how: How,
+) -> Ran {
     let How {
         cancel_when,
         dry_run,
@@ -153,14 +164,24 @@ pub(super) async fn run_full(
         scripts: Default::default(),
         masks: Mutex::new(Vec::new()),
     });
+    let count = steps.len();
     let plan = Plan {
-        steps: vec![node],
-        waits_for: vec![Vec::new()],
-        incoming: vec![Vec::new()],
+        steps,
+        waits_for: (0..count)
+            .map(|i| i.checked_sub(1).into_iter().collect())
+            .collect(),
+        incoming: (0..count)
+            .map(|i| {
+                i.checked_sub(1)
+                    .map(|p| (p, workflow::When::Always))
+                    .into_iter()
+                    .collect()
+            })
+            .collect(),
     };
     let opts = Options {
         max_parallel_hosts: 1,
-        titles: vec!["Step".into()],
+        titles: vec!["Step".into(); count],
         dry_run,
     };
     let mode = if dry_run {

@@ -7,8 +7,9 @@ use super::remote::HostRun;
 use super::runner::{Failure, StepCtx};
 use senvakara_workflow::{CheckedNode, FailureKind, Guard, Module, ParamValue};
 
-/// The SSH port a guarded module moves to, when it differs from the port in
-/// use.
+/// The SSH port a guarded module moves to, when it differs from `current`,
+/// the port Hosts names for the host ([`HostRun::recorded_port`]): the run's
+/// connection may still be on the port of an earlier move.
 pub(super) fn moved_port(node: &CheckedNode, guard: Option<&Guard>, current: u16) -> Option<u16> {
     let name = guard?.port_param.as_ref()?;
     match node.params.get(name) {
@@ -20,7 +21,7 @@ pub(super) fn moved_port(node: &CheckedNode, guard: Option<&Guard>, current: u16
 /// sshd moved and Senvakara signed in on the new port: Hosts follows (the
 /// run's confirmation named the change), and later steps see the new port.
 pub(super) fn follow_port(ctx: &StepCtx<'_>, host_id: &str, host: &mut HostRun, port: u16) {
-    let from = host.session.port;
+    let from = host.recorded_port;
     match ctx
         .app
         .state
@@ -39,6 +40,7 @@ pub(super) fn follow_port(ctx: &StepCtx<'_>, host_id: &str, host: &mut HostRun, 
         )),
     }
     host.session.port = port;
+    host.recorded_port = port;
 }
 
 /// The host's facts for this run: the cached ones, else probed once over
@@ -127,6 +129,7 @@ mod tests {
         };
         let guard = Guard {
             rollback_secs: 180,
+            apply_secs: 120,
             port_param: Some("port".into()),
         };
         assert_eq!(moved_port(&node, Some(&guard), 22), None);
@@ -136,6 +139,7 @@ mod tests {
         assert_eq!(moved_port(&node, None, 22), None);
         let firewall = Guard {
             rollback_secs: 180,
+            apply_secs: 120,
             port_param: None,
         };
         assert_eq!(moved_port(&node, Some(&firewall), 22), None);

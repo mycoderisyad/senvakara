@@ -93,12 +93,12 @@ pub async fn copy_between(
             ));
         }
         if overwrite {
-            let _ = to.remove_file(target.clone()).await;
+            replace(to, &part, &target).await
+        } else {
+            to.rename(part.clone(), target.clone())
+                .await
+                .context("finalise destination file")
         }
-        to.rename(part.clone(), target.clone())
-            .await
-            .context("finalise destination file")?;
-        anyhow::Ok(())
     }
     .await;
 
@@ -106,4 +106,38 @@ pub async fn copy_between(
         let _ = to.remove_file(part).await;
     }
     result.map(|_| target)
+}
+
+/// Puts the finished `part` in the place of `target`. SFTP version 3 renames
+/// only onto a free name, and russh-sftp 3.0.1 offers no
+/// `posix-rename@openssh.com`, so an existing file is first moved aside to
+/// `<part>.old`, put back when the rename fails, and removed after it worked:
+/// the old file is never gone while the new one is not in place. A folder in
+/// the way is left alone and the copy fails, as before.
+async fn replace(to: &SftpSession, part: &str, target: &str) -> Result<()> {
+    let existing = to.symlink_metadata(target.to_string()).await.ok();
+    let Some(existing) = existing else {
+        return to
+            .rename(part.to_string(), target.to_string())
+            .await
+            .context("finalise destination file");
+    };
+    if existing.file_type().is_dir() {
+        return Err(err(
+            ErrorCode::Conflict,
+            "a folder of that name is in the way on the remote host",
+        ));
+    }
+    let aside = format!("{part}.old");
+    // A copy that stopped half way may have left one behind.
+    let _ = to.remove_file(aside.clone()).await;
+    to.rename(target.to_string(), aside.clone())
+        .await
+        .context("move the old destination file aside")?;
+    if let Err(e) = to.rename(part.to_string(), target.to_string()).await {
+        let _ = to.rename(aside, target.to_string()).await;
+        return Err(e).context("finalise destination file");
+    }
+    let _ = to.remove_file(aside).await;
+    Ok(())
 }

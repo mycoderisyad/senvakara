@@ -86,6 +86,9 @@ export struct WfField {
     // does ("Build image, value path"); "" when it holds its own value.
     bindable: bool,
     bound: string,
+    // The value came from an imported file and runs as a command: it waits for "Mark as
+    // reviewed" (ADR-040, amended 2026-12-04).
+    review: bool,
 }
 
 // A connection of the selected node, worded from its side.
@@ -514,6 +517,7 @@ export global Workflows {
     callback import-note-dismiss(index: int);
     // The user read this imported script file of the selected node.
     callback script-reviewed(file: string);
+    callback param-reviewed(name: string);
     // ---- canvas menu and frames (WF-PROD-14, WF-PROD-16, WF-PROD-20)
     // Frames in drawing order (larger first), and the Outline rows: loose nodes, then each frame's
     // heading with its nodes.

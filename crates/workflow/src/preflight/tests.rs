@@ -53,6 +53,7 @@ fn listening_module(min_memory_mb: Option<u32>) -> Module {
         max_len: None,
         suffix: None,
         help: None,
+        executes: false,
     });
     module.manifest.listens = vec!["extra_ports".into()];
     module.manifest.min_memory_mb = min_memory_mb;

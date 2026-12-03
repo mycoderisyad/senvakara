@@ -99,6 +99,8 @@ impl App {
             .workflows_import_note_dismiss(index));
         wire!(on_script_reviewed, |app, file| app
             .workflows_script_reviewed(&file));
+        wire!(on_param_reviewed, |app, name| app
+            .workflows_param_reviewed(&name));
         // canvas menu and frames (WF-PROD-14, WF-PROD-16, WF-PROD-20)
         wire!(on_menu_open, |app, target, id, x, y| app
             .workflows_menu_open(&target, &id, x, y));

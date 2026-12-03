@@ -13,4 +13,5 @@ name = "command"
 label = "Command"
 kind = "text"
 max_len = 4096
+executes = true
 required = true

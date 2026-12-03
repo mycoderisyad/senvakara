@@ -16,6 +16,7 @@ use anyhow::Result;
 use russh::ChannelMsg;
 use senvakara_core::{CoreError, ErrorCode};
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -39,6 +40,26 @@ pub enum ExecEnd {
     /// The channel or connection went away without an exit status: the
     /// remote outcome is unknown and must not be retried blindly.
     Lost,
+}
+
+/// Context on an error of [`SshConnection::exec_stream`] that came after the
+/// exec request was handed to the connection (writing stdin, sending EOF, or
+/// the start deadline): the program may have started on the host, so the
+/// caller must not treat the error as "nothing ran" and try again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandSent;
+
+impl std::fmt::Display for CommandSent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the command had already been sent to the host")
+    }
+}
+
+/// Whether `error`, from [`SshConnection::exec_stream`], came after the
+/// command was sent ([`CommandSent`]). False means the channel never opened
+/// or the request never left, so nothing can have run.
+pub fn command_was_sent(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<CommandSent>().is_some()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,9 +89,11 @@ impl SshConnection {
     /// keeps its own copy of sent bytes that is not wiped (ADR-030). Output
     /// size limits are the caller's: `on_event` sees everything.
     ///
-    /// Fails when the channel cannot be opened or the command not sent, with
-    /// a `Timeout` error when that takes longer than `limits.timeout` (a
-    /// stalled connection); a connection lost later is `ExecEnd::Lost`.
+    /// Fails when the channel cannot be opened, the command not sent, or
+    /// stdin not written, with a `Timeout` error when that takes longer than
+    /// `limits.timeout` (a stalled connection); a connection lost later is
+    /// `ExecEnd::Lost`. An error after the exec request went out carries
+    /// [`CommandSent`] (see [`command_was_sent`]).
     pub async fn exec_stream<S, F>(
         &self,
         argv: &[&str],
@@ -89,9 +112,13 @@ impl SshConnection {
             .map(|a| shell_quote(a))
             .collect::<Vec<_>>()
             .join(" ");
+        // Set once russh took the exec request: from then on the program may
+        // run whatever fails, and the error must say so.
+        let sent = AtomicBool::new(false);
         let start = async {
             let channel = self.handle.channel_open_session().await?;
             channel.exec(true, command).await?;
+            sent.store(true, Ordering::SeqCst);
             let (reader, writer) = channel.split();
             if let Some(bytes) = stdin {
                 writer.data_bytes(bytes.to_vec()).await?;
@@ -99,14 +126,27 @@ impl SshConnection {
             writer.eof().await?;
             anyhow::Ok(reader)
         };
-        let mut reader = tokio::time::timeout(limits.timeout, start)
-            .await
-            .map_err(|_| {
-                CoreError::new(
-                    ErrorCode::Timeout,
-                    "the host did not start the command in time",
-                )
-            })??;
+        let started = tokio::time::timeout(limits.timeout, start).await;
+        let after_send = |e: anyhow::Error| {
+            if sent.load(Ordering::SeqCst) {
+                e.context(CommandSent)
+            } else {
+                e
+            }
+        };
+        let mut reader = match started {
+            Ok(Ok(reader)) => reader,
+            Ok(Err(e)) => return Err(after_send(e)),
+            Err(_) => {
+                return Err(after_send(
+                    CoreError::new(
+                        ErrorCode::Timeout,
+                        "the host did not start the command in time",
+                    )
+                    .into(),
+                ))
+            }
+        };
 
         let mut report = ExecReport {
             end: ExecEnd::Lost,

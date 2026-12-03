@@ -168,5 +168,7 @@ mod copy;
 mod detail;
 mod fake_host;
 mod flow;
+mod guard;
 mod node;
+mod reconnect;
 mod ssh;

@@ -187,6 +187,22 @@ guard_script() { # label script args...
   log "--- [$label] exit $STEP_CODE"
 }
 
+# Like wfrun/remote/node.rs run_node: prepare.sh runs before the guard is armed
+# (ADR-031, amended 2026-12-04). Sets STEP_CODE (0 when there is none).
+prepare() { # run-number
+  STEP_CODE=0
+  has_script prepare || return 0
+  run_script prepare "$SYS_DIR/run$1/prepare.sh"
+}
+
+# apply.sh with the guarded apply's own time limit (APPLY_TIMEOUT).
+run_apply() { # label local-file
+  local saved=$TIMEOUT
+  TIMEOUT=${APPLY_TIMEOUT:-$TIMEOUT}
+  run_script "$1" "$2"
+  TIMEOUT=$saved
+}
+
 # Like wfrun/guard.rs arm: upload rollback.sh with the run's head, schedule it.
 arm() { # run-number seconds
   local unit_var="GUARD_UNIT_$1" unit path
@@ -294,6 +310,10 @@ apply_need() { # module-id
     fi
     run_script "need $1 check" "$CASE_DIR/$SYS_SLUG/run1/check.sh"
     [ "$STEP_CODE" = 0 ] && exit 0
+    if [ -f "$CASE_DIR/$SYS_SLUG/run1/prepare.sh" ]; then
+      run_script "need $1 prepare" "$CASE_DIR/$SYS_SLUG/run1/prepare.sh"
+      [ "$STEP_CODE" = 0 ] || exit 1
+    fi
     run_script "need $1 apply" "$CASE_DIR/$SYS_SLUG/run1/apply.sh"
     [ "$STEP_CODE" = 0 ] || exit 1
     run_script "need $1 check" "$CASE_DIR/$SYS_SLUG/run1/check.sh"
@@ -416,11 +436,12 @@ steps() {
   fi
   skipping apply && return
 
-  # Run 1: apply (guarded: armed first, as wfrun/remote.rs run_node).
+  # Run 1: apply (guarded: prepare.sh, then armed, as wfrun/remote/node.rs run_node).
+  prepare 1; [ "$STEP_CODE" = 0 ] || { fail apply "prepare.sh exited $STEP_CODE"; return; }
   if [ "$GUARDED" = 1 ]; then
     arm 1 900; [ "$STEP_CODE" = 0 ] || { fail apply "the rollback could not be armed"; return; }
   fi
-  run_script apply "$SYS_DIR/run1/apply.sh"
+  run_apply apply "$SYS_DIR/run1/apply.sh"
   [ "$STEP_CODE" = 0 ] || { fail apply "apply.sh exited $STEP_CODE"; return; }
   if has_script check && ! skipping recheck; then
     run_script recheck "$SYS_DIR/run1/check.sh"
@@ -444,8 +465,9 @@ steps() {
       as_root "journalctl -u $GUARD_UNIT_1.service --no-pager -q" 2>&1 | sed 's/^/  r /' >>"$LOG"
       run_script rollback-check "$SYS_DIR/run1/check.sh"
       [ "$STEP_CODE" = 10 ] || { fail rollback "check after the rollback exited $STEP_CODE, expected 10"; return; }
+      prepare 2; [ "$STEP_CODE" = 0 ] || { fail rollback "prepare.sh exited $STEP_CODE"; return; }
       arm 2 900; [ "$STEP_CODE" = 0 ] || { fail rollback "could not arm again"; return; }
-      run_script apply "$SYS_DIR/run2/apply.sh"
+      run_apply apply "$SYS_DIR/run2/apply.sh"
       [ "$STEP_CODE" = 0 ] || { fail rollback "apply after the rollback exited $STEP_CODE"; return; }
       run_script recheck "$SYS_DIR/run2/check.sh"
       [ "$STEP_CODE" = 0 ] || { fail rollback "check after the second apply exited $STEP_CODE"; return; }
@@ -457,8 +479,9 @@ steps() {
   if ! skipping reapply; then
     local before=$WORK/before.txt after=$WORK/after.txt
     skipping idempotence || snapshot >"$before"
+    prepare "$run"; [ "$STEP_CODE" = 0 ] || { fail reapply "prepare.sh exited $STEP_CODE"; return; }
     [ "$GUARDED" = 1 ] && { arm "$run" 900; [ "$STEP_CODE" = 0 ] || { fail reapply "could not arm"; return; }; }
-    run_script reapply "$SYS_DIR/run$run/apply.sh"
+    run_apply reapply "$SYS_DIR/run$run/apply.sh"
     [ "$STEP_CODE" = 0 ] || { fail reapply "second apply.sh exited $STEP_CODE"; return; }
     if has_script check; then
       run_script reapply-check "$SYS_DIR/run$run/check.sh"

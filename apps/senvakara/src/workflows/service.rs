@@ -159,8 +159,8 @@ impl App {
         let Ok(plan) = plan(&o.graph, senvakara_app::catalog()) else {
             return "Fix the workflow's problems first (listed in the workflow panel).".into();
         };
-        // remove.sh may be an imported script (ADR-040): it is read before it runs.
-        if !super::review::pending(node).is_empty() {
+        // remove.sh or a command may be imported (ADR-040): it is read before it runs.
+        if senvakara_app::workflow::awaits_review(node) {
             return super::review::RUN_REASON.into();
         }
         if !plan.steps.iter().any(|s| s.id == node.id) {

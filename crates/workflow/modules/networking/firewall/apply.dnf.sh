@@ -26,6 +26,12 @@
 #   in every zone an interface may land in, and only then is it started.
 export LC_ALL=C
 
+# prepare.dnf.sh installed firewalld (stopped, disabled) before the guard.
+if ! command -v firewall-cmd >/dev/null 2>&1; then
+  echo "firewalld is not installed; prepare.dnf.sh did not install it, so nothing was changed." >&2
+  exit 3
+fi
+
 install -d -m 0700 "$SV_GUARD_DIR"
 if systemctl is-active --quiet firewalld; then echo active; else echo inactive; fi >"$SV_GUARD_DIR/was"
 if systemctl is-enabled --quiet firewalld 2>/dev/null; then echo enabled; else echo disabled; fi >"$SV_GUARD_DIR/was-enabled"
@@ -33,12 +39,6 @@ if [ -d /etc/firewalld ]; then
   cp -a /etc/firewalld "$SV_GUARD_DIR/etc-firewalld"
 else
   touch "$SV_GUARD_DIR/etc-firewalld.absent"
-fi
-
-if ! command -v firewall-cmd >/dev/null 2>&1; then
-  # The package may enable the unit on install (distribution presets); the
-  # rollback disables it again when it was not enabled before.
-  dnf -y -q install firewalld
 fi
 
 ssh_ports=$( { echo "$SV_SESSION_PORT"; { sshd -T 2>/dev/null || true; } | awk '$1 == "port" { print $2 }'; } | sort -un)
