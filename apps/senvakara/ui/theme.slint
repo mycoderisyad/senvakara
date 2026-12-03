@@ -42,6 +42,12 @@ export global Theme {
         #5bc4ae, #6fa8f5, #a58bf0, #e487b8, #ee9a62, #d9be5a, #86ce77, #5cc3dc,
     ];
     out property <color> tile-ink: #141729;
+    // Frame colours on the workflow canvas (WF-PROD-16), named by word in Rust (`groups.rs`,
+    // whose test reads this list): a frame is filled with its hue at low alpha, edged in it, and
+    // titled in `text`, so the colour never names the frame alone.
+    out property <[color]> frame-hues: [
+        #5bc4ae, #6fa8f5, #a58bf0, #e487b8, #ee9a62, #d9be5a, #86ce77, #a1a5b8,
+    ];
 
     // Type. Inter is bundled (OFL, `fonts/`); rank comes from tone first, then size, then weight.
     out property <string> sans: "Inter";
@@ -78,5 +84,9 @@ export global Theme {
 
     pure public function host-hue(index: int) -> color {
         return host-hues[Math.mod(Math.max(index, 0), 8)];
+    }
+
+    pure public function frame-hue(index: int) -> color {
+        return frame-hues[Math.mod(Math.max(index, 0), 8)];
     }
 }

@@ -1,0 +1,213 @@
+// The two dialogs of the "More" menu (WF-PROD-18, -19): rename the open workflow, and the
+// template gallery. Both are opened and closed by Rust through `Workflows.dialog`.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { DialogFrame } from "../../components/dialogs.slint";
+import { Button, Hint, Notice, TextField } from "../../components/widgets.slint";
+import { Workflows, WfTemplate } from "model.slint";
+
+export component RenameDialog inherits DialogFrame {
+    title: "Rename workflow";
+    panel-width: 440px;
+    take-focus: false;
+    dismissed => {
+        Workflows.dialog-close();
+    }
+
+    TextField {
+        label: "Workflow name";
+        text <=> Workflows.rename-text;
+        accepted => {
+            Workflows.rename-apply(self.text);
+        }
+        init => {
+            self.focus-input();
+        }
+    }
+
+    if Workflows.dialog-error != "": Notice {
+        kind: "danger";
+        text: Workflows.dialog-error;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-2;
+        Button {
+            text: "Cancel";
+            clicked => {
+                Workflows.dialog-close();
+            }
+        }
+
+        Button {
+            text: "Rename";
+            kind: "primary";
+            clicked => {
+                Workflows.rename-apply(Workflows.rename-text);
+            }
+        }
+    }
+}
+
+// One template: name, category and size, the one-line summary and the two ways to use it.
+component TemplateRow inherits Rectangle {
+    in property <WfTemplate> item;
+    in property <bool> current;
+    in property <bool> busy;
+    callback picked();
+    callback add();
+    callback create();
+
+    height: 116px;
+    border-radius: Theme.radius;
+    border-width: root.current ? 1px : 0px;
+    border-color: Theme.accent;
+    background: root.current ? Theme.surface-selected : Theme.surface-hover;
+    accessible-role: list-item;
+    accessible-label: root.item.name + ", " + root.item.category + ", " + root.item.size + ". " + root.item.summary;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.current;
+    accessible-action-default => {
+        root.picked();
+    }
+
+    TouchArea {
+        clicked => {
+            root.picked();
+        }
+    }
+
+    VerticalLayout {
+        padding: Theme.space-3;
+        spacing: Theme.space-2;
+
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            Text {
+                horizontal-stretch: 1;
+                text: root.item.name;
+                color: Theme.text;
+                font-size: Theme.text-body;
+                font-weight: Theme.weight-strong;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.item.category + " · " + root.item.size;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+            }
+        }
+
+        Text {
+            height: 32px;
+            text: root.item.summary;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-2;
+            Button {
+                text: "New workflow from this";
+                enabled: !root.busy;
+                clicked => {
+                    root.create();
+                }
+            }
+
+            Button {
+                text: "Add to this workflow";
+                kind: "primary";
+                enabled: !root.busy;
+                clicked => {
+                    root.add();
+                }
+            }
+        }
+    }
+}
+
+export component TemplatesDialog inherits DialogFrame {
+    title: "Templates";
+    panel-width: 620px;
+    take-focus: false;
+    dismissed => {
+        Workflows.dialog-close();
+    }
+
+    Hint {
+        text: Workflows.template-target;
+    }
+
+    if Workflows.dialog-error != "": Notice {
+        kind: "danger";
+        text: Workflows.dialog-error;
+    }
+
+    if Workflows.templates.length == 0: Hint {
+        text: "No templates are available.";
+    }
+
+    // Up and Down move along the list, Enter adds the one the arrows are on to this workflow;
+    // Tab reaches each row's two buttons. Esc closes (DialogFrame).
+    list := FocusScope {
+        height: Math.min(rows.preferred-height, 352px);
+        key-pressed(event) => {
+            if (event.text == Key.DownArrow) {
+                Workflows.template-index = Math.min(Workflows.template-index + 1, Workflows.templates.length - 1);
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                Workflows.template-index = Math.max(Workflows.template-index - 1, 0);
+                return accept;
+            }
+            if (event.text == Key.Return && !Workflows.dialog-busy && Workflows.template-index < Workflows.templates.length) {
+                Workflows.template-add(Workflows.templates[Workflows.template-index].id);
+                return accept;
+            }
+            return reject;
+        }
+        init => {
+            self.focus();
+        }
+
+        ScrollView {
+            rows := VerticalLayout {
+                alignment: start;
+                spacing: Theme.space-2;
+                for template[index] in Workflows.templates: TemplateRow {
+                    item: template;
+                    current: index == Workflows.template-index;
+                    busy: Workflows.dialog-busy;
+                    picked => {
+                        Workflows.template-index = index;
+                    }
+                    add => {
+                        Workflows.template-index = index;
+                        Workflows.template-add(template.id);
+                    }
+                    create => {
+                        Workflows.template-index = index;
+                        Workflows.template-new(template.id);
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        Button {
+            text: "Close";
+            clicked => {
+                Workflows.dialog-close();
+            }
+        }
+    }
+}

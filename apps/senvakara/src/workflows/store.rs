@@ -9,6 +9,7 @@ use senvakara_app::Workflow;
 use slint::{Model, SharedString};
 
 use super::geometry::View;
+use super::savestate::SaveState;
 use super::view::{Machine, Machines};
 use super::Open;
 use crate::run::{friendly_raw, run_state, when_text};
@@ -56,6 +57,8 @@ impl App {
             self.workflows_repo_clear();
             self.workflows_account_leave();
             self.workflows_watch_off();
+            // What an import or an export said belongs to the workflow it was about.
+            self.workflows_manage_forget();
         }
         *self.wf.open.borrow_mut() = pick.map(|w| {
             let v = w.graph.viewport;
@@ -64,7 +67,7 @@ impl App {
                 pan_y: v.y,
                 zoom: v.zoom.clamp(0.5, 2.0),
             });
-            self.with_view(|v| v.set_save_state("Saved on this PC.".into()));
+            self.workflows_set_save(&SaveState::Saved);
             Open {
                 id: w.id.clone(),
                 name: w.name.clone(),
@@ -326,7 +329,7 @@ impl App {
     }
 
     pub(super) fn workflows_schedule_save(self: &Rc<Self>) {
-        self.with_view(|w| w.set_save_state("Saving...".into()));
+        self.workflows_set_save(&SaveState::Saving);
         let app = Rc::downgrade(self);
         self.wf
             .save_timer
@@ -337,39 +340,69 @@ impl App {
             });
     }
 
-    /// Writes a pending change at once (before switching workflows).
-    fn workflows_flush(self: &Rc<Self>) {
+    /// Writes a pending change at once (before switching workflows or leaving the section).
+    pub(crate) fn workflows_flush(self: &Rc<Self>) {
         if self.wf.save_timer.running() {
             self.wf.save_timer.stop();
             self.workflows_save_now();
         }
     }
 
-    fn workflows_save_now(self: &Rc<Self>) {
-        let Some((id, name, mut graph)) = self
+    /// The window is closing: writes a pending change on this thread, because the backend
+    /// runtime ends with the process and a queued write could be lost. A failure cannot be
+    /// shown any more.
+    pub(crate) fn workflows_flush_on_exit(&self) {
+        if !self.wf.save_timer.running() {
+            return;
+        }
+        self.wf.save_timer.stop();
+        if let Some((id, name, graph)) = self.workflows_snapshot() {
+            let _ = self.backend.workflow_save(Some(id), name, &graph);
+        }
+    }
+
+    /// Retry on the save chip: one more write now, without waiting for the timer.
+    pub(super) fn workflows_save_retry(self: &Rc<Self>) {
+        self.wf.save_timer.stop();
+        self.workflows_set_save(&SaveState::Saving);
+        self.workflows_save_now();
+    }
+
+    /// The open workflow as it would be written now: id, name and graph with the view as the
+    /// user has it.
+    pub(super) fn workflows_snapshot(&self) -> Option<(String, String, Workflow)> {
+        let (id, name, mut graph) = self
             .wf
             .open
             .borrow()
             .as_ref()
-            .map(|o| (o.id.clone(), o.name.clone(), o.graph.clone()))
-        else {
-            return;
-        };
+            .map(|o| (o.id.clone(), o.name.clone(), o.graph.clone()))?;
         let v = self.wf.view.get();
         graph.viewport = Viewport {
             x: v.pan_x,
             y: v.pan_y,
             zoom: v.zoom,
         };
+        Some((id, name, graph))
+    }
+
+    fn workflows_save_now(self: &Rc<Self>) {
+        let Some((id, name, graph)) = self.workflows_snapshot() else {
+            return;
+        };
         let backend = self.backend.clone();
         self.run(
             async move { backend.workflow_save(Some(id), name, &graph) },
             |app, result| {
-                let text = match result {
-                    Ok(_) => "Saved on this PC.".to_string(),
-                    Err(error) => format!("Not saved: {}", crate::inventory::friendly(&error)),
+                // A newer change is already waiting: its own write reports the state.
+                if app.wf.save_timer.running() {
+                    return;
+                }
+                let state = match result {
+                    Ok(_) => SaveState::Saved,
+                    Err(error) => SaveState::Failed(crate::inventory::friendly(&error)),
                 };
-                app.with_view(|w| w.set_save_state(text.into()));
+                app.workflows_set_save(&state);
             },
         );
     }

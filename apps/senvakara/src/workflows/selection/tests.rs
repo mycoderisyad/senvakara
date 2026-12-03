@@ -148,6 +148,16 @@ fn retain_drops_deleted_nodes_and_a_connection_that_lost_an_end() {
 }
 
 #[test]
+fn a_selected_group_goes_once_its_frame_is_gone() {
+    let mut s = Selection::default();
+    s.select_group("g1");
+    s.retain_group(|id| id == "g1");
+    assert_eq!(s.group(), Some("g1"));
+    s.retain_group(|_| false);
+    assert!(s.is_empty());
+}
+
+#[test]
 fn a_plain_press_on_an_unselected_card_selects_it_alone_and_lifts_it() {
     let mut s = Selection::default();
     s.replace(["a", "b"]);

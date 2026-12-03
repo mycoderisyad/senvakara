@@ -27,6 +27,10 @@ pub enum Command {
     AutoLayout,
     /// Turns the Hand tool on or off: with it, a left drag pans.
     Hand,
+    /// Puts the selected nodes in a new frame (WF-PROD-16).
+    Group,
+    /// Removes the selected frame, or the frames of the selected nodes; the nodes stay.
+    Ungroup,
 }
 
 /// The command an id names, or None for an id this build does not know.
@@ -53,6 +57,8 @@ pub fn command(id: &str) -> Option<Command> {
         "nudge-down-far" => nudge(0.0, FAR),
         "auto-layout" => Some(Command::AutoLayout),
         "hand" => Some(Command::Hand),
+        "frame-selection" => Some(Command::Group),
+        "ungroup" => Some(Command::Ungroup),
         _ => None,
     }
 }
@@ -69,6 +75,8 @@ pub enum Gesture {
     Marquee,
     /// A new connection is being dragged from a card's handle.
     Link,
+    /// A frame is being resized from one of its handles; Slint draws it until the release.
+    Resize,
 }
 
 impl Gesture {
@@ -78,6 +86,7 @@ impl Gesture {
             "pan" => Gesture::Pan,
             "marquee" => Gesture::Marquee,
             "link" => Gesture::Link,
+            "resize" => Gesture::Resize,
             _ => Gesture::None,
         }
     }
@@ -92,7 +101,7 @@ mod tests {
     const KEYS: &str = include_str!("../../ui/screens/workflows/command-keys.slint");
 
     /// Every command id, in the order the shortcuts are listed.
-    const IDS: [&str; 20] = [
+    const IDS: [&str; 22] = [
         "select-all",
         "copy",
         "cut",
@@ -113,6 +122,8 @@ mod tests {
         "nudge-down-far",
         "auto-layout",
         "hand",
+        "frame-selection",
+        "ungroup",
     ];
 
     /// (keys, command ids called) of every `KeyBinding` in the shortcut file.
@@ -193,6 +204,8 @@ mod tests {
             ("Shift+DownArrow", "nudge-down-far"),
             ("Control+L", "auto-layout"),
             ("H", "hand"),
+            ("Control+G", "frame-selection"),
+            ("Control+Shift+G", "ungroup"),
         ] {
             assert_eq!(by_keys.get(keys).map(String::as_str), Some(id), "{keys}");
         }
@@ -212,7 +225,8 @@ mod tests {
         assert_eq!(Gesture::of("pan"), Gesture::Pan);
         assert_eq!(Gesture::of("marquee"), Gesture::Marquee);
         assert_eq!(Gesture::of("link"), Gesture::Link);
+        assert_eq!(Gesture::of("resize"), Gesture::Resize);
         assert_eq!(Gesture::of(""), Gesture::None);
-        assert_eq!(Gesture::of("resize"), Gesture::None);
+        assert_eq!(Gesture::of("rotate"), Gesture::None);
     }
 }

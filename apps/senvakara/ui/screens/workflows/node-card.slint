@@ -3,7 +3,7 @@
 // Shift), releases (with Alt) and link drags to the Workflows global. While Rust has it lifted,
 // the card follows the pointer through `WfCanvas.drag-dx/dy` alone, so a move does not call Rust
 // for the card (WF-PROD-10). A middle press, or a left press with Space held or the Hand tool on,
-// pans the canvas instead (ADR-039).
+// pans the canvas instead (ADR-039). A right press asks for the card's menu (WF-PROD-14).
 
 import { Theme } from "../../theme.slint";
 import { Icon } from "../../components/controls.slint";
@@ -19,6 +19,8 @@ export component NodeCard inherits Rectangle {
     private property <bool> pans: WfCanvas.space-held || WfCanvas.hand;
     // Pressed: the canvas takes keyboard focus so Delete and the arrows reach it.
     callback grabbed();
+    // A right press, at canvas (x, y): Rust selects the card unless it is already selected.
+    callback menu-asked(x: length, y: length);
 
     // Only a lifted card reads the drag offset, so a drag re-evaluates no other card.
     x: node.lifted ? node.x + WfCanvas.drag-dx : node.x;
@@ -51,6 +53,8 @@ export component NodeCard inherits Rectangle {
                 } else if event.button == PointerEventButton.left {
                     WfCanvas.gesture = "drag";
                     Workflows.node-pressed(node.id, event.modifiers.control, event.modifiers.shift);
+                } else if event.button == PointerEventButton.right {
+                    root.menu-asked(root.x + self.mouse-x, root.y + self.mouse-y);
                 }
             } else if event.kind == PointerEventKind.up {
                 if WfCanvas.gesture == "pan" {

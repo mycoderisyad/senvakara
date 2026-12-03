@@ -1,5 +1,6 @@
 //! What the pointer does with the cards: pressing (with Ctrl or Shift), dragging and dropping
-//! them, and dragging a new connection from a card's handle. The empty canvas is in `area.rs`.
+//! them, dragging a frame by its title bar with what it holds (WF-PROD-16), and dragging a new
+//! connection from a card's handle. The empty canvas is in `area.rs`.
 //!
 //! A card drag runs in Slint (WF-PROD-10): the press lifts the selected cards, each move only
 //! changes `WfCanvas.drag-dx/dy`, which the lifted cards add to their position, and Rust redraws
@@ -15,6 +16,7 @@ use slint::{Model, SharedString};
 
 use super::edit;
 use super::geometry::{node_rect, out_port, visible_curve, View};
+use super::groups;
 use super::selection::Press;
 use super::snap::drop_offset;
 use crate::{App, WfEdge};
@@ -27,7 +29,11 @@ const LIVE_EVERY: Duration = Duration::from_millis(33);
 #[derive(Debug, Default)]
 pub(super) struct Drag {
     lifted: Vec<String>,
-    /// The card that was pressed: it lands on the grid, the others keep their distance to it.
+    /// Frames being dragged by a title bar, with the frames inside them; `lifted` then holds
+    /// their nodes, decided at the press (WF-PROD-16).
+    frames: Vec<String>,
+    /// The card or frame that was pressed: it lands on the grid, the others keep their distance
+    /// to it.
     anchor: String,
     /// A release without a move selects the pressed card alone (see [`Press::collapse`]).
     collapse: bool,
@@ -48,6 +54,10 @@ impl Drag {
 
     pub(super) fn is_lifted(&self, id: &str) -> bool {
         self.lifted.iter().any(|l| l == id)
+    }
+
+    pub(super) fn is_frame_lifted(&self, id: &str) -> bool {
+        self.frames.iter().any(|f| f == id)
     }
 
     /// How far node `id` is drawn from where the graph has it, in world units at `zoom`.
@@ -120,36 +130,63 @@ impl App {
         let offset = self.with_canvas(|c| (c.get_drag_dx(), c.get_drag_dy()));
         let drag = self.wf.drag.take();
         self.workflows_drag_reset();
-        if drag.lifted.is_empty() {
+        if drag.lifted.is_empty() && drag.frames.is_empty() {
             return;
         }
         if let Some((dx, dy)) = offset.filter(|&(dx, dy)| dx != 0.0 || dy != 0.0) {
             let zoom = self.wf.view.get().zoom;
             let anchor = self.wf.open.borrow().as_ref().and_then(|o| {
-                o.graph
-                    .node(&drag.anchor)
-                    .or_else(|| o.graph.node(&drag.lifted[0]))
-                    .map(|n| (n.x, n.y))
+                let node = |id: &str| o.graph.node(id).map(|n| (n.x, n.y));
+                node(&drag.anchor)
+                    .or_else(|| groups::group(&o.graph, &drag.anchor).map(|g| (g.x, g.y)))
+                    .or_else(|| drag.lifted.first().and_then(|id| node(id)))
             });
             let (dx, dy) = drop_offset(anchor.unwrap_or_default(), (dx / zoom, dy / zoom), free);
-            self.workflows_edit(|wf| {
-                for id in &drag.lifted {
-                    if let Some((x, y)) = wf.node(id).map(|n| (n.x, n.y)) {
-                        edit::move_node(wf, id, x + dx, y + dy);
-                    }
-                }
-            });
+            let lift = groups::Lift {
+                frames: drag.frames.clone(),
+                nodes: drag.lifted.clone(),
+            };
+            self.workflows_edit(|wf| groups::shift(wf, &lift, dx, dy));
         } else if drag.collapse {
             self.workflows_change_selection(|selection| selection.only(&drag.anchor));
         }
         self.workflows_redraw(&drag.lifted);
+        self.workflows_fill_frames(false);
     }
 
-    /// The press was taken away mid-drag: the cards go back where they were.
+    /// The press was taken away mid-drag: the cards and frames go back where they were.
     pub(super) fn workflows_drag_cancel(&self) {
-        let ids = self.wf.drag.take().lifted;
+        let drag = self.wf.drag.take();
         self.workflows_drag_reset();
-        self.workflows_redraw(&ids);
+        self.workflows_redraw(&drag.lifted);
+        if !drag.frames.is_empty() {
+            self.workflows_fill_frames(false);
+        }
+    }
+
+    /// A frame's title bar was pressed: the frame is selected alone and lifted with the frames
+    /// inside it and the nodes they hold, as they stand now (ADR-040), for a drag.
+    pub(super) fn workflows_frame_lift(self: &Rc<Self>, id: &str) {
+        let lift = self
+            .wf
+            .open
+            .borrow()
+            .as_ref()
+            .map(|o| groups::lift(&o.graph, id))
+            .unwrap_or_default();
+        if lift.frames.is_empty() {
+            return;
+        }
+        self.workflows_change_selection(|selection| selection.select_group(id));
+        *self.wf.drag.borrow_mut() = Drag {
+            lifted: lift.nodes.clone(),
+            frames: lift.frames,
+            anchor: id.to_string(),
+            ..Drag::default()
+        };
+        self.workflows_drag_reset();
+        self.workflows_redraw(&lift.nodes);
+        self.workflows_fill_frames(false);
     }
 
     fn workflows_drag_reset(&self) {

@@ -16,6 +16,43 @@ use crate::{App, KeyValue, Pane, Pending, Question, TabInfo};
 /// Steps listed one by one in the confirmation; more are counted.
 const LISTED_STEPS: usize = 12;
 
+/// What decides whether Run can be pressed.
+struct RunFacts {
+    problems: usize,
+    /// Nodes with an imported script the user has not marked reviewed.
+    unreviewed: usize,
+    /// Steps of the plan; `None` when there is no plan.
+    steps: Option<usize>,
+    needs_root: bool,
+    has_sudo: bool,
+}
+
+/// Why a run is refused, or "" when it can start. The first thing wrong is the one said.
+fn run_reason(facts: &RunFacts) -> String {
+    if facts.problems > 0 {
+        return format!(
+            "Fix {} before a run (listed in the inspector).",
+            if facts.problems == 1 {
+                "1 problem".to_string()
+            } else {
+                format!("{} problems", facts.problems)
+            }
+        );
+    }
+    // Imported scripts come before the plan: they must be read whatever the plan would do.
+    if facts.unreviewed > 0 {
+        return super::review::RUN_REASON.to_string();
+    }
+    match facts.steps {
+        None => String::new(),
+        Some(0) => "Add a step that runs on a host or device.".into(),
+        Some(_) if facts.needs_root && !facts.has_sudo => {
+            "Enter the sudo password in the workflow panel: some steps run as root.".into()
+        }
+        Some(_) => String::new(),
+    }
+}
+
 impl App {
     /// The sudo password typed for the next run.
     pub(super) fn workflows_sudo(self: &Rc<Self>, text: &str) {
@@ -31,26 +68,21 @@ impl App {
 
     /// Why Run cannot be pressed, or "" when it can.
     pub(super) fn workflows_run_reason(&self, problems: usize) -> String {
-        if problems > 0 {
-            return format!(
-                "Fix {} before a run (listed in the inspector).",
-                if problems == 1 {
-                    "1 problem".to_string()
-                } else {
-                    format!("{problems} problems")
-                }
-            );
-        }
-        let Some(plan) = self.workflows_plan() else {
-            return String::new();
-        };
-        if plan.steps.is_empty() {
-            return "Add a step that runs on a host or device.".into();
-        }
-        if plan.needs_root() && self.wf.sudo.borrow().is_none() {
-            return "Enter the sudo password in the workflow panel: some steps run as root.".into();
-        }
-        String::new()
+        let unreviewed = self
+            .wf
+            .open
+            .borrow()
+            .as_ref()
+            .map_or(0, |o| super::review::unreviewed_nodes(&o.graph));
+        let plan = self.workflows_plan();
+        run_reason(&RunFacts {
+            problems,
+            unreviewed,
+            // `None`: the plan could not be made, which the problems already explain.
+            steps: plan.as_ref().map(|p| p.steps.len()),
+            needs_root: plan.as_ref().is_some_and(Plan::needs_root),
+            has_sudo: self.wf.sudo.borrow().is_some(),
+        })
     }
 
     fn machine_name(&self, binding: &Binding) -> String {
@@ -206,6 +238,12 @@ impl App {
     /// The user confirmed: save, then open a run tab. The sudo password is handed to the run
     /// and forgotten here.
     pub(crate) fn workflows_start(self: &Rc<Self>) {
+        // Asked again: nothing may have changed since the question, but a run never starts on
+        // a reason that holds (imported scripts not reviewed, ADR-040).
+        let problems = self.wf.problems.borrow().len();
+        if !self.workflows_run_reason(problems).is_empty() {
+            return;
+        }
         let Some(plan) = self.workflows_plan() else {
             return;
         };
@@ -282,5 +320,83 @@ impl App {
         self.with_view(|v| v.set_sudo_text("".into()));
         self.workflows_refresh(false);
         self.select(self.tabs.row_count() as i32 - 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ready() -> RunFacts {
+        RunFacts {
+            problems: 0,
+            unreviewed: 0,
+            steps: Some(2),
+            needs_root: false,
+            has_sudo: false,
+        }
+    }
+
+    #[test]
+    fn a_workflow_that_is_ready_has_no_reason() {
+        assert_eq!(run_reason(&ready()), "");
+    }
+
+    #[test]
+    fn imported_scripts_must_be_reviewed_before_a_run() {
+        let facts = RunFacts {
+            unreviewed: 1,
+            ..ready()
+        };
+        assert!(run_reason(&facts).starts_with("Review the custom scripts first"));
+        // Not even a missing sudo password is asked for until they are read.
+        let facts = RunFacts {
+            needs_root: true,
+            ..facts
+        };
+        assert!(run_reason(&facts).starts_with("Review the custom scripts first"));
+    }
+
+    #[test]
+    fn problems_come_before_scripts_and_scripts_before_the_plan() {
+        let facts = RunFacts {
+            problems: 2,
+            unreviewed: 1,
+            steps: Some(0),
+            ..ready()
+        };
+        assert!(run_reason(&facts).starts_with("Fix 2 problems"));
+        let facts = RunFacts {
+            problems: 1,
+            ..ready()
+        };
+        assert!(run_reason(&facts).starts_with("Fix 1 problem before"));
+        let facts = RunFacts {
+            steps: Some(0),
+            ..ready()
+        };
+        assert_eq!(
+            run_reason(&facts),
+            "Add a step that runs on a host or device."
+        );
+    }
+
+    #[test]
+    fn root_steps_need_the_sudo_password_and_no_plan_says_nothing() {
+        let facts = RunFacts {
+            needs_root: true,
+            ..ready()
+        };
+        assert!(run_reason(&facts).starts_with("Enter the sudo password"));
+        let facts = RunFacts {
+            has_sudo: true,
+            ..facts
+        };
+        assert_eq!(run_reason(&facts), "");
+        let facts = RunFacts {
+            steps: None,
+            ..ready()
+        };
+        assert_eq!(run_reason(&facts), "");
     }
 }

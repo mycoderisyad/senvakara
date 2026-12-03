@@ -65,6 +65,13 @@ impl App {
         if !stepped {
             return;
         }
+        let frames: HashSet<String> = self
+            .wf
+            .open
+            .borrow()
+            .as_ref()
+            .map(|o| o.graph.groups.iter().map(|g| g.id.clone()).collect())
+            .unwrap_or_default();
         let (nodes, edges): (HashSet<String>, HashSet<(String, String)>) = {
             let open = self.wf.open.borrow();
             let graph = open.as_ref().map(|o| &o.graph);
@@ -86,6 +93,7 @@ impl App {
             let mut selection = self.wf.selected.borrow_mut();
             selection.retain(|id| nodes.contains(id));
             selection.retain_edge(|from, to| edges.contains(&(from.to_string(), to.to_string())));
+            selection.retain_group(|id| frames.contains(id));
         }
         self.workflows_repo_forget_stale();
         self.workflows_error("");

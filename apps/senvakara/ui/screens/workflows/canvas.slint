@@ -2,13 +2,17 @@
 // Rust, already multiplied by the zoom, because the software renderer cannot scale elements.
 // Drag a card to move it (with every selected card); drag on empty canvas to draw a marquee;
 // Space+drag, the middle button or the Hand tool pan; drag from the handle on a card's right
-// edge onto another card to connect them. Shortcuts are in `command-keys.slint`.
+// edge onto another card to connect them. Frames are drawn behind the connections and cards
+// (`frame.slint`). A right press, the Menu key or Shift+F10 opens the menu of what is under the
+// pointer or selected (`menu.slint`). Shortcuts are in `command-keys.slint`.
 
 import { Theme } from "../../theme.slint";
 import { Button } from "../../components/widgets.slint";
 import { WfCanvas, Workflows } from "model.slint";
 import { NodeCard } from "node-card.slint";
 import { CommandKeys } from "command-keys.slint";
+import { FrameBox } from "frame.slint";
+import { MenuPanel } from "menu.slint";
 
 export component WorkflowCanvas inherits Rectangle {
     // Where the marquee started, in canvas pixels.
@@ -16,6 +20,14 @@ export component WorkflowCanvas inherits Rectangle {
     private property <length> start-y;
     // A pan starts with a middle press, or a left press while Space is held or the Hand tool on.
     private property <bool> panning-tool: WfCanvas.space-held || WfCanvas.hand;
+
+    // Rust builds the menu for what was pressed and says where; x < 0 places it beside the
+    // selection (Menu key, Shift+F10).
+    function open-menu(target: string, id: string, x: length, y: length) {
+        if Workflows.menu-open(target, id, x, y) {
+            menu.show();
+        }
+    }
 
     background: Theme.shell;
     clip: true;
@@ -34,6 +46,9 @@ export component WorkflowCanvas inherits Rectangle {
         pointer-in: area.has-hover;
         pointer-x: area.mouse-x;
         pointer-y: area.mouse-y;
+        menu-asked => {
+            root.open-menu("selection", "", -1px, -1px);
+        }
     }
 
     // Empty canvas: a left drag draws a marquee (Rust hit-tests it once, on release), a click
@@ -57,6 +72,8 @@ export component WorkflowCanvas inherits Rectangle {
                     WfCanvas.marquee-y = self.mouse-y;
                     WfCanvas.marquee-w = 0;
                     WfCanvas.marquee-h = 0;
+                } else if event.button == PointerEventButton.right {
+                    root.open-menu("canvas", "", self.mouse-x, self.mouse-y);
                 }
             } else if event.kind == PointerEventKind.up {
                 if WfCanvas.gesture == "marquee" && event.button == PointerEventButton.left {
@@ -117,6 +134,19 @@ export component WorkflowCanvas inherits Rectangle {
         width: parent.width;
         height: 1px;
         background: Theme.ground;
+    }
+
+    // Frames, larger first, behind the connections and cards; only their title bars take the
+    // pointer (WF-PROD-16).
+    for frame in Workflows.frames: FrameBox {
+        frame: frame;
+        zoom: Workflows.zoom;
+        grabbed => {
+            keys.focus();
+        }
+        menu-asked(x, y) => {
+            root.open-menu("frame", frame.id, x, y);
+        }
     }
 
     // Each connection is one Path placed on the box that holds the piece of its curve inside
@@ -194,6 +224,9 @@ export component WorkflowCanvas inherits Rectangle {
         grabbed => {
             keys.focus();
         }
+        menu-asked(x, y) => {
+            root.open-menu("node", node.id, x, y);
+        }
     }
 
     // The marquee: a thin accent outline over a faint wash, over the cards it touches.
@@ -269,6 +302,29 @@ export component WorkflowCanvas inherits Rectangle {
                     Workflows.command("auto-layout");
                     keys.focus();
                 }
+            }
+        }
+    }
+
+    // The menu (WF-PROD-14), kept inside the canvas.
+    menu := PopupWindow {
+        x: Math.max(0px, Math.min(Workflows.menu-x, root.width - panel.width - Theme.space-2));
+        y: Math.max(0px, Math.min(Workflows.menu-y, root.height - panel.height - Theme.space-2));
+        width: panel.width;
+        height: panel.height;
+        close-policy: close-on-click-outside;
+
+        // The canvas takes the focus back before the pop-up closes (closing destroys this
+        // panel and drops whatever its handler does after that).
+        panel := MenuPanel {
+            run(id) => {
+                Workflows.menu-run(id);
+                keys.focus();
+                menu.close();
+            }
+            dismissed => {
+                keys.focus();
+                menu.close();
             }
         }
     }

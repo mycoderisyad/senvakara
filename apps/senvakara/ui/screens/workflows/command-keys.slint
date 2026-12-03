@@ -1,5 +1,5 @@
-// The shortcuts of the canvas and the Outline (WF-PROD-12). Each key combination is declared once
-// and calls `Workflows.command(id)`; Rust turns the id into the action (`commands.rs`, whose test
+// The shortcuts of the canvas and the Outline (WF-PROD-12; frames WF-PROD-16, the menu WF-PROD-14).
+// Each key combination is declared once and calls `Workflows.command(id)`; Rust turns the id into the action (`commands.rs`, whose test
 // reads this file). The bindings only reach keys while focus is inside this scope, so text fields
 // elsewhere keep their own Ctrl+C, Ctrl+V and Ctrl+Z. Space is held for a pan (`WfCanvas.space-held`);
 // it is let go on release, when focus leaves and on pointer-up.
@@ -13,8 +13,15 @@ export component CommandKeys inherits FocusScope {
     in property <length> pointer-y;
     // False in the Outline: the arrows, the Hand tool and Space only make sense on the canvas.
     in property <bool> canvas: true;
+    // The Menu key or Shift+F10 asked for the menu of the selection (WF-PROD-14). Not a
+    // `KeyBinding`: it opens a pop-up of the view, not a command.
+    callback menu-asked();
 
     key-pressed(event) => {
+        if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+            root.menu-asked();
+            return accept;
+        }
         if root.canvas && event.text == " " && !event.modifiers.control && !event.modifiers.shift {
             WfCanvas.space-held = true;
             return accept;
@@ -195,6 +202,20 @@ export component CommandKeys inherits FocusScope {
         enabled: root.canvas;
         activated => {
             Workflows.command("hand");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + G);
+        activated => {
+            Workflows.command("frame-selection");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + Shift + G);
+        activated => {
+            Workflows.command("ungroup");
         }
     }
 

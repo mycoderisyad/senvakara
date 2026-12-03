@@ -21,6 +21,9 @@ export global Confirm {
 export component DialogFrame inherits Rectangle {
     in property <string> title;
     in property <length> panel-width: 480px;
+    // A dialog with its own field or list to focus (rename, templates) sets this to false and
+    // focuses it itself; the frame would otherwise take the focus last.
+    in property <bool> take-focus: true;
     callback dismissed();
 
     background: #00000099;
@@ -73,7 +76,9 @@ export component DialogFrame inherits Rectangle {
     }
 
     init => {
-        scope.focus();
+        if (root.take-focus) {
+            scope.focus();
+        }
     }
 }
 

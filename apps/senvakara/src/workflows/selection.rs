@@ -152,8 +152,7 @@ impl Selection {
     }
 }
 
-// Groups arrive with frames (WF-PROD-16); until then only the tests select one.
-#[allow(dead_code)]
+// A group is a frame on the canvas (WF-PROD-16); it is selected on its own.
 impl Selection {
     /// Selects this group and nothing else.
     pub fn select_group(&mut self, id: &str) {
@@ -163,6 +162,14 @@ impl Selection {
 
     pub fn group(&self) -> Option<&str> {
         self.group.as_deref()
+    }
+
+    /// Drops the selected group when `exists` says it is no longer in the graph (after an
+    /// ungroup or an undo).
+    pub fn retain_group(&mut self, exists: impl Fn(&str) -> bool) {
+        if self.group.as_deref().is_some_and(|g| !exists(g)) {
+            self.group = None;
+        }
     }
 }
 

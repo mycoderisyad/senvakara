@@ -85,6 +85,33 @@ impl App {
         wire!(on_watch_toggled, |app, on| app.workflows_watch_toggle(on));
         wire!(on_watch_picked, |app, index| app
             .workflows_watch_pick(index));
+        // workflow management
+        wire!(on_manage_open, |app| app.workflows_manage_open());
+        wire!(on_manage, |app, id| app.workflows_manage(&id));
+        wire!(on_save_retry, |app| app.workflows_save_retry());
+        wire!(on_rename_apply, |app, text| app
+            .workflows_rename_apply(&text));
+        wire!(on_dialog_close, |app| app.workflows_dialog_close());
+        wire!(on_template_add, |app, id| app.workflows_template_add(&id));
+        wire!(on_template_new, |app, id| app.workflows_template_new(&id));
+        wire!(on_note_dismiss, |app| app.workflows_note(""));
+        wire!(on_import_note_dismiss, |app, index| app
+            .workflows_import_note_dismiss(index));
+        wire!(on_script_reviewed, |app, file| app
+            .workflows_script_reviewed(&file));
+        // canvas menu and frames (WF-PROD-14, WF-PROD-16, WF-PROD-20)
+        wire!(on_menu_open, |app, target, id, x, y| app
+            .workflows_menu_open(&target, &id, x, y));
+        wire!(on_menu_run, |app, id| app.workflows_menu_run(&id));
+        wire!(on_frame_pressed, |app, id| app.workflows_frame_lift(&id));
+        wire!(on_frame_resized, |app, id, hx, hy, dx, dy, free| app
+            .workflows_frame_resize(&id, (hx, hy), (dx, dy), free));
+        wire!(on_frame_title, |app, id, text, typing| app
+            .workflows_frame_title(&id, &text, typing));
+        wire!(on_frame_color, |app, id, color| app
+            .workflows_frame_color(&id, color));
+        wire!(on_pick_frame, |app, id| app.workflows_pick_frame(&id));
+        // end of canvas menu and frames
     }
 
     /// Connects the callbacks of the `WfCanvas` global: the card drag (WF-PROD-10).

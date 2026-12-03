@@ -148,6 +148,7 @@ impl App {
         self.workflows_fill_sel_edge(&view);
         self.workflows_fill_grid();
         self.workflows_fill_inspector(inspector);
+        self.workflows_fill_frames(inspector);
         self.workflows_fill_watch();
         self.workflows_fill_undo();
     }
@@ -175,6 +176,7 @@ impl App {
         });
         self.workflows_fill_sel_edge(&view);
         self.workflows_fill_grid();
+        self.workflows_fill_frames(false);
     }
 
     /// Draws the selected connection highlighted over the others, or nothing.

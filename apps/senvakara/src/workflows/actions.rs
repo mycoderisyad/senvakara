@@ -1,5 +1,6 @@
 //! What the canvas commands do (WF-PROD-12, WF-PROD-13): select all, delete, nudge, copy, cut,
-//! paste, duplicate, Esc, rename and the Hand tool, each on the whole selection. A shortcut, a
+//! paste, duplicate, Esc, rename, the Hand tool and framing (WF-PROD-16), each on the whole
+//! selection. A shortcut, a
 //! toolbar button and the Outline all arrive here through `Workflows.command(id)`.
 
 use std::collections::HashSet;
@@ -20,6 +21,13 @@ const PASTE_OFFSET: f32 = 32.0;
 pub(super) struct Clipboard {
     fragment: Option<Fragment>,
     pasted: u32,
+}
+
+impl Clipboard {
+    /// Nothing was copied yet: Paste says why it cannot be used.
+    pub(super) fn is_empty(&self) -> bool {
+        self.fragment.is_none()
+    }
 }
 
 impl App {
@@ -51,6 +59,8 @@ impl App {
             Command::Hand => {
                 self.with_canvas(|c| c.set_hand(!c.get_hand()));
             }
+            Command::Group => self.workflows_frame_selection(),
+            Command::Ungroup => self.workflows_ungroup(),
         }
     }
 
@@ -80,8 +90,12 @@ impl App {
     }
 
     /// Deletes the selected nodes with their connections as one change, or the selected
-    /// connection.
+    /// connection, or the selected frame alone (its nodes stay).
     pub(super) fn workflows_delete_selection(self: &Rc<Self>) {
+        if self.wf.selected.borrow().group().is_some() {
+            self.workflows_ungroup();
+            return;
+        }
         let (ids, edge) = {
             let selection = self.wf.selected.borrow();
             (
@@ -219,7 +233,8 @@ impl App {
         match gesture {
             Gesture::Drag => self.workflows_drag_cancel(),
             Gesture::Pan => self.workflows_pan_cancel(),
-            Gesture::Marquee => {}
+            // Slint draws a resize until the release, and stops once the gesture is cleared.
+            Gesture::Marquee | Gesture::Resize => {}
             Gesture::Link => self.with_view(|v| v.set_preview(WfEdge::default())),
             Gesture::None => {
                 if !self.wf.selected.borrow().is_empty() {
@@ -229,9 +244,10 @@ impl App {
         }
     }
 
-    /// F2: shows the inspector and puts the cursor in the selected node's title field.
+    /// F2: shows the inspector and puts the cursor in the selected node's or frame's title
+    /// field.
     fn workflows_rename_focus(&self) {
-        if self.workflows_selected().is_empty() {
+        if self.workflows_selected().is_empty() && self.wf.selected.borrow().group().is_none() {
             return;
         }
         self.with_view(|v| {

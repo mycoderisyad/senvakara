@@ -1,0 +1,159 @@
+// The canvas and Outline menu (WF-PROD-14): the body of one styled pop-up whose items Rust builds
+// for what was right-clicked or had the Menu key (`menu.rs`). A themed `PopupWindow` instead of
+// `ContextMenuArea`: in Slint 1.19 on Windows the latter is a native Win32 menu (muda), outside
+// the theme and outside the item tree that the Slint MCP server and the accessibility tree show.
+//
+// Up and Down move between items, Enter or Space runs one, Esc closes. A disabled item can be
+// reached but not run, and says why under its label and in its accessible description.
+
+import { Theme } from "../../theme.slint";
+import { Icon } from "../../components/controls.slint";
+import { Workflows, WfMenuItem } from "model.slint";
+
+component MenuEntry inherits VerticalLayout {
+    in property <WfMenuItem> item;
+    in property <bool> first;
+    in property <bool> current;
+    callback run();
+    callback hovered();
+
+    if root.item.divider && !root.first: Rectangle {
+        height: 9px;
+        Rectangle {
+            y: 4px;
+            height: 1px;
+            background: Theme.hairline;
+        }
+    }
+
+    Rectangle {
+        height: root.item.reason == "" ? 32px : 48px;
+        border-radius: Theme.radius-small;
+        border-width: root.current ? 1px : 0px;
+        border-color: Theme.accent;
+        background: touch.pressed && root.item.enabled ? Theme.surface-selected : touch.has-hover || root.current ? Theme.surface-hover : transparent;
+        accessible-role: button;
+        accessible-label: root.item.label;
+        accessible-description: root.item.reason;
+        accessible-enabled: root.item.enabled;
+        accessible-checkable: root.item.checked;
+        accessible-checked: root.item.checked;
+        accessible-action-default => {
+            if root.item.enabled {
+                root.run();
+            }
+        }
+
+        touch := TouchArea {
+            mouse-cursor: root.item.enabled ? MouseCursor.pointer : MouseCursor.default;
+            changed has-hover => {
+                if self.has-hover {
+                    root.hovered();
+                }
+            }
+            clicked => {
+                if root.item.enabled {
+                    root.run();
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: Theme.space-2;
+            padding-right: Theme.space-2;
+            spacing: Theme.space-2;
+
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: root.item.label;
+                    color: !root.item.enabled ? Theme.text-faint : root.item.danger ? Theme.danger : Theme.text;
+                    font-size: Theme.text-body;
+                    overflow: elide;
+                }
+
+                if root.item.reason != "": Text {
+                    text: root.item.reason;
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+            }
+
+            // The current choice of a set: a check mark, not a colour.
+            if root.item.checked: VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: @image-url("../../icons/check.svg");
+                    tint: Theme.accent;
+                }
+            }
+        }
+    }
+}
+
+export component MenuPanel inherits Rectangle {
+    // Runs an item: the owner calls `Workflows.menu-run` and then closes the pop-up, in that order
+    // (closing destroys this panel, and a callback called after that is dropped).
+    callback run(id: string);
+    callback dismissed();
+    private property <int> current: 0;
+    private property <int> count: Workflows.menu-items.length;
+
+    width: 280px;
+    height: rows.preferred-height;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.hairline-strong;
+    background: Theme.surface;
+    drop-shadow-blur: 30px;
+    drop-shadow-offset-y: 12px;
+    drop-shadow-color: #00000059;
+    accessible-role: list;
+    accessible-label: Workflows.menu-label;
+
+    init => {
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.DownArrow {
+                root.current = Math.mod(root.current + 1, Math.max(root.count, 1));
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.current = Math.mod(root.current - 1 + root.count, Math.max(root.count, 1));
+                return accept;
+            }
+            if event.text == Key.Return || event.text == " " {
+                if root.current < root.count && Workflows.menu-items[root.current].enabled {
+                    root.run(Workflows.menu-items[root.current].id);
+                }
+                return accept;
+            }
+            if event.text == Key.Escape {
+                root.dismissed();
+                return accept;
+            }
+            reject
+        }
+
+        rows := VerticalLayout {
+            padding: Theme.space-1;
+            for item[i] in Workflows.menu-items: MenuEntry {
+                item: item;
+                first: i == 0;
+                current: i == root.current;
+                run => {
+                    root.run(item.id);
+                }
+                hovered => {
+                    root.current = i;
+                }
+            }
+        }
+    }
+}

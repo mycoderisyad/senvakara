@@ -121,6 +121,11 @@ impl App {
         else {
             return;
         };
+        // A health check runs health.sh from the node, which may be an imported script (ADR-040):
+        // no check, from the section, a watch round or a button, before the scripts are read.
+        if super::review::unreviewed_nodes(&graph) > 0 {
+            return;
+        }
         if !self.wf.health_busy.borrow_mut().insert(host.clone()) {
             return;
         }
@@ -252,6 +257,10 @@ impl App {
                 false,
             );
         };
+        // remove.sh may be an imported script (ADR-040): it is read before it runs.
+        if !super::review::pending(node).is_empty() {
+            return (super::review::RUN_REASON.into(), false);
+        }
         let Some(step) = plan.steps.iter().find(|s| s.id == node.id) else {
             return ("Connect this node to an SSH host first.".into(), false);
         };

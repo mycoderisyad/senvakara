@@ -10,8 +10,13 @@ import { WorkflowCanvas } from "workflows/canvas.slint";
 import { ModulePalette } from "workflows/palette.slint";
 import { WorkflowOutline } from "workflows/outline.slint";
 import { WorkflowInspector } from "workflows/inspector.slint";
+import { SaveChip, ManageMenu, NoteBar } from "workflows/manage.slint";
+import { RenameDialog, TemplatesDialog } from "workflows/manage-dialogs.slint";
+import { WfManageItem, WfTemplate } from "workflows/model.slint";
 
 export { GithubAccount, WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl }
+// workflow management (WF-PROD-17, -18, -19): the dialogs are drawn by the main window.
+export { WfManageItem, WfTemplate, RenameDialog, TemplatesDialog }
 
 export component WorkflowsPage inherits VerticalLayout {
     // The width the page has, given by the screen (see `HomeScreen.window-width`).
@@ -36,7 +41,7 @@ export component WorkflowsPage inherits VerticalLayout {
         }
 
         if Workflows.names.length > 0: Select {
-            preferred-width: 260px;
+            preferred-width: root.cramped ? 190px : 260px;
             max-width: 260px;
             horizontal-stretch: 0;
             label: "Workflow";
@@ -47,6 +52,8 @@ export component WorkflowsPage inherits VerticalLayout {
             }
         }
 
+        if Workflows.open: SaveChip { }
+
         if Workflows.open: Segmented {
             width: root.tight ? 140px : root.snug ? 164px : 190px;
             items: [{ id: "canvas", label: "Canvas" }, { id: "outline", label: "Outline" }];
@@ -56,13 +63,10 @@ export component WorkflowsPage inherits VerticalLayout {
             }
         }
 
-        if Workflows.open: Button {
-            text: root.cramped ? "Baseline" : root.snug ? "VPS baseline" : "Add VPS baseline";
-            kind: "ghost";
-            clicked => {
-                Workflows.add-template("vps_baseline");
-            }
-        }
+        // Rename, duplicate, templates, import, export and delete; Templates holds the VPS
+        // baseline that used to have a button here. Always there: Import and Templates work
+        // before the first workflow exists, and the others say why they cannot.
+        ManageMenu { }
 
         Rectangle {
             horizontal-stretch: 1;
@@ -150,6 +154,13 @@ export component WorkflowsPage inherits VerticalLayout {
             kind: "danger";
             text: Workflows.error;
         }
+    }
+
+    if Workflows.note != "": HorizontalLayout {
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        padding-bottom: Theme.space-2;
+        NoteBar { }
     }
 
     if !Workflows.open: VerticalLayout {
