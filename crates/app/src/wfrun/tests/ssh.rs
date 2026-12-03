@@ -7,12 +7,14 @@ use super::super::runner::LiveRunner;
 use super::super::{
     workflow_preflight, DryVerdict, PreflightRequest, RunCtx, RunEvent, StepStatus,
 };
-use super::fake_host::{self, Ends, FakeHost, Replies, ROOMY};
+use super::fake_host::{self, Ends, FakeHost, Replies, ROOMY, UBUNTU_FACTS};
 use super::{app_in, checked};
 use crate::App;
 use senvakara_adapters_ssh::Secret;
 use senvakara_storage::{HostUpsert, Protocol, SshAuth};
-use senvakara_workflow::{self as workflow, FailureKind, Level, Plan, Retry, RunMode, Workflow};
+use senvakara_workflow::{
+    self as workflow, FailureKind, Level, NodeAction, Plan, Retry, RunMode, Workflow,
+};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -20,7 +22,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 /// An app with one SSH host, `web-1`, on `port`.
-fn with_host(port: u16) -> (Arc<App>, String, PathBuf) {
+pub(super) fn with_host(port: u16) -> (Arc<App>, String, PathBuf) {
     let dir = std::env::temp_dir().join(format!("sv-ssh-{}", uuid::Uuid::new_v4()));
     let app = app_in(&dir);
     let host = HostUpsert {
@@ -44,15 +46,16 @@ fn with_host(port: u16) -> (Arc<App>, String, PathBuf) {
     (app, id, dir)
 }
 
-struct Ran {
-    events: Vec<RunEvent>,
-    took: Duration,
-    message: String,
+pub(super) struct Ran {
+    pub events: Vec<RunEvent>,
+    pub took: Duration,
+    pub message: String,
+    pub ctx: Arc<RunCtx>,
 }
 
 impl Ran {
     /// The last step event: (status, failure kind, attempt).
-    fn end(&self) -> (StepStatus, Option<FailureKind>, u8) {
+    pub fn end(&self) -> (StepStatus, Option<FailureKind>, u8) {
         self.events
             .iter()
             .rev()
@@ -94,22 +97,57 @@ async fn run_as(
     cancel_when: Option<Arc<tokio::sync::Notify>>,
     dry_run: bool,
 ) -> Ran {
+    let how = How {
+        cancel_when,
+        dry_run,
+        sudo: Some("hunter2-sudo"),
+        service_op: None,
+    };
+    run_full(app, graph, node, how).await
+}
+
+/// How a one-step test run goes.
+pub(super) struct How {
+    pub cancel_when: Option<Arc<tokio::sync::Notify>>,
+    pub dry_run: bool,
+    /// The run's sudo password for every host.
+    pub sudo: Option<&'static str>,
+    /// A node action instead of an apply.
+    pub service_op: Option<NodeAction>,
+}
+
+/// Runs `node` as a one-step run through the real runner and engine.
+pub(super) async fn run_full(
+    app: &Arc<App>,
+    graph: Workflow,
+    node: workflow::CheckedNode,
+    how: How,
+) -> Ran {
+    let How {
+        cancel_when,
+        dry_run,
+        sudo,
+        service_op,
+    } = how;
     let (tx, rx) = watch::channel(false);
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink_events = events.clone();
     let ctx = Arc::new(RunCtx {
         app: app.clone(),
         run_id: format!("run-{}", uuid::Uuid::new_v4()),
+        workflow_id: "wf-test".into(),
         sink: Arc::new(move |e| {
             sink_events.lock().unwrap().push(e);
             true
         }),
         cancel: Arc::new(AtomicBool::new(false)),
         cancel_rx: rx.clone(),
-        sudo: Some(Secret::new("hunter2-sudo".to_string())),
+        sudo: sudo.map(|s| Secret::new(s.to_string())),
+        sudo_by_host: Default::default(),
         serials: Default::default(),
         graph,
         removing: None,
+        service_op,
         dry_run,
         scripts: Default::default(),
         masks: Mutex::new(Vec::new()),
@@ -139,7 +177,7 @@ async fn run_as(
     }
     let started = Instant::now();
     let emitted = events.clone();
-    let runner = Arc::new(LiveRunner::new(ctx));
+    let runner = Arc::new(LiveRunner::new(ctx.clone()));
     let emit = move |e| emitted.lock().unwrap().push(e);
     let (_, message) = execute(runner, &plan, &mode, opts, emit, rx).await;
     let events = std::mem::take(&mut *events.lock().unwrap());
@@ -147,12 +185,13 @@ async fn run_as(
         events,
         took: started.elapsed(),
         message,
+        ctx,
     }
 }
 
 /// A Redis step on `host_id` that runs as root and opts in to retries, so
 /// only the failure kind decides whether it is tried again.
-fn redis(host_id: &str) -> workflow::CheckedNode {
+pub(super) fn redis(host_id: &str) -> workflow::CheckedNode {
     let mut node = checked("db", "database.redis");
     node.target = workflow::Binding::Host {
         host_id: host_id.into(),
@@ -165,7 +204,7 @@ fn redis(host_id: &str) -> workflow::CheckedNode {
     node
 }
 
-async fn live(replies: Replies) -> (Arc<App>, String, PathBuf, FakeHost) {
+pub(super) async fn live(replies: Replies) -> (Arc<App>, String, PathBuf, FakeHost) {
     let (app, host_id, dir) = with_host(22);
     let fake = fake_host::start(replies).await;
     app.state.insert_live(&host_id, fake.conn.clone());
@@ -179,6 +218,8 @@ async fn a_refused_sudo_password_fails_the_step_as_sudo_auth_and_sends_nothing_e
         check: Ends::Exit(10),
         apply: Ends::Exit(0),
         preflight: ROOMY,
+        facts: UBUNTU_FACTS,
+        health: "",
     })
     .await;
     let ran = run_one(&app, Workflow::default(), redis(&host_id), None).await;
@@ -188,7 +229,8 @@ async fn a_refused_sudo_password_fails_the_step_as_sudo_auth_and_sends_nothing_e
     );
     let commands = fake.seen.lock().unwrap().commands.clone();
     assert_eq!(commands.len(), 2, "{commands:?}");
-    assert!(commands[0].contains("/etc/os-release"));
+    // The facts probe (nothing cached yet), then the sudo check.
+    assert_eq!(commands[0], "bash -s");
     assert_eq!(commands[1], "sudo -k -S -p '' -- true");
     // No script and no module file reached the host.
     assert!(fake.seen.lock().unwrap().uploads.is_empty());
@@ -204,6 +246,8 @@ async fn a_channel_lost_during_apply_ends_the_step_as_lost_and_it_is_not_retried
         check: Ends::Exit(10),
         apply: Ends::Vanish,
         preflight: ROOMY,
+        facts: UBUNTU_FACTS,
+        health: "",
     })
     .await;
     let ran = run_one(&app, Workflow::default(), redis(&host_id), None).await;
@@ -223,6 +267,8 @@ async fn cancel_while_a_script_runs_kills_its_group_on_a_second_channel() {
         check: Ends::Exit(10),
         apply: Ends::Hang,
         preflight: ROOMY,
+        facts: UBUNTU_FACTS,
+        health: "",
     })
     .await;
     let ran = run_one(
@@ -286,6 +332,8 @@ async fn a_dry_run_sends_only_the_check_and_reports_what_it_found() {
         check: Ends::Exit(10),
         apply: Ends::Exit(0),
         preflight: ROOMY,
+        facts: UBUNTU_FACTS,
+        health: "",
     })
     .await;
     let ran = run_as(&app, Workflow::default(), redis(&host_id), None, true).await;
@@ -298,7 +346,7 @@ async fn a_dry_run_sends_only_the_check_and_reports_what_it_found() {
     assert_eq!(ran.message, "1 would change, 0 up to date");
     let commands = fake.seen.lock().unwrap().commands.clone();
     assert_eq!(commands.len(), 3, "{commands:?}");
-    assert!(commands[0].contains("/etc/os-release"));
+    assert_eq!(commands[0], "bash -s");
     assert_eq!(commands[1], "sudo -k -S -p '' -- true");
     assert!(commands[2].contains("-check.sh"));
     // Only the check reached the host: no apply, guard, key or health.
@@ -311,7 +359,7 @@ async fn a_dry_run_sends_only_the_check_and_reports_what_it_found() {
 
 /// A saved workflow with one Redis node on `host_id`, every permission it
 /// needs granted.
-fn saved_redis(app: &App, host_id: &str) -> String {
+pub(super) fn saved_redis(app: &App, host_id: &str) -> String {
     let mut host = workflow::Node {
         id: "web".into(),
         module: "host.ssh".into(),
@@ -348,6 +396,7 @@ fn preflight(workflow_id: &str, sudo: Option<&str>) -> PreflightRequest {
         workflow_id: workflow_id.into(),
         mode: crate::wfrun::RunMode::Full,
         sudo: sudo.map(|s| Secret::new(s.to_string())),
+        sudo_by_host: Default::default(),
     }
 }
 
@@ -358,6 +407,8 @@ async fn preflight_of_a_healthy_host_reads_it_once_and_finds_nothing() {
         check: Ends::Exit(0),
         apply: Ends::Exit(0),
         preflight: ROOMY,
+        facts: UBUNTU_FACTS,
+        health: "",
     })
     .await;
     let workflow_id = saved_redis(&app, &host_id);
@@ -391,6 +442,8 @@ async fn preflight_blocks_on_a_full_disk_a_refused_password_and_a_missing_one() 
         check: Ends::Exit(0),
         apply: Ends::Exit(0),
         preflight: FULL_DISK,
+        facts: UBUNTU_FACTS,
+        health: "",
     })
     .await;
     let workflow_id = saved_redis(&app, &host_id);

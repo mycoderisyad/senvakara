@@ -10,10 +10,10 @@ use super::super::secrets as node_secrets;
 use super::super::Outcome;
 use super::node::time_limit;
 use super::script::{run_script, upload_module_files};
-use super::{check_sudo, prepare, script_text, Hosts};
+use super::{check_sudo, prepare, resolve, Hosts};
 use crate::workflows::catalog;
 use senvakara_workflow::{
-    preamble, session_exports, without_secrets, Binding, CheckedNode, FailureKind,
+    host_exports, preamble, session_exports, without_secrets, Binding, CheckedNode, FailureKind,
 };
 use std::collections::BTreeMap;
 
@@ -59,7 +59,7 @@ pub(crate) async fn check_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedN
             "a monitoring node only reports; its probe runs in a real run",
         ));
     }
-    let Some(check) = script_text(&node.id, ctx, &node.module, "check.sh") else {
+    let Some(check) = resolve(ctx, host, &node.id, &node.module, "check.sh") else {
         let why = if module.manifest.user_scripts {
             "this custom script has no check, so what it would change is not known"
         } else {
@@ -82,8 +82,9 @@ pub(crate) async fn check_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedN
     }
     let module_dir = upload_module_files(host, node, module).await?;
     let head = format!(
-        "{settings}{source}{}{module_dir}",
-        session_exports(&host.session, None)
+        "{settings}{source}{}{}{module_dir}",
+        session_exports(&host.session, None),
+        host_exports(host.facts.as_ref()),
     );
     let title = ctx.title(&node.id);
     let timeout = time_limit(node, module.manifest.timeout_secs);
@@ -93,10 +94,9 @@ pub(crate) async fn check_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedN
         ctx,
         host,
         node,
-        "check.sh",
+        &check,
         n,
         &head,
-        &check,
         &title,
         timeout,
         &secrets,

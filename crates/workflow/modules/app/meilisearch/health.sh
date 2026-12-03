@@ -1,6 +1,10 @@
 # Answer for the user without sudo: is Docker active and does the published port accept connections.
 export LC_ALL=C
 wait=${SV_HEALTH_WAIT:-0}
+if [ ! -f /opt/senvakara/apps/meilisearch/compose.yml ]; then
+  echo "SV_HEALTH absent Meilisearch is not installed"
+  exit 0
+fi
 host=$SV_BIND
 [ "$host" = "0.0.0.0" ] && host=127.0.0.1
 if ! systemctl is-active --quiet docker; then

@@ -180,6 +180,7 @@ impl Lab {
             workflow_id: id.into(),
             mode,
             sudo,
+            sudo_by_host: HashMap::new(),
             serials: HashMap::new(),
             max_parallel_hosts: parallel,
         };
@@ -247,6 +248,7 @@ impl Lab {
             workflow_id: id.into(),
             mode,
             sudo,
+            sudo_by_host: HashMap::new(),
         };
         Ok(self
             .backend

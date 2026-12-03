@@ -53,6 +53,7 @@ impl App {
             workflow_id: id.clone(),
             mode: scope.request(),
             sudo: self.wf.sudo.borrow().clone(),
+            sudo_by_host: Default::default(),
         };
         let backend = self.backend.clone();
         self.run(
@@ -258,6 +259,7 @@ impl App {
             workflow_id: id.clone(),
             mode: scope.request(),
             sudo: self.wf.sudo.borrow_mut().take(),
+            sudo_by_host: Default::default(),
             serials,
             max_parallel_hosts: None,
         };

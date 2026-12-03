@@ -2,7 +2,10 @@
 # Static checks of the bundled module catalog (fast, no containers):
 #   - bash -n and shellcheck on every *.sh,
 #   - the script contract of crates/workflow/modules/README.md where a grep
-#     can decide it,
+#     can decide it, for every script and its .apt.sh / .dnf.sh variants,
+#   - script variants (ADR-035): a variant needs its base script, and a module
+#     that lists a dnf-family system ships a .dnf.sh variant of every base
+#     script that calls apt, dpkg or ufw,
 #   - every host module has a test case in tools/module-test/cases/,
 #   - with --base REF: a module whose files changed since REF bumped its
 #     version in module.toml.
@@ -43,7 +46,7 @@ base=
 while [ $# -gt 0 ]; do
   case $1 in
     --base) base=$2; shift 2 ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -53,6 +56,9 @@ problem() { echo "FAIL $*"; problems=$((problems + 1)); }
 toml() { tr -d '\r' <"$1" | sed -n "s/^$2 = \"\(.*\)\"/\1/p"; }
 code() { tr -d '\r' <"$1" | grep -vE '^[[:space:]]*#'; } # without comment lines
 said() { grep -vE '^[0-9]*:?[[:space:]]*(echo|printf)[[:space:]]'; } # drop message lines
+# A Debian-only command as a word (crates/workflow/src/variant.rs DEBIAN_TOOLS).
+debian_tools=$'(^|[[:space:];&|()`${}"\'])(apt|apt-get|apt-cache|apt-key|dpkg|dpkg-query|ufw)([[:space:];&|()`${}"\']|$)'
+bases='key check apply health remove rollback'
 
 mapfile -t scripts < <(cd "$repo" && find crates/workflow/modules tools/module-test -name '*.sh' | sort)
 echo "Checking ${#scripts[@]} scripts."
@@ -100,36 +106,59 @@ for dir in "$modules"/*/*/; do
     fi
   done
 
-  if [ -f "$dir/health.sh" ]; then
-    h=$dir/health.sh
-    code "$h" | said | grep -qwE 'sudo' && problem "$rel/health.sh: uses sudo; health runs as the signed-in user"
-    grep -q 'SV_HEALTH' "$h" || problem "$rel/health.sh: never prints an SV_HEALTH line"
-    # Every SV_HEALTH it prints names one of the four states (or a variable holding one).
-    bad=$(code "$h" | grep -oE 'SV_HEALTH[[:space:]]+[^[:space:]"]*' | grep -vE 'SV_HEALTH[[:space:]]+(running|degraded|stopped|unknown|\$)' || true)
-    [ -z "$bad" ] || problem "$rel/health.sh: SV_HEALTH with an unknown state: $(echo "$bad" | tr '\n' ' ')"
+  # Script variants (ADR-035): <base>.sh, or <base>.apt.sh / <base>.dnf.sh next to it.
+  for f in "$dir"/*.sh; do
+    [ -f "$f" ] || continue
+    name=$(basename "$f")
+    if ! [[ $name =~ ^(key|check|apply|health|remove|rollback)(\.(apt|dnf))?\.sh$ ]]; then
+      problem "$rel/$name: not a script a module may ship (<base>.sh, <base>.apt.sh or <base>.dnf.sh with base $bases)"
+    elif [ -n "${BASH_REMATCH[2]}" ] && [ ! -f "$dir/${BASH_REMATCH[1]}.sh" ]; then
+      problem "$rel/$name: a variant needs its base script ${BASH_REMATCH[1]}.sh next to it"
+    fi
+  done
+  if tr -d '\r' <"$dir/module.toml" | grep -E '^os = ' | grep -qE '"(fedora|rhel|rocky|almalinux|centos)>='; then
+    for b in $bases; do
+      [ -f "$dir/$b.sh" ] && [ ! -f "$dir/$b.dnf.sh" ] || continue
+      if code "$dir/$b.sh" | said | grep -qE "$debian_tools"; then
+        problem "$rel: lists a dnf-family system, but $b.sh calls apt, dpkg or ufw and there is no $b.dnf.sh"
+      fi
+    done
+  fi
+
+  for h in "$dir"/health.sh "$dir"/health.apt.sh "$dir"/health.dnf.sh; do
+    [ -f "$h" ] || continue
+    hn=$(basename "$h")
+    code "$h" | said | grep -qwE 'sudo' && problem "$rel/$hn: uses sudo; health runs as the signed-in user"
+    grep -q 'SV_HEALTH' "$h" || problem "$rel/$hn: never prints an SV_HEALTH line"
+    # Every SV_HEALTH it prints names a state (or a variable holding one); absent and failed are stopped for a reason (ADR-038).
+    bad=$(code "$h" | grep -oE 'SV_HEALTH[[:space:]]+[^[:space:]"]*' | grep -vE 'SV_HEALTH[[:space:]]+(running|degraded|stopped|unknown|absent|failed|\$)' || true)
+    [ -z "$bad" ] || problem "$rel/$hn: SV_HEALTH with an unknown state: $(echo "$bad" | tr '\n' ' ')"
     last=$(code "$h" | grep -vE '^[[:space:]]*$' | tail -n 1)
-    [[ $last =~ ^[[:space:]]*exit[[:space:]]+0[[:space:]]*$ ]] || problem "$rel/health.sh: does not end with exit 0"
+    [[ $last =~ ^[[:space:]]*exit[[:space:]]+0[[:space:]]*$ ]] || problem "$rel/$hn: does not end with exit 0"
     if [ "$category" != monitoring ]; then
       # Only bash, coreutils and systemctl: curl, wget or docker as a command is out.
       code "$h" | said | grep -qE '(^|[;&|({]|\$\(|then|do|else)[[:space:]]*(curl|wget|docker)[[:space:]]' \
-        && problem "$rel/health.sh: runs curl, wget or docker (only bash, coreutils and systemctl)"
+        && problem "$rel/$hn: runs curl, wget or docker (only bash, coreutils and systemctl)"
     fi
-  fi
+  done
 
-  if [ -f "$dir/check.sh" ]; then
+  for c in "$dir"/check.sh "$dir"/check.apt.sh "$dir"/check.dnf.sh; do
+    [ -f "$c" ] || continue
+    cn=$(basename "$c")
     # Read-only: none of these may appear as a command.
-    mut=$(code "$dir/check.sh" | said | grep -nE \
+    mut=$(code "$c" | said | grep -nE \
       '(apt-get|apt)[[:space:]]+(-[^[:space:]]+[[:space:]]+)*(install|remove|purge|upgrade|dist-upgrade|full-upgrade|update|autoremove)\b|systemctl[[:space:]]+(start|stop|restart|reload|enable|disable|mask|unmask|daemon-reload|try-reload-or-restart)\b|(^|[;&|[:space:]])(useradd|usermod|userdel|groupadd|chpasswd|chmod|chown|ln|mkdir|mv|cp|rm|tee|install|mkswap|fallocate)[[:space:]]|(swapon|swapoff)[[:space:]]+[^-[:space:]]|ufw[[:space:]]+(allow|deny|enable|disable|reset|delete|default)\b|sed[[:space:]]+-i|sysctl[[:space:]]+(-w|-p|--system)|timedatectl[[:space:]]+set-|docker[[:space:]]+(compose[[:space:]]+)?(up|down|pull|rm|run|start|stop|restart)\b' || true)
-    [ -z "$mut" ] || problem "$rel/check.sh: changes the system: $(echo "$mut" | head -n 3 | tr '\n' ' ')"
+    [ -z "$mut" ] || problem "$rel/$cn: changes the system: $(echo "$mut" | head -n 3 | tr '\n' ' ')"
     # Writes go to /dev only (a temp file is still a write).
-    w=$(code "$dir/check.sh" | grep -nE '[^0-9&<>]>{1,2}[[:space:]]*[^&[:space:]>)]' | grep -vE '>{1,2}[[:space:]]*/dev/(null|stderr|stdout)' || true)
-    [ -z "$w" ] || problem "$rel/check.sh: redirects output into a file: $(echo "$w" | head -n 2 | tr '\n' ' ')"
-  fi
+    w=$(code "$c" | grep -nE '[^0-9&<>]>{1,2}[[:space:]]*[^&[:space:]>)]' | grep -vE '>{1,2}[[:space:]]*/dev/(null|stderr|stdout)' || true)
+    [ -z "$w" ] || problem "$rel/$cn: redirects output into a file: $(echo "$w" | head -n 2 | tr '\n' ' ')"
+  done
 
-  if [ -f "$dir/remove.sh" ]; then
-    gone=$(code "$dir/remove.sh" | said | grep -nE 'down[^#]*([[:space:]]-v\b|--volumes)|volume[[:space:]]+(rm|prune)\b|system[[:space:]]+prune\b|rm[[:space:]]+-[a-zA-Z]*r[a-zA-Z]*[[:space:]]+[^#]*/var/lib/' || true)
-    [ -z "$gone" ] || problem "$rel/remove.sh: may delete data (remove never does): $(echo "$gone" | head -n 2 | tr '\n' ' ')"
-  fi
+  for r in "$dir"/remove.sh "$dir"/remove.apt.sh "$dir"/remove.dnf.sh; do
+    [ -f "$r" ] || continue
+    gone=$(code "$r" | said | grep -nE 'down[^#]*([[:space:]]-v\b|--volumes)|volume[[:space:]]+(rm|prune)\b|system[[:space:]]+prune\b|rm[[:space:]]+-[a-zA-Z]*r[a-zA-Z]*[[:space:]]+[^#]*/var/lib/' || true)
+    [ -z "$gone" ] || problem "$rel/$(basename "$r"): may delete data (remove never does): $(echo "$gone" | head -n 2 | tr '\n' ' ')"
+  done
 
   if [ "$executor" = ssh_script ]; then
     [ -f "$cases/${id%%.*}/${id#*.}.json" ] \

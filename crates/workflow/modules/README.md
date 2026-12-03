@@ -14,7 +14,7 @@ other platforms, and no third-party logo or branding ships with a module.
 | `key.sh` | root when `needs` has `root` | Modules with a `source` only. Runs before `check.sh`. Creates the module's deploy key if it is missing and changes nothing else. Prints exactly one line on stdout, `SV_DEPLOY_KEY ssh-ed25519 <base64> <comment>` (comment optional, `[A-Za-z0-9._@-]`, up to 64 characters); messages go to stderr |
 | `check.sh` | root when `needs` has `root` | Read-only. Exit 0 = up to date, 10 = needs apply; any other status fails the step. Prints one short sentence saying why |
 | `apply.sh` | same | Idempotent: running it twice changes nothing the second time. Must leave `check.sh` at exit 0 |
-| `health.sh` | **the signed-in user, never sudo** | Read-only, on demand only. Ends with exactly one line `SV_HEALTH <running\|degraded\|stopped\|unknown> <detail>` and exits 0. May wait up to `$SV_HEALTH_WAIT` seconds for the service to come up (0 on demand, up to 90 right after an apply); otherwise answers within a few seconds. Uses bash, coreutils and `systemctl` only (no curl, no docker CLI: the user may not be in the docker group). A TCP probe: `timeout 2 bash -c ': >/dev/tcp/127.0.0.1/PORT'` |
+| `health.sh` | **the signed-in user, never sudo** | Read-only, on demand only. Ends with exactly one line `SV_HEALTH <running\|degraded\|stopped\|unknown\|absent\|failed> <detail>` and exits 0 (`absent` and `failed`: see "Service and node actions"). May wait up to `$SV_HEALTH_WAIT` seconds for the service to come up (0 on demand, up to 90 right after an apply); otherwise answers within a few seconds. Uses bash, coreutils and `systemctl` only (no curl, no docker CLI: the user may not be in the docker group). A TCP probe: `timeout 2 bash -c ': >/dev/tcp/127.0.0.1/PORT'` |
 | `remove.sh` | same as apply | Started only by the user's explicit, confirmed Remove. Undoes what `apply.sh` added (service, packages, repository, compose project) but **never deletes data**: it prints where data was left |
 | `rollback.sh` | root | Guarded modules only (ADR-031) |
 | other files (`compose.yml`, ...) | — | Uploaded with the scripts into the private run folder; scripts find them in `$SV_MODULE_DIR` (read-only copy, removed after the run) |
@@ -29,9 +29,62 @@ other platforms, and no third-party logo or branding ships with a module.
 - Health states: `running` = it serves; `degraded` = up but not fully (unit active while its
   port is silent, still starting, one of two ports answers); `stopped` = not running, failed,
   or not installed (an app whose port stays silent counts as stopped); `unknown` = cannot tell
-  without root. Right after an apply, `stopped` fails the step. A module that is not installed must report `stopped`, never `unknown`; the test harness checks this after `remove.sh`.
+  without root. Right after an apply, `stopped` fails the step. A module that is not installed must report `stopped` (or `absent`), never `unknown`; the test harness checks this after `remove.sh`.
 - Engine names (`SV_SESSION_*`, `SV_GUARD_*`, `SV_MODULE_DIR`, `SV_HEALTH_WAIT`,
-  `SV_SOURCE_*`, `SV_DEPLOY_KEY`) cannot be parameter names.
+  `SV_SOURCE_*`, `SV_DEPLOY_KEY`, `SV_HOST_*`) cannot be parameter names.
+- Every script, health probes included, also gets the host's system from its cached facts
+  (ADR-035): `SV_HOST_PKG` (`apt`, `dnf`, `apk`, `pacman`, `zypper`, or empty), `SV_HOST_OS_ID`,
+  `SV_HOST_OS_VERSION` and `SV_HOST_INIT` (`systemd` or the name of process 1), empty when not
+  known. Prefer a variant (below) to branching on them.
+
+## Script variants per package manager (ADR-035, WF-PROD-27)
+
+- Next to `<base>.sh` a module may ship `<base>.apt.sh` and/or `<base>.dnf.sh`, for base `key`,
+  `check`, `apply`, `health`, `remove` or `rollback` (flat file names, embedded like any file). A
+  variant needs its base file; any other `*.sh` name is refused.
+- On a host whose facts say `pkg = dnf` (or `apt`) the script is chosen in this order: the
+  node's own edit of the variant file, the bundled variant file, the node's edit of the base
+  file (only when the module ships no variant for that package manager), the bundled base
+  file. When a node's edit of the base file is passed over for a bundled variant, the run log
+  and the inspector say so. A run records the variant (`base`, `apt`, `dnf`) per step.
+- `os` still decides where a module may run. It accepts `<os-release ID>>=<VERSION_ID>` for
+  any id, so `fedora>=40`, `rhel>=9`, `rocky>=9`, `almalinux>=9` and `centos>=9` work like
+  `debian>=12`.
+- A module that lists a dnf-family system (`fedora`, `rhel`, `rocky`, `almalinux`, `centos`)
+  must ship a `.dnf.sh` variant of every base script that calls `apt`, `apt-get`, `apt-cache`,
+  `apt-key`, `dpkg`, `dpkg-query` or `ufw` outside comments and `echo`/`printf` lines. The
+  catalog refuses it otherwise, and so does `lint.sh`.
+
+## Service and node actions (ADR-038, WF-PROD-29)
+
+A module that installs a long-running service names it in an optional `[service]` table, so a
+node can be started, stopped and restarted with fixed, reviewed scripts of the app (no command
+is ever built from the manifest):
+
+```toml
+[service]                 # a systemd unit
+kind = "systemd"
+unit = "redis-server"     # letters, digits and :_.@- ; never starts with -
+units = { dnf = "redis" } # optional: the unit's name with another package manager (apt, dnf)
+details = ["service", "ports"]  # optional, reserved for detail probes: service ports container db res fw journal
+
+[service]                 # a bundled Docker app
+kind = "compose"
+project = "sv-adminer"    # the compose file's `name:`
+dir = "/opt/senvakara/apps/adminer"   # exactly /opt/senvakara/apps/<name>
+```
+
+- `systemd` takes `unit` (and `units`), never `project`/`dir`; `compose` takes `project` and
+  `dir`, never `unit`. Only bundled `ssh_script` modules that are not monitors carry it.
+- Start, Stop and Restart run as root with the unit (or folder and project) as separate
+  arguments, 120 s at most; Stop and Restart need the user's confirmation. After a Start or
+  Restart the node's `health.sh` may wait up to 30 s for `running`.
+- `health.sh` of a module with `[service]` prints `SV_HEALTH absent <detail>` when the
+  package, unit or compose project is not on the host (`systemctl cat <unit>` fails, or
+  `/opt/senvakara/apps/<id>/compose.yml` is missing) and `SV_HEALTH failed <detail>` when
+  systemd reports the unit failed. Both count as `stopped` everywhere `stopped` did (after an
+  apply, after Remove, in Watch); node states read them as Not installed and Failed. Put the
+  absent check first, right after `wait=`, in the same shape as the bundled modules.
 
 ## Preflight, risk and dry run (WF-PROD-21, -23, -24)
 
@@ -111,3 +164,4 @@ in the docker group.
 
 - Every module that runs something on a host needs a case file `tools/module-test/cases/<category>/<id>.json` (see `tools/module-test/README.md`); `tools/module-test/lint.sh` fails without it. Run it before you push.
 - Bump `version` in `module.toml` whenever any file of the module changes; `lint.sh --base <ref>` enforces it (CI passes the pull request base).
+- `lint.sh` applies the `check.sh`, `health.sh` and `remove.sh` rules to their `.apt.sh` and `.dnf.sh` variants too, refuses a variant without its base, and enforces the dnf-family rule above.

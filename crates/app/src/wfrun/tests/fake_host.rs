@@ -35,7 +35,29 @@ pub(crate) struct Replies {
     pub apply: Ends,
     /// What the preflight script prints.
     pub preflight: &'static str,
+    /// What the host facts probe prints (ADR-035).
+    pub facts: &'static str,
+    /// What a health batch prints after the facts, if any.
+    pub health: &'static str,
 }
+
+/// Facts of an Ubuntu 24.04 host with apt and systemd.
+pub(crate) const UBUNTU_FACTS: &str = "SV_FACT os_id ubuntu
+SV_FACT os_version 24.04
+SV_FACT pkg apt
+SV_FACT init systemd
+SV_FACT sudo yes
+SV_FACT end 1
+";
+
+/// Facts of a Fedora 41 host with dnf and systemd.
+pub(crate) const FEDORA_FACTS: &str = "SV_FACT os_id fedora
+SV_FACT os_version 41
+SV_FACT pkg dnf
+SV_FACT init systemd
+SV_FACT sudo yes
+SV_FACT end 1
+";
 
 /// Preflight output of a roomy Ubuntu 24.04 host with sudo and nothing on
 /// the Redis port.
@@ -59,6 +81,10 @@ pub(crate) struct Seen {
     pub files: BTreeMap<String, Vec<u8>>,
     /// Every file ever created over SFTP, in order.
     pub uploads: Vec<String>,
+    /// The text of each file when it was last closed, kept after removal.
+    pub written: BTreeMap<String, Vec<u8>>,
+    /// What each `bash -s` exec received on stdin, in order.
+    pub batches: Vec<String>,
     pub dirs: BTreeSet<String>,
 }
 
@@ -99,6 +125,7 @@ pub(crate) async fn start(replies: Replies) -> FakeHost {
         hanging: hanging.clone(),
         channels: HashMap::new(),
         pending: HashMap::new(),
+        stdin: HashMap::new(),
         hung: Vec::new(),
     };
     tokio::spawn(async move {
@@ -130,6 +157,8 @@ struct Host {
     channels: HashMap<ChannelId, Arc<Mutex<Option<Channel<server::Msg>>>>>,
     /// Commands that answer once their stdin ended.
     pending: HashMap<ChannelId, String>,
+    /// What each pending command received on stdin.
+    stdin: HashMap<ChannelId, Vec<u8>>,
     /// Scripts that run until killed.
     hung: Vec<ChannelId>,
 }
@@ -224,6 +253,21 @@ impl server::Handler for Host {
         Ok(())
     }
 
+    async fn data(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        _: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        if self.pending.contains_key(&channel) {
+            self.stdin
+                .entry(channel)
+                .or_default()
+                .extend_from_slice(data);
+        }
+        Ok(())
+    }
+
     async fn channel_eof(
         &mut self,
         channel: ChannelId,
@@ -232,6 +276,21 @@ impl server::Handler for Host {
         let Some(command) = self.pending.remove(&channel) else {
             return Ok(());
         };
+        let stdin =
+            String::from_utf8_lossy(&self.stdin.remove(&channel).unwrap_or_default()).into_owned();
+        // A facts probe, a health batch, or both in one exec.
+        if command == "bash -s" {
+            let mut out = String::new();
+            if stdin.contains("SV_FACT") {
+                out.push_str(self.replies.facts);
+            }
+            if stdin.contains("SV_DONE") {
+                out.push_str(self.replies.health);
+            }
+            self.seen.lock().unwrap().batches.push(stdin);
+            session.data(channel, out.into_bytes())?;
+            return finish(session, channel, 0);
+        }
         let ends = if command.contains("sv-kill") {
             for hung in std::mem::take(&mut self.hung) {
                 session.data(hung, b"Terminated\n".to_vec())?;
@@ -412,7 +471,12 @@ impl russh_sftp::server::Handler for Disk {
     }
 
     async fn close(&mut self, id: u32, handle: String) -> Result<Status, Self::Error> {
-        self.handles.remove(&handle);
+        if let Some(path) = self.handles.remove(&handle) {
+            let mut seen = self.seen.lock().unwrap();
+            if let Some(text) = seen.files.get(&path).cloned() {
+                seen.written.insert(path, text);
+            }
+        }
         Ok(ok(id))
     }
 

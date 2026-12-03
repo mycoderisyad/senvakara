@@ -1,11 +1,11 @@
 //! What a run learns about and changes on a host besides running scripts:
-//! the system it runs (modules refuse other systems, ADR-029) and, after a
-//! guarded SSH port change, the port Hosts reaches it on.
+//! the system it runs (modules refuse other systems, ADR-029; facts,
+//! ADR-035) and, after a guarded SSH port change, the port Hosts reaches it
+//! on.
 
 use super::remote::HostRun;
 use super::runner::{Failure, StepCtx};
-use senvakara_workflow::{parse_os_release, CheckedNode, FailureKind, Guard, Module, ParamValue};
-use std::time::Duration;
+use senvakara_workflow::{CheckedNode, FailureKind, Guard, Module, ParamValue};
 
 /// The SSH port a guarded module moves to, when it differs from the port in
 /// use.
@@ -41,36 +41,46 @@ pub(super) fn follow_port(ctx: &StepCtx<'_>, host_id: &str, host: &mut HostRun, 
     host.session.port = port;
 }
 
-/// Refuses a module on a system it was not written for (ADR-029).
+/// The host's facts for this run: the cached ones, else probed once over
+/// the run's connection and cached (ADR-035).
+pub(super) async fn ensure_facts(ctx: &StepCtx<'_>, host: &mut HostRun) -> Result<(), Failure> {
+    if host.facts.is_some() {
+        return Ok(());
+    }
+    if let Some(facts) = crate::facts::cached(&ctx.app, &host.host_id) {
+        host.facts = Some(facts);
+        return Ok(());
+    }
+    let facts = crate::facts::probe(&host.conn).await.map_err(|e| {
+        let kind = if e.code == senvakara_core::ErrorCode::UnsupportedCapability {
+            FailureKind::Unsupported
+        } else {
+            ctx.transport_kind()
+        };
+        Failure::new(kind, format!("{}: {}", host.name, e.message))
+    })?;
+    if let Err(e) = crate::facts::save(&ctx.app, &host.host_id, &facts) {
+        ctx.log(format!(
+            "The facts of {} were not cached ({}).",
+            host.name, e.message
+        ));
+    }
+    host.facts = Some(facts);
+    Ok(())
+}
+
+/// Reads the host's facts, then refuses a module on a system it was not
+/// written for (ADR-029).
 pub(super) async fn check_os(
     ctx: &StepCtx<'_>,
     host: &mut HostRun,
     module: &Module,
 ) -> Result<(), Failure> {
+    ensure_facts(ctx, host).await?;
     if module.manifest.os.is_empty() {
         return Ok(());
     }
-    if host.os.is_none() {
-        let out = tokio::time::timeout(
-            Duration::from_secs(20),
-            host.conn.exec(&["cat", "/etc/os-release"]),
-        )
-        .await
-        .map_err(|_| {
-            Failure::new(
-                ctx.transport_kind(),
-                format!("{} did not say which system it runs", host.name),
-            )
-        })?
-        .map_err(|e| {
-            Failure::new(
-                ctx.transport_kind(),
-                crate::state::to_core("read /etc/os-release", e).message,
-            )
-        })?;
-        host.os = parse_os_release(&out.stdout_str());
-    }
-    let Some((id, version)) = &host.os else {
+    let Some((id, version)) = host.facts.as_ref().and_then(|f| f.os()) else {
         return Err(Failure::new(
             FailureKind::Unsupported,
             format!(

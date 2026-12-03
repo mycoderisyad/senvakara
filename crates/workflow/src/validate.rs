@@ -6,7 +6,7 @@
 use crate::graph::{
     valid_id, Binding, EdgeKind, Node, Retry, Workflow, MAX_EDGES, MAX_NODES, MAX_TITLE_LEN,
 };
-use crate::module::{BindKind, Executor, Module, Permission, MAX_SCRIPT_LEN, SCRIPT_FILES};
+use crate::module::{BindKind, Executor, Module, Permission, MAX_SCRIPT_LEN};
 use crate::params::{check_params, ParamValue};
 use crate::Catalog;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -286,7 +286,7 @@ fn script_problem(node: &Node, m: &Module) -> Option<String> {
         return Some("this node has no scripts to edit".into());
     }
     for (name, text) in &node.scripts {
-        if !SCRIPT_FILES.contains(&name.as_str()) {
+        if !crate::variant::valid_script_name(name) {
             return Some(format!("unexpected script {name}"));
         }
         if !m.manifest.user_scripts && !m.files.contains_key(name) {

@@ -7,6 +7,7 @@
 
 mod catalog;
 mod export;
+mod facts;
 mod graph;
 mod health;
 mod history;
@@ -14,6 +15,7 @@ mod layout;
 mod legacy;
 mod load;
 mod module;
+mod node_state;
 mod params;
 mod plan;
 mod posture;
@@ -29,11 +31,16 @@ mod source;
 mod template;
 mod upstream;
 mod validate;
+mod variant;
 
 pub use catalog::Catalog;
 pub use export::{
     export as export_workflow, import as import_workflow, ImportError, Imported, FORMAT_VERSION,
     MAX_IMPORT_BYTES,
+};
+pub use facts::{
+    host_exports, parse_facts, AdminGroup, Firewall, HostFacts, PackageManager, SeLinux,
+    FACTS_SCRIPT, MAX_FACT_LINES, MAX_FACT_VALUE,
 };
 pub use graph::{
     group_of, valid_id, valid_input_name, Binding, Edge, EdgeKind, Group, Node, Permissions, Retry,
@@ -41,23 +48,28 @@ pub use graph::{
     RETRY_BACKOFF_SECS, RETRY_MAX, TIMEOUT_SECS,
 };
 pub use health::{
-    batch_script, parse_batch, parse_result, probe_head, probes, Health, HealthState, Probe,
-    AFTER_APPLY_WAIT_SECS, PROBE_SECS,
+    batch_script, parse_batch, parse_result, probe_head, probes, Health, HealthReason, HealthState,
+    Probe, AFTER_APPLY_WAIT_SECS, PROBE_SECS,
 };
 pub use history::{History, MAX_HISTORY_STEPS};
 pub use layout::{auto_layout, Placed, LAYOUT_GAP_X, LAYOUT_GAP_Y, LAYOUT_LANE_GAP};
 pub use legacy::{from_recipe, RecipeStepIn};
 pub use load::{load_graph, load_graph_str, LoadError};
 pub use module::{
-    parse_os_release, BindKind, Category, Executor, Guard, Manifest, Module, ParamKind, ParamSpec,
-    Permission, GUARD_SECS, MAX_SCRIPT_LEN, SCRIPT_FILES,
+    parse_os_release, valid_unit, BindKind, Category, Executor, Guard, Manifest, Module, ParamKind,
+    ParamSpec, Permission, Service, ServiceKind, APPS_DIR, DETAIL_KINDS, GUARD_SECS,
+    MAX_SCRIPT_LEN, SCRIPT_FILES,
+};
+pub use node_state::{
+    actions_for, derive_state, ActionSpec, CheckVerdict, NodeAction, NodeState,
+    SERVICE_TEST_WAIT_SECS,
 };
 pub use params::{check_params, preamble, shell_quote, valid_package, ParamValue};
 pub use plan::{plan, Plan};
 pub use posture::{control_info, Control, ControlInfo, Posture, Status, CONTROLS, POSTURE_SCRIPT};
 pub use preflight::{
-    host_items, listen_ports, parse_host_facts, problem_items, HostFacts, Level, PreflightItem,
-    PreflightReport, DISK_BLOCK_MIB, DISK_WARN_MIB, PREFLIGHT_SCRIPT,
+    host_items, listen_ports, parse_host_facts, problem_items, Level, PreflightFacts,
+    PreflightItem, PreflightReport, DISK_BLOCK_MIB, DISK_WARN_MIB, PREFLIGHT_SCRIPT,
 };
 pub use redact::{redact, safe_cut, secret_forms, MIN_FORM_LEN, MIN_SECRET_CHARS, REDACTED};
 pub use retry::{retry_allowed, FailureKind, RetryFacts};
@@ -72,3 +84,8 @@ pub use template::{
 };
 pub use upstream::{upstream_edge_down, upstream_issues, Upstream};
 pub use validate::{validate, CheckedNode, Problem};
+pub use variant::{
+    debian_tools, lists_dnf_family, missing_dnf_variants, resolve_script, split_script_name,
+    valid_script_name, variant_file, ResolvedScript, ScriptSource, Variant, DEBIAN_TOOLS,
+    DNF_FAMILY,
+};

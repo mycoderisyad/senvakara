@@ -7,11 +7,11 @@ use super::super::runner::{FailAs, Failure, StepCtx, StepResult};
 use super::super::secrets as node_secrets;
 use super::super::Outcome;
 use super::script::{run_script, upload_module_files};
-use super::{check_sudo, prepare, script_text, Hosts};
+use super::{check_sudo, prepare, resolve, Hosts};
 use crate::workflows::catalog;
 use senvakara_workflow::{
-    preamble, session_exports, without_secrets, Binding, CheckedNode, FailureKind, HealthState,
-    AFTER_APPLY_WAIT_SECS,
+    host_exports, preamble, session_exports, without_secrets, Binding, CheckedNode, FailureKind,
+    HealthState, AFTER_APPLY_WAIT_SECS,
 };
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -55,9 +55,9 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
     if module.is_monitor() {
         return super::super::health::monitor_step(ctx, host, node, &ctx.title(&node.id)).await;
     }
-    let apply = script_text(&node.id, ctx, &node.module, "apply.sh")
+    let apply = resolve(ctx, host, &node.id, &node.module, "apply.sh")
         .ok_or_else(|| precondition("this step has no apply script"))?;
-    let check = script_text(&node.id, ctx, &node.module, "check.sh");
+    let check = resolve(ctx, host, &node.id, &node.module, "check.sh");
     if node.needs_root {
         check_sudo(ctx, host).await?;
     }
@@ -67,18 +67,18 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
         .as_ref()
         .map(|_| guard::unit_name(&ctx.run_id, hosts.next_guard()));
     let head = format!(
-        "{settings}{source}{}{module_dir}",
+        "{settings}{source}{}{}{module_dir}",
         session_exports(
             &host.session,
             unit.as_deref().map(guard::guard_dir).as_deref()
-        )
+        ),
+        host_exports(host.facts.as_ref()),
     );
     let title = ctx.title(&node.id);
-    let script = |file: &'static str| (file, hosts.next_script());
 
-    let key = script_text(&node.id, ctx, &node.module, "key.sh");
+    let key = resolve(ctx, host, &node.id, &node.module, "key.sh");
     if let (Some(key), Some(_)) = (key, &module.manifest.source) {
-        let (_, n) = script("key.sh");
+        let n = hosts.next_script();
         super::super::source::register_deploy_key(
             ctx, host, node, n, &head, &key, &title, timeout, &secrets,
         )
@@ -86,9 +86,9 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
     }
 
     if let Some(check) = &check {
-        let (file, n) = script("check.sh");
+        let n = hosts.next_script();
         let code = run_script(
-            ctx, host, node, file, n, &head, check, &title, timeout, &secrets, None,
+            ctx, host, node, check, n, &head, &title, timeout, &secrets, None,
         );
         match code.await? {
             0 => {
@@ -112,18 +112,18 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
     // Guarded: schedule the rollback before anything changes (plan WF §4).
     let armed: Option<Armed> = match (&guard, unit) {
         (Some(g), Some(unit)) => {
-            let rollback = script_text(&node.id, ctx, &node.module, "rollback.sh")
+            let rollback = resolve(ctx, host, &node.id, &node.module, "rollback.sh")
                 .ok_or_else(|| precondition("this step has no rollback script"))?;
-            let text = format!("{head}{rollback}");
+            let text = format!("{head}{}", rollback.text);
             Some(guard::arm(ctx, host, unit, g.rollback_secs, &text).await?)
         }
         _ => None,
     };
 
     let mut applied = async {
-        let (file, n) = script("apply.sh");
+        let n = hosts.next_script();
         let code = run_script(
-            ctx, host, node, file, n, &head, &apply, &title, timeout, &secrets, None,
+            ctx, host, node, &apply, n, &head, &title, timeout, &secrets, None,
         )
         .await?;
         if code != 0 {
@@ -133,9 +133,9 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
             ));
         }
         if let Some(check) = &check {
-            let (file, n) = script("check.sh");
+            let n = hosts.next_script();
             let code = run_script(
-                ctx, host, node, file, n, &head, check, &title, timeout, &secrets, None,
+                ctx, host, node, check, n, &head, &title, timeout, &secrets, None,
             )
             .await?;
             if code != 0 {
@@ -168,13 +168,13 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
             .await
         {
             None => "applied".to_string(),
-            Some((HealthState::Stopped, detail)) => {
+            Some(h) if h.state == HealthState::Stopped => {
                 return Err(Failure::new(
                     FailureKind::Exit,
-                    format!("applied, but the service is stopped: {detail}"),
+                    format!("applied, but the service is stopped: {}", h.detail),
                 ))
             }
-            Some((state, detail)) => format!("applied; {}: {detail}", state.label()),
+            Some(h) => format!("applied; {}: {}", h.state.label(), h.detail),
         };
     Ok(Outcome {
         detail,

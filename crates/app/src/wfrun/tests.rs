@@ -84,6 +84,7 @@ fn request(workflow_id: &str, mode: RunMode) -> RunRequest {
         workflow_id: workflow_id.into(),
         mode,
         sudo: Some(Secret::new("pw".to_string())),
+        sudo_by_host: HashMap::new(),
         serials: HashMap::new(),
         max_parallel_hosts: None,
     }
@@ -164,4 +165,5 @@ async fn a_normal_workflow_is_not_held_back_by_the_review_rule() {
 }
 
 mod fake_host;
+mod node;
 mod ssh;

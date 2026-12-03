@@ -180,7 +180,14 @@ pub(super) async fn arm(
     })?;
     let secs_text = secs.to_string();
     let args: [&str; 3] = [&unit, &secs_text, &path];
-    let (code, why) = root_script(&host.conn, &ctx.sudo, ARM, &args, ctx.transport_kind()).await?;
+    let (code, why) = root_script(
+        &host.conn,
+        &ctx.sudo_for(&host.host_id),
+        ARM,
+        &args,
+        ctx.transport_kind(),
+    )
+    .await?;
     if code != 0 {
         // Nothing changed: the step must not go on without its safety net.
         return Err(Failure::new(
@@ -200,7 +207,15 @@ pub(super) async fn arm(
 /// fallback.
 pub(super) async fn undo_now(ctx: &StepCtx<'_>, host: &HostRun, armed: &Armed) {
     let unreachable = ctx.transport_kind();
-    match root_script(&host.conn, &ctx.sudo, UNDO, &[&armed.unit], unreachable).await {
+    match root_script(
+        &host.conn,
+        &ctx.sudo_for(&host.host_id),
+        UNDO,
+        &[&armed.unit],
+        unreachable,
+    )
+    .await
+    {
         Ok((0, _)) => ctx.log(format!("The previous settings on {} are back.", host.name)),
         _ => ctx.log(format!(
             "Could not undo the change right away; {} undoes it by itself within {} s.",
@@ -247,12 +262,28 @@ pub(super) async fn prove_and_disarm(
     };
     // A script of the step ran already, so an unreachable host is Lost.
     let unreachable = ctx.transport_kind();
-    let result = root_script(&fresh, &ctx.sudo, DISARM, &[&armed.unit], unreachable).await;
+    let result = root_script(
+        &fresh,
+        &ctx.sudo_for(&host.host_id),
+        DISARM,
+        &[&armed.unit],
+        unreachable,
+    )
+    .await;
     let _ = fresh.close().await;
     let (code, why) = match result {
         Ok(done) => done,
         // Signing in worked; the old session can stop the timer as well.
-        Err(_) => root_script(&host.conn, &ctx.sudo, DISARM, &[&armed.unit], unreachable).await?,
+        Err(_) => {
+            root_script(
+                &host.conn,
+                &ctx.sudo_for(&host.host_id),
+                DISARM,
+                &[&armed.unit],
+                unreachable,
+            )
+            .await?
+        }
     };
     match code {
         0 => {

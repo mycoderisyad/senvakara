@@ -77,7 +77,7 @@ fn the_script_output_is_read_and_noise_is_ignored() {
     );
     assert_eq!(
         parse_host_facts("garbage\nSV_PF disk_free_kb x\n"),
-        HostFacts::default()
+        PreflightFacts::default()
     );
 }
 
@@ -119,7 +119,7 @@ fn a_host_without_sudo_blocks_only_a_run_that_needs_root() {
 #[test]
 fn free_space_below_one_gib_warns_and_below_200_mib_blocks() {
     let mut facts = parse_host_facts(OUTPUT);
-    let at = |facts: &HostFacts| codes(&host_items("h1", "web-1", facts, &[], false));
+    let at = |facts: &PreflightFacts| codes(&host_items("h1", "web-1", facts, &[], false));
     facts.disk_free_kb = Some(1024 * 1024);
     assert!(at(&facts).is_empty());
     facts.disk_free_kb = Some(1024 * 1024 - 1);

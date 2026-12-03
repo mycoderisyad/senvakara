@@ -2,7 +2,7 @@ id = "database.valkey"
 name = "Valkey"
 category = "database"
 summary = "Installs the Valkey key-value server from the distribution's own packages (Debian 12 through bookworm-backports, Debian 13 and Ubuntu 24.04 from the main archive; Ubuntu 22.04 has no package) and keeps valkey-server running on the address and port you choose. It refuses a port that Redis already uses."
-version = 1
+version = 2
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]
@@ -38,3 +38,7 @@ default = 0
 min = 0
 max = 1048576
 help = "0 means no limit. With a limit, Valkey refuses new writes once it is reached (the noeviction policy of its packaged settings)."
+
+[service]
+kind = "systemd"
+unit = "valkey-server"

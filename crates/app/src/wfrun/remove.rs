@@ -4,7 +4,7 @@
 
 use super::host::check_os;
 use super::remote::{
-    check_sudo, prepare, run_script, script_text, time_limit, upload_module_files, Hosts,
+    check_sudo, prepare, resolve, run_script, time_limit, upload_module_files, Hosts,
 };
 use super::runner::{FailAs, Failure, StepCtx, StepResult};
 use super::{secrets, Outcome};
@@ -12,7 +12,8 @@ use crate::state::CmdResult;
 use crate::workflows::catalog;
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_workflow::{
-    preamble, session_exports, without_secrets, Binding, CheckedNode, Executor, FailureKind, Plan,
+    host_exports, preamble, session_exports, without_secrets, Binding, CheckedNode, Executor,
+    FailureKind, Plan,
 };
 use std::collections::BTreeMap;
 
@@ -33,8 +34,9 @@ pub(super) async fn remove_node(
     let module = catalog()
         .get(&node.module)
         .ok_or_else(|| precondition("this step's module is unknown"))?;
-    let body = script_text(&node.id, ctx, &node.module, "remove.sh")
-        .ok_or_else(|| precondition("this node has nothing to remove"))?;
+    if !super::remote::has_script(&ctx.graph, &node.id, module, "remove.sh") {
+        return Err(precondition("this node has nothing to remove"));
+    }
     let secrets = secrets::resolve(ctx, node)
         .await
         .fail_as(FailureKind::Precondition)?;
@@ -45,6 +47,8 @@ pub(super) async fn remove_node(
     let mut slot = lane.lock().await;
     let host = prepare(ctx, &mut slot, host_id).await?;
     check_os(ctx, host, module).await?;
+    let body = resolve(ctx, host, &node.id, &node.module, "remove.sh")
+        .ok_or_else(|| precondition("this node has nothing to remove"))?;
     if node.needs_root {
         check_sudo(ctx, host).await?;
     }
@@ -53,23 +57,14 @@ pub(super) async fn remove_node(
     // is not set up does not block a Remove; an edited remove.sh may use it.
     let source = super::source::source_head(&ctx.graph, node).unwrap_or_default();
     let head = format!(
-        "{settings}{source}{}{module_dir}",
-        session_exports(&host.session, None)
+        "{settings}{source}{}{}{module_dir}",
+        session_exports(&host.session, None),
+        host_exports(host.facts.as_ref()),
     );
     let title = ctx.title(&node.id);
     let n = hosts.next_script();
     let code = run_script(
-        ctx,
-        host,
-        node,
-        "remove.sh",
-        n,
-        &head,
-        &body,
-        &title,
-        timeout,
-        &secrets,
-        None,
+        ctx, host, node, &body, n, &head, &title, timeout, &secrets, None,
     )
     .await?;
     if code != 0 {
@@ -79,7 +74,7 @@ pub(super) async fn remove_node(
         ));
     }
     let detail = match super::health::health_after(ctx, host, node, &title, 0).await {
-        Some((state, _)) => format!("removed; health now: {}", state.label()),
+        Some(h) => format!("removed; health now: {}", h.state.label()),
         None => "removed".to_string(),
     };
     Ok(Outcome {

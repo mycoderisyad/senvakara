@@ -370,7 +370,11 @@ fn a_repository_node_runs_on_no_machine() {
 
 #[test]
 fn only_the_deploy_node_is_probed() {
-    let (probes, skipped) = probes(&deploy_workflow(), &Catalog::bundled().unwrap());
+    let (probes, skipped) = probes(
+        &deploy_workflow(),
+        &Catalog::bundled().unwrap(),
+        &Default::default(),
+    );
     assert!(skipped.is_empty());
     assert_eq!(probes.len(), 1);
     assert_eq!(probes[0].node_id, "d");

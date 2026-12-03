@@ -124,6 +124,7 @@ mod tests {
             min_memory_mb: None,
             listens: Vec::new(),
             risk: None,
+            service: None,
         };
         let module = |executor, files: &[(&str, &str)]| Module {
             manifest: manifest(executor),
@@ -299,6 +300,56 @@ mod tests {
         assert_eq!(crate::parse_os_release("ID=debian\n"), None);
     }
 
+    #[test]
+    fn dnf_family_systems_parse_with_a_minimum_version() {
+        let mut m = catalog_module("networking.example").manifest;
+        m.os = [
+            "fedora>=40",
+            "rocky>=9",
+            "almalinux>=9",
+            "rhel>=9",
+            "centos>=9",
+        ]
+        .map(String::from)
+        .to_vec();
+        for entry in &m.os {
+            assert!(crate::module::parse_os(entry).is_some(), "{entry}");
+        }
+        assert!(m.supports_os("fedora", "41"));
+        assert!(!m.supports_os("fedora", "39"));
+        assert!(m.supports_os("rocky", "9.4"));
+        assert!(m.supports_os("almalinux", "9.5"));
+        assert!(m.supports_os("rhel", "10.0"));
+        assert!(!m.supports_os("rocky", "8.10"));
+        assert!(!m.supports_os("debian", "12"));
+        assert_eq!(
+            m.os_text(),
+            "Fedora 40+, Rocky 9+, Almalinux 9+, Rhel 9+, Centos 9+"
+        );
+    }
+
+    #[test]
+    fn a_module_naming_a_dnf_system_needs_dnf_variants_of_its_debian_scripts() {
+        let catalog = Catalog::bundled().unwrap();
+        for list in catalog.by_category().values() {
+            for m in list {
+                let missing = crate::missing_dnf_variants(&m.manifest.os, &m.files);
+                assert!(missing.is_empty(), "{}: {missing:?}", m.manifest.id);
+            }
+        }
+        let mut m = catalog_module("networking.example");
+        m.files.remove("rollback.sh");
+        m.files
+            .insert("apply.sh".into(), "apt-get -y install nginx\n".into());
+        m.manifest.os = vec!["debian>=12".into(), "rocky>=9".into()];
+        let mut c = Catalog::default();
+        let error = c.insert(m.clone()).unwrap_err();
+        assert!(error.contains("there is no apply.dnf.sh"), "{error}");
+        m.files
+            .insert("apply.dnf.sh".into(), "dnf -y install nginx\n".into());
+        c.insert(m).unwrap();
+    }
+
     /// A guarded ssh_script module with every file it needs.
     fn catalog_module(id: &str) -> Module {
         let manifest = Manifest {
@@ -321,6 +372,7 @@ mod tests {
             min_memory_mb: None,
             listens: Vec::new(),
             risk: None,
+            service: None,
         };
         Module {
             manifest,

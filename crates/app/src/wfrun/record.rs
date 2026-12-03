@@ -15,10 +15,6 @@ const KEEP_RUNS: usize = 200;
 /// Runs younger than this many days are kept, however many there are.
 const KEEP_DAYS: u32 = 90;
 
-/// Which script variant ran; package-manager variants (ADR-035) do not
-/// exist yet.
-const SCRIPT_VARIANT: &str = "base";
-
 /// SHA-256 of a graph's JSON text, lowercase hex.
 pub(super) fn graph_sha256(graph: &serde_json::Value) -> String {
     text_sha256(&graph.to_string())
@@ -39,6 +35,11 @@ pub(super) struct StepFacts {
 }
 
 impl StepFacts {
+    /// The host step `ordinal` runs on, if it runs on one.
+    pub(super) fn host(&self, ordinal: usize) -> Option<&str> {
+        self.host_ids.get(ordinal)?.as_deref()
+    }
+
     pub(super) fn of(plan: &Plan) -> Self {
         Self {
             host_ids: plan
@@ -108,7 +109,7 @@ impl StepFacts {
             duration_ms: duration_ms.and_then(|d| i64::try_from(d).ok()),
             host_id: self.host_ids.get(ordinal).and_then(|h| h.as_deref()),
             module_version: self.module_versions.get(ordinal).copied().flatten(),
-            script_variant: script.as_ref().map(|_| SCRIPT_VARIANT),
+            script_variant: script.as_ref().map(|s| s.variant.as_str()),
             script_source: script.as_ref().map(|s| s.source),
             script_sha256: script.as_ref().map(|s| s.sha256.as_str()),
         };

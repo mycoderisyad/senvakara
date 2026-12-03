@@ -6,6 +6,7 @@
 //! what waits for it on success; unrelated branches go on. Every step is
 //! recorded in `workflow_steps`, and old runs are pruned after each run.
 
+mod action;
 mod device;
 mod engine;
 mod event;
@@ -21,12 +22,19 @@ mod remove;
 mod runner;
 pub(crate) mod secrets;
 mod source;
+pub(crate) mod states;
+pub(crate) mod sudo_cache;
 
+pub use action::NodeActionRequest;
+pub(crate) use action::{workflow_node_action, Op};
 pub use event::{DryVerdict, RunEvent, RunStatus, StepStatus};
 pub(crate) use log::file_name as log_file_name;
 pub(crate) use preflight::workflow_preflight;
 pub use preflight::PreflightRequest;
 pub(crate) use record::plain_name;
+pub(crate) use states::workflow_node_states;
+pub use states::NodeStateView;
+pub(crate) use sudo_cache::SudoCache;
 
 use crate::flow::FlowEvent;
 use crate::logging;
@@ -40,7 +48,9 @@ use runner::LiveRunner;
 use senvakara_adapters_ssh::Secret;
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_storage::RunStart;
-use senvakara_workflow::{self as workflow, load_graph, plan, Binding, Plan, Workflow};
+use senvakara_workflow::{
+    self as workflow, load_graph, plan, Binding, CheckedNode, NodeAction, Plan, Variant, Workflow,
+};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -87,8 +97,11 @@ pub enum RunMode {
 pub struct RunRequest {
     pub workflow_id: String,
     pub mode: RunMode,
-    /// Sudo password for steps that run as root; asked per run.
+    /// Sudo password for steps that run as root, for every host that has
+    /// no entry in `sudo_by_host` and none in the sudo cache (ADR-037).
     pub sudo: Option<Secret>,
+    /// Sudo password per host id; comes before the cache and `sudo`.
+    pub sudo_by_host: HashMap<String, Secret>,
     /// Serial the user saw for each device route in the workflow (ADR-018).
     pub serials: HashMap<String, String>,
     /// Most machines working at once; 3 when not given.
@@ -108,8 +121,10 @@ pub(crate) struct Outcome {
 /// The script that decided a step, as `workflow_steps` records it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ScriptFacts {
-    /// The file (`apply.sh`, `check.sh`, `remove.sh`).
+    /// The base file (`apply.sh`, `check.sh`, `remove.sh`).
     pub file: String,
+    /// Which file of it ran: the base or a package manager's (ADR-035).
+    pub variant: Variant,
     /// `bundled` or `override`.
     pub source: &'static str,
     /// SHA-256 of the exact text sent: settings preamble (no secret values)
@@ -121,15 +136,22 @@ pub(crate) struct ScriptFacts {
 pub(crate) struct RunCtx {
     pub app: Arc<App>,
     pub run_id: String,
+    pub workflow_id: String,
     pub sink: Sink<RunEvent>,
     pub cancel: Arc<AtomicBool>,
     /// Turns true once `cancel` is set, for `exec_stream`.
     pub cancel_rx: watch::Receiver<bool>,
+    /// The run's sudo password for hosts without their own (see
+    /// [`RunCtx::sudo_for`]).
     pub sudo: Option<Secret>,
+    pub sudo_by_host: HashMap<String, Secret>,
     pub serials: HashMap<String, String>,
     pub graph: Workflow,
     /// Set for a Remove: the node whose `remove.sh` runs instead of an apply.
     pub removing: Option<String>,
+    /// Set for a node action (ADR-038): Start, Stop, Restart or Test of the
+    /// run's one node instead of an apply.
+    pub service_op: Option<NodeAction>,
     /// A dry run: only the read-only checks run (ADR-036).
     pub dry_run: bool,
     /// The script that decided each step, by ordinal.
@@ -165,6 +187,20 @@ impl RunCtx {
 
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
+    }
+
+    pub fn workflow_id(&self) -> &str {
+        &self.workflow_id
+    }
+
+    /// The sudo password for `host_id`: the run's own for that host, else
+    /// the cached one, else the run's single password. Masked from then on.
+    pub fn sudo_for(&self, host_id: &str) -> Option<Secret> {
+        let found = sudo_cache::resolve(&self.app, host_id, &self.sudo_by_host, &self.sudo);
+        if let Some(password) = &found {
+            self.mask(password.as_str());
+        }
+        found
     }
 
     pub fn title(&self, node_id: &str) -> String {
@@ -215,6 +251,7 @@ pub(crate) async fn workflow_run(
         workflow_id: req.workflow_id,
         mode: RunMode::Full,
         sudo: req.sudo,
+        sudo_by_host: HashMap::new(),
         serials: req.serials,
         max_parallel_hosts: None,
     };
@@ -231,10 +268,11 @@ pub(crate) async fn workflow_remove(
         workflow_id: req.workflow_id,
         mode: RunMode::Full,
         sudo: req.sudo,
+        sudo_by_host: HashMap::new(),
         serials: HashMap::new(),
         max_parallel_hosts: None,
     };
-    start(app, run, Some(req.node_id), flow_sink(sink)).await
+    start(app, run, Some(Op::Remove(req.node_id)), flow_sink(sink)).await
 }
 
 /// Checks and starts a run in any mode; returns its id. Typed events go to
@@ -298,21 +336,25 @@ fn retry_failed(app: &App, workflow_id: &str, run_id: &str) -> CmdResult<workflo
 /// Steps a dry run does not check (no `check.sh`, monitors, phones, GitHub,
 /// waits) never do.
 pub(crate) fn dry_run_needs_root(plan: &Plan, graph: &Workflow) -> bool {
-    plan.steps.iter().any(|step| {
-        let Some(module) = catalog().get(&step.module) else {
-            return false;
-        };
-        let checks = module.manifest.executor == workflow::Executor::SshScript
-            && !module.is_monitor()
-            && remote::has_script(graph, &step.id, module, "check.sh");
-        step.needs_root && checks
-    })
+    plan.steps
+        .iter()
+        .any(|step| dry_step_needs_root(step, graph))
+}
+
+fn dry_step_needs_root(step: &CheckedNode, graph: &Workflow) -> bool {
+    let Some(module) = catalog().get(&step.module) else {
+        return false;
+    };
+    let checks = module.manifest.executor == workflow::Executor::SshScript
+        && !module.is_monitor()
+        && remote::has_script(graph, &step.id, module, "check.sh");
+    step.needs_root && checks
 }
 
 async fn start(
     app: &Arc<App>,
     req: RunRequest,
-    removing: Option<String>,
+    op: Option<Op>,
     sink: Sink<RunEvent>,
 ) -> CmdResult<String> {
     let record = app
@@ -326,7 +368,10 @@ async fn start(
     let snapshot = record.graph.clone();
     let graph = load_graph(record.graph)
         .map_err(|e| invalid(format!("this workflow could not be read: {e}")))?;
-    refuse_unreviewed(&graph)?;
+    match &op {
+        Some(Op::Service(node_id, _)) => action::refuse_unreviewed_node(&graph, node_id)?,
+        _ => refuse_unreviewed(&graph)?,
+    }
     let plan = plan(&graph, catalog()).map_err(|problems| {
         let first = problems
             .first()
@@ -337,33 +382,45 @@ async fn start(
             problems.len()
         ))
     })?;
-    let plan = match &removing {
-        Some(node_id) => remove::plan_for(plan, node_id)?,
+    let plan = match &op {
+        Some(Op::Remove(node_id)) => remove::plan_for(plan, node_id)?,
+        Some(Op::Service(node_id, action)) => action::plan_for(plan, node_id, *action)?,
         None => plan,
     };
     if plan.steps.is_empty() {
         return Err(invalid("this workflow has no actions to run"));
     }
-    let (mode_name, mode) = match &removing {
+    let (mode_name, mode) = match &op {
         Some(_) => ("action", workflow::RunMode::Full),
         None => schedule(app, &record.id, &req.mode, &plan)?,
     };
     let parent = match &req.mode {
-        RunMode::RetryFailed(run_id) if removing.is_none() => Some(run_id.as_str()),
+        RunMode::RetryFailed(run_id) if op.is_none() => Some(run_id.as_str()),
         _ => None,
     };
-    let dry_run = removing.is_none() && req.mode == RunMode::DryRun;
-    let needs_root = if dry_run {
-        dry_run_needs_root(&plan, &graph)
-    } else {
-        plan.needs_root()
+    let dry_run = op.is_none() && req.mode == RunMode::DryRun;
+    let service_op = match &op {
+        Some(Op::Service(_, action)) => Some(*action),
+        _ => None,
     };
-    if needs_root && req.sudo.as_ref().is_none_or(|s| s.is_empty()) {
-        return Err(CoreError::new(
-            ErrorCode::Unauthorized,
-            "some steps run as root: enter the sudo password",
-        ));
-    }
+    let covered = workflow::covers(&plan, &mode);
+    let roots = plan
+        .steps
+        .iter()
+        .zip(&covered)
+        .filter(|(step, on)| {
+            let root = match service_op {
+                Some(action) => action.controls_service(),
+                None if dry_run => dry_step_needs_root(step, &graph),
+                None => step.needs_root,
+            };
+            **on && root
+        })
+        .filter_map(|(step, _)| match &step.target {
+            Binding::Host { host_id } => Some(host_id.clone()),
+            _ => None,
+        });
+    sudo_cache::require(app, roots, &req.sudo_by_host, &req.sudo)?;
     // A dry run does not reach phones, so it needs no confirmed serial.
     for step in plan.steps.iter().filter(|_| !dry_run) {
         if let Binding::Device { route_id } = &step.target {
@@ -409,19 +466,27 @@ async fn start(
     let (cancel_tx, cancel_rx) = watch::channel(false);
     let masks = req
         .sudo
-        .as_ref()
-        .map(|p| secrets::mask_parts(p.as_str()))
-        .unwrap_or_default();
+        .iter()
+        .chain(req.sudo_by_host.values())
+        .flat_map(|p| secrets::mask_parts(p.as_str()))
+        .collect();
+    let removing = match &op {
+        Some(Op::Remove(node_id)) => Some(node_id.clone()),
+        _ => None,
+    };
     let ctx = Arc::new(RunCtx {
         app: app.clone(),
         run_id: run_id.clone(),
+        workflow_id: record.id.clone(),
         sink,
         cancel: cancel.clone(),
         cancel_rx,
         sudo: req.sudo,
+        sudo_by_host: req.sudo_by_host,
         serials: req.serials,
         graph,
         removing,
+        service_op,
         dry_run,
         scripts: Default::default(),
         masks: std::sync::Mutex::new(masks),
@@ -453,8 +518,20 @@ async fn start(
         let started = Instant::now();
         let facts = StepFacts::of(&plan);
         let runner = Arc::new(LiveRunner::new(ctx.clone()));
+        // Hosts where a step changed something: their facts are read again.
+        let changed = std::sync::Mutex::new(BTreeSet::new());
         let emit = |event: RunEvent| {
             facts.record(&ctx, &event);
+            if let RunEvent::Step {
+                ordinal,
+                changed: Some(true),
+                ..
+            } = &event
+            {
+                if let Some(host_id) = facts.host(*ordinal) {
+                    changed.lock().unwrap().insert(host_id.to_string());
+                }
+            }
             (ctx.sink)(event);
         };
         let cancel_rx = ctx.cancel_rx.clone();
@@ -472,6 +549,10 @@ async fn start(
             .finish_run(&ctx.run_id, status.as_str(), &s);
         (ctx.sink)(RunEvent::Done { status, message });
         ctx.app.flows.remove(&ctx.run_id);
+        let hosts: Vec<String> = changed.into_inner().unwrap().into_iter().collect();
+        if ctx.service_op.is_none() && !hosts.is_empty() {
+            crate::facts::refresh_changed(&ctx.app, hosts).await;
+        }
         logging::info(&format!(
             "workflow run {} finished: {}",
             ctx.run_id,
