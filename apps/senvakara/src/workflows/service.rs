@@ -97,7 +97,7 @@ impl App {
     pub(super) fn workflows_service_refresh(self: &Rc<Self>) {
         let host = {
             let open = self.wf.open.borrow();
-            let selected = self.wf.selected.borrow();
+            let selected = self.workflows_selected();
             open.as_ref().and_then(|o| {
                 o.graph
                     .node(&selected)
@@ -173,6 +173,7 @@ impl App {
                         }
                     }
                 }
+                app.workflows_health_changed();
                 app.workflows_refresh(false);
             },
         );
@@ -265,7 +266,7 @@ impl App {
 
     /// Remove pressed: ask, naming the host, the node and that data stays.
     pub(super) fn workflows_service_remove_ask(self: &Rc<Self>) {
-        let Some(id) = Some(self.wf.selected.borrow().clone()).filter(|s| !s.is_empty()) else {
+        let Some(id) = Some(self.workflows_selected()).filter(|s| !s.is_empty()) else {
             return;
         };
         let Some((node, graph)) = self
@@ -343,6 +344,7 @@ impl App {
         };
         // The node's health is stale once it is removed.
         self.wf.health.borrow_mut().remove(&node_id);
+        self.workflows_health_changed();
         let tab = self.take_id();
         let tab_title = format!("Remove {title}");
         let pane = RunPane::start(
@@ -372,7 +374,7 @@ impl App {
     /// Save on a secret setting: the value goes to Credential Manager, the node keeps the
     /// reference, and a reference it replaces is deleted.
     pub(super) fn workflows_secret_save(self: &Rc<Self>, name: &str, value: &str) {
-        let Some(id) = Some(self.wf.selected.borrow().clone()).filter(|s| !s.is_empty()) else {
+        let Some(id) = Some(self.workflows_selected()).filter(|s| !s.is_empty()) else {
             return;
         };
         if value.is_empty() {
@@ -395,7 +397,7 @@ impl App {
 
     /// Clear on a secret setting: the node forgets the reference and the value is deleted.
     pub(super) fn workflows_secret_clear(self: &Rc<Self>, name: &str) {
-        let Some(id) = Some(self.wf.selected.borrow().clone()).filter(|s| !s.is_empty()) else {
+        let Some(id) = Some(self.workflows_selected()).filter(|s| !s.is_empty()) else {
             return;
         };
         let old = self.workflows_secret_set(&id, name, None);

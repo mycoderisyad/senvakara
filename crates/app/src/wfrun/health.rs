@@ -4,15 +4,16 @@
 //! user opens a workflow (connected hosts) or presses Refresh.
 
 use super::remote::{script_text, HostRun};
-use super::{Outcome, RunCtx};
+use super::runner::{Failure, StepCtx, StepResult};
+use super::Outcome;
 use crate::state::{db_err, CmdResult};
 use crate::workflows::catalog;
 use crate::App;
 use senvakara_adapters_ssh::{ExecEnd, ExecEvent, ExecLimits, SshConnection};
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_workflow::{
-    batch_script, parse_batch, probe_head, probes, CheckedNode, Health, HealthState, Workflow,
-    PROBE_SECS,
+    batch_script, load_graph, parse_batch, probe_head, probes, CheckedNode, FailureKind, Health,
+    HealthState, Workflow, PROBE_SECS,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -87,7 +88,7 @@ pub(crate) async fn workflow_health(
         .unwrap()
         .get_workflow(&workflow_id)
         .map_err(|e| db_err("workflow", e))?;
-    let graph: Workflow = serde_json::from_value(record.graph).map_err(|e| {
+    let graph = load_graph(record.graph).map_err(|e| {
         CoreError::new(
             ErrorCode::InvalidInput,
             format!("this workflow could not be read: {e}"),
@@ -131,7 +132,7 @@ pub(crate) async fn workflow_health(
 /// letting it wait up to `wait_secs` for the service; logs and returns the
 /// result. `None` when the module has no health check.
 pub(super) async fn health_after(
-    ctx: &RunCtx,
+    ctx: &StepCtx<'_>,
     host: &HostRun,
     node: &CheckedNode,
     title: &str,
@@ -157,14 +158,14 @@ pub(super) async fn health_after(
 /// and without waiting. What it watches being stopped fails the step, so the steps that use
 /// it are skipped; Degraded and Unknown pass with their word, as after an apply.
 pub(super) async fn monitor_step(
-    ctx: &RunCtx,
+    ctx: &StepCtx<'_>,
     host: &HostRun,
     node: &CheckedNode,
     title: &str,
-) -> CmdResult<Outcome> {
+) -> StepResult {
     match health_after(ctx, host, node, title, 0).await {
-        Some((HealthState::Stopped, detail)) => Err(CoreError::new(
-            ErrorCode::InternalError,
+        Some((HealthState::Stopped, detail)) => Err(Failure::new(
+            FailureKind::Exit,
             format!("stopped: {detail}"),
         )),
         Some((state, detail)) => Ok(Outcome {
@@ -172,8 +173,8 @@ pub(super) async fn monitor_step(
             changed: Some(false),
             exit_code: Some(0),
         }),
-        None => Err(CoreError::new(
-            ErrorCode::InvalidInput,
+        None => Err(Failure::new(
+            FailureKind::Precondition,
             "this monitoring node has no health check",
         )),
     }

@@ -148,7 +148,7 @@ impl App {
     /// they do not hold (problems, connections, the card at the top).
     pub(super) fn workflows_fill_inspector(self: &Rc<Self>, fields: bool) {
         let catalog = senvakara_app::catalog();
-        let selected = self.wf.selected.borrow().clone();
+        let selected = self.workflows_selected();
         let open = self.wf.open.borrow();
         let Some(o) = open.as_ref() else { return };
         let perms = o.graph.permissions;
@@ -325,7 +325,7 @@ impl App {
     }
 
     fn selected_node(&self) -> Option<String> {
-        let id = self.wf.selected.borrow().clone();
+        let id = self.workflows_selected();
         (!id.is_empty()).then_some(id)
     }
 

@@ -33,7 +33,8 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 # UI-MIG-04 spike (examples/vnc_probe.rs).
 vnc-rs = "=0.6.1"
 png = "0.18"
-tokio = { version = "1", features = ["rt-multi-thread"] }
+# `test-util` pauses time in the run engine tests.
+tokio = { version = "1", features = ["rt-multi-thread", "test-util"] }
 # Keychain and sign-in tests generate throw-away SSH keys. Same pin and
 # features as crates/adapters-ssh (ADR-016), so nothing extra is built.
 russh = { version = "=0.65.2", default-features = false, features = ["ring", "flate2", "rsa"] }

@@ -6,16 +6,17 @@
 //! signed-in GitHub account's: it is read here, sent only to GitHub, and never
 //! reaches the host, a script or this node's secret block.
 
-use super::remote::{err, run_script, HostRun};
+use super::remote::{run_script, HostRun};
+use super::runner::{cancelled_by_user, FailAs, Failure, StepCtx};
 use super::secrets::NodeSecrets;
-use super::RunCtx;
 use crate::github::{call_with, token, GithubToken, RepoNode, TokenKind};
 use crate::state::CmdResult;
 use crate::workflows::catalog;
 use senvakara_adapters_github::Error as GhError;
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_workflow::{
-    check_params, parse_deploy_key, source_exports, Catalog, CheckedNode, ParamValue, Workflow,
+    check_params, parse_deploy_key, source_exports, Catalog, CheckedNode, FailureKind, ParamValue,
+    Workflow,
 };
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -49,8 +50,9 @@ fn source_values(
 /// The `export SV_SOURCE_*` lines every script of `node` starts with; empty
 /// when it takes no source. The token is left out.
 pub(super) fn source_head(graph: &Workflow, node: &CheckedNode) -> CmdResult<String> {
-    match source_values(graph, catalog(), node).map_err(|e| err(ErrorCode::InvalidInput, e))? {
-        Some(values) => source_exports(&values).map_err(|e| err(ErrorCode::InvalidInput, e)),
+    let invalid = |e: String| CoreError::new(ErrorCode::InvalidInput, e);
+    match source_values(graph, catalog(), node).map_err(invalid)? {
+        Some(values) => source_exports(&values).map_err(invalid),
         None => Ok(String::new()),
     }
 }
@@ -68,10 +70,12 @@ pub(super) fn deploy_key_title(deployment: &str, host: &str) -> String {
 
 /// Runs `key.sh` (like any script of the node), takes the public key it
 /// printed, and registers it read-only on the source repository unless it is
-/// already there.
+/// already there. Once `key.sh` ran, a GitHub refusal or an unreachable
+/// GitHub is a precondition of the deploy that failed, never a reason to run
+/// the step again by itself.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn register_deploy_key(
-    ctx: &RunCtx,
+    ctx: &StepCtx<'_>,
     host: &mut HostRun,
     node: &CheckedNode,
     n: usize,
@@ -80,7 +84,7 @@ pub(super) async fn register_deploy_key(
     title: &str,
     timeout: Duration,
     secrets: &NodeSecrets,
-) -> CmdResult<()> {
+) -> Result<(), Failure> {
     let mut stdout = Vec::new();
     let code = run_script(
         ctx,
@@ -97,26 +101,29 @@ pub(super) async fn register_deploy_key(
     )
     .await?;
     if code != 0 {
-        return Err(err(
-            ErrorCode::InternalError,
+        return Err(Failure::exit(
+            code,
             format!("key.sh failed with exit status {code}"),
         ));
     }
+    let precondition = |message: String| Failure::new(FailureKind::Precondition, message);
     let key = parse_deploy_key(&String::from_utf8_lossy(&stdout))
-        .map_err(|e| err(ErrorCode::InternalError, e))?;
+        .map_err(|e| Failure::new(FailureKind::Exit, e))?;
     let values = source_values(&ctx.graph, catalog(), node)
-        .map_err(|e| err(ErrorCode::InvalidInput, e))?
-        .ok_or_else(|| err(ErrorCode::InvalidInput, "this node takes no source"))?;
-    let repo = RepoNode::from_params(&values)?;
+        .map_err(precondition)?
+        .ok_or_else(|| precondition("this node takes no source".into()))?;
+    let repo = RepoNode::from_params(&values).fail_as(FailureKind::Precondition)?;
     let deployment = match node.params.get("name") {
         Some(ParamValue::Text(name)) => name.as_str(),
         _ => node.id.as_str(),
     };
     let key_title = deploy_key_title(deployment, &host.name);
-    let token = token(&ctx.app, &repo).await?;
+    let token = token(&ctx.app, &repo)
+        .await
+        .fail_as(FailureKind::Precondition)?;
     ctx.mask(token.as_str());
     if ctx.cancelled() {
-        return Err(err(ErrorCode::Cancelled, "cancelled by user"));
+        return Err(cancelled_by_user());
     }
     let name = repo.name.clone();
     let added = call_with(
@@ -129,7 +136,14 @@ pub(super) async fn register_deploy_key(
         },
         deploy_key_err,
     )
-    .await?;
+    .await
+    .map_err(|e| {
+        let kind = match e.code {
+            ErrorCode::Cancelled => FailureKind::Cancelled,
+            _ => FailureKind::Precondition,
+        };
+        Failure::new(kind, e.message)
+    })?;
     ctx.log(if added {
         format!("[{title}] Deploy key added to {} (read-only).", repo.name)
     } else {
@@ -181,6 +195,7 @@ mod tests {
             from: from.into(),
             to: to.into(),
             kind,
+            when: Default::default(),
         };
         Workflow {
             nodes: vec![host, deploy, repo],

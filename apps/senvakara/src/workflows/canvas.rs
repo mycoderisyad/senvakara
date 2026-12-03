@@ -1,14 +1,16 @@
-//! Canvas handlers: what the user does with the pointer and keys on the canvas, and turning the
-//! open graph into rows. A drag only rewrites the moved card and its own curves (ADR-028: about
-//! a quarter of a core for 50 nodes); everything else rebuilds the rows, which is cheap.
+//! Canvas handlers: turning the open graph into rows, the selection, zoom buttons and what the
+//! keys do on the canvas. Pointer gestures are in `pointer.rs`; a drag only rewrites the lifted
+//! cards' curves (ADR-028, WF-PROD-10); everything else rebuilds the rows, which is cheap.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use senvakara_app::{workflow_problems, Workflow};
-use slint::{Model, SharedString};
+use slint::Model;
 
 use super::edit;
-use super::geometry::{grid, node_rect, out_port, step_zoom, visible_curve, NODE_H, NODE_W};
+use super::geometry::{grid, node_rect, step_zoom, NODE_H, NODE_W};
+use super::selection::Selection;
 use super::view::{
     last_run_state, node_row, palette_rows, problems_by_node, sentence, title_of, zoom_text,
 };
@@ -25,7 +27,9 @@ impl App {
         let catalog = senvakara_app::catalog();
         let open = self.wf.open.borrow();
         let view = self.wf.view.get();
-        let selected = self.wf.selected.borrow().clone();
+        let selection = self.wf.selected.borrow().clone();
+        let selected = selection.single().unwrap_or_default().to_string();
+        let drag = self.wf.drag.borrow();
         let (problems, nodes, edges) = match open.as_ref() {
             Some(o) => {
                 let problems = workflow_problems(&o.graph);
@@ -38,8 +42,11 @@ impl App {
                     .nodes
                     .iter()
                     .map(|n| {
+                        let selected = selection.contains(&n.id);
                         let mut row =
-                            node_row(&o.graph, n, catalog, &machines, &by_node, &view, &selected);
+                            node_row(&o.graph, n, catalog, &machines, &by_node, &view, selected);
+                        // A card being dragged keeps following the pointer (WF-PROD-10).
+                        row.lifted = drag.is_lifted(&n.id);
                         // A checked SSH host shows its posture next to its state.
                         if let Some(badge) = self.workflows_badge(n) {
                             row.state_text = format!("{} · {badge}", row.state_text).into();
@@ -111,6 +118,7 @@ impl App {
             .map_or(-1, |i| i as i32);
         let name = open.as_ref().map(|o| o.name.clone()).unwrap_or_default();
         let is_open = open.is_some();
+        drop(drag);
         drop(open);
 
         let problem_count = problems.len();
@@ -119,7 +127,7 @@ impl App {
         let needs_sudo =
             problem_count == 0 && self.workflows_plan().is_some_and(|p| p.needs_root());
         super::sync_rows(&self.wf.nodes, nodes);
-        super::sync_rows(&self.wf.edges, edges);
+        self.wf.edges.set_all(edges);
         self.wf.all_problems.set_vec(all);
         let empty = self
             .wf
@@ -157,11 +165,10 @@ impl App {
                 self.wf.nodes.set_row_data(i, row);
             }
         }
-        for i in 0..o.graph.edges.len() {
-            self.wf
-                .edges
-                .set_row_data(i, self.workflows_edge_row(&o.graph, i, &view));
-        }
+        let edges = (0..o.graph.edges.len())
+            .map(|i| self.workflows_edge_row(&o.graph, i, &view))
+            .collect();
+        self.wf.edges.set_all(edges);
         drop(open);
         self.with_view(|v| {
             v.set_zoom(view.zoom);
@@ -240,48 +247,30 @@ impl App {
         }
     }
 
+    /// Selects node `id` alone, or nothing for "".
     pub(super) fn workflows_select(self: &Rc<Self>, id: &str) {
-        if *self.wf.selected.borrow() != id {
-            *self.wf.selected.borrow_mut() = id.to_string();
+        self.workflows_change_selection(|selection| {
+            if id.is_empty() {
+                selection.clear();
+            } else {
+                selection.only(id);
+            }
+        });
+    }
+
+    /// Changes the selection and shows it; a newly selected node opens on its first script.
+    fn workflows_change_selection(self: &Rc<Self>, change: impl FnOnce(&mut Selection)) {
+        let changed = {
+            let mut selection = self.wf.selected.borrow_mut();
+            let was = selection.clone();
+            change(&mut selection);
+            *selection != was
+        };
+        if changed {
             self.wf.script.set(0);
         }
         self.workflows_error("");
         self.workflows_refresh(true);
-    }
-
-    pub(super) fn workflows_canvas_pressed(self: &Rc<Self>) {
-        self.wf.pan_from.set(Some(self.wf.view.get()));
-        if !self.wf.selected.borrow().is_empty() {
-            self.workflows_select("");
-        }
-    }
-
-    pub(super) fn workflows_panned(self: &Rc<Self>, dx: f32, dy: f32) {
-        let Some(from) = self.wf.pan_from.get() else {
-            return;
-        };
-        let mut view = from;
-        view.pan_x += dx;
-        view.pan_y += dy;
-        self.wf.view.set(view);
-        self.workflows_relayout();
-        self.workflows_schedule_save();
-    }
-
-    pub(super) fn workflows_wheel(self: &Rc<Self>, dx: f32, dy: f32, x: f32, y: f32, zoom: bool) {
-        let mut view = self.wf.view.get();
-        if zoom {
-            if dy == 0.0 {
-                return;
-            }
-            view.zoom_at(step_zoom(view.zoom, if dy > 0.0 { 1 } else { -1 }), x, y);
-        } else {
-            view.pan_x += dx;
-            view.pan_y += dy;
-        }
-        self.wf.view.set(view);
-        self.workflows_relayout();
-        self.workflows_schedule_save();
     }
 
     pub(super) fn workflows_zoom_step(self: &Rc<Self>, by: i32) {
@@ -302,108 +291,8 @@ impl App {
         self.workflows_schedule_save();
     }
 
-    /// A card moved by (`dx`, `dy`) screen pixels: rewrite its row and its own curves only.
-    pub(super) fn workflows_drag(self: &Rc<Self>, id: &str, dx: f32, dy: f32) {
-        // A press can report a move that goes nowhere; that is still a click.
-        if dx == 0.0 && dy == 0.0 {
-            return;
-        }
-        let view = self.wf.view.get();
-        let mut open = self.wf.open.borrow_mut();
-        let Some(o) = open.as_mut() else { return };
-        let Some(i) = o.graph.nodes.iter().position(|n| n.id == id) else {
-            return;
-        };
-        self.wf.dragged.set(true);
-        o.graph.nodes[i].x += dx / view.zoom;
-        o.graph.nodes[i].y += dy / view.zoom;
-        let n = &o.graph.nodes[i];
-        if let Some(mut row) = self.wf.nodes.row_data(i) {
-            let r = node_rect(&view, n.x, n.y);
-            (row.x, row.y) = (r.x, r.y);
-            self.wf.nodes.set_row_data(i, row);
-        }
-        for (e, edge) in o.graph.edges.iter().enumerate() {
-            if edge.from == id || edge.to == id {
-                self.wf
-                    .edges
-                    .set_row_data(e, self.workflows_edge_row(&o.graph, e, &view));
-            }
-        }
-    }
-
-    /// The drag ended: snap to whole units and save. A click that moved nothing is no change,
-    /// so it keeps Undo layout.
-    pub(super) fn workflows_dropped(self: &Rc<Self>, id: &str) {
-        if !self.wf.dragged.replace(false) {
-            return;
-        }
-        let pos = self
-            .wf
-            .open
-            .borrow()
-            .as_ref()
-            .and_then(|o| o.graph.node(id).map(|n| (n.x, n.y)));
-        if let Some((x, y)) = pos {
-            self.workflows_edit(|wf| edit::move_node(wf, id, x, y));
-            self.workflows_relayout();
-        }
-    }
-
-    /// A connection is being dragged from `from` to the pointer.
-    pub(super) fn workflows_link_drag(self: &Rc<Self>, from: &str, x: f32, y: f32) {
-        let view = self.wf.view.get();
-        let start = self.wf.open.borrow().as_ref().and_then(|o| {
-            o.graph
-                .node(from)
-                .map(|n| out_port(&node_rect(&view, n.x, n.y)))
-        });
-        let Some(start) = start else { return };
-        let c = visible_curve(start, (x, y), view.zoom, self.wf.size.get());
-        self.with_view(|v| {
-            v.set_preview(WfEdge {
-                x: c.x,
-                y: c.y,
-                w: c.w,
-                h: c.h,
-                dash: c.dash,
-                commands: c.commands.into(),
-                kind: SharedString::from("after"),
-                down: false,
-            })
-        });
-    }
-
-    /// The connection was dropped at (`x`, `y`): connect to the card there, if any.
-    pub(super) fn workflows_link_drop(self: &Rc<Self>, from: &str, x: f32, y: f32) {
-        self.with_view(|v| v.set_preview(WfEdge::default()));
-        let view = self.wf.view.get();
-        let target = self.wf.open.borrow().as_ref().and_then(|o| {
-            o.graph
-                .nodes
-                .iter()
-                .rev()
-                .find(|n| node_rect(&view, n.x, n.y).contains(x, y))
-                .map(|n| n.id.clone())
-        });
-        let Some(to) = target.filter(|t| t != from) else {
-            return;
-        };
-        let mut result = Ok(());
-        self.workflows_edit(|wf| {
-            result = edit::connect(wf, senvakara_app::catalog(), from, &to).map(|_| ());
-        });
-        match result {
-            Ok(()) => {
-                self.workflows_error("");
-                self.workflows_refresh(true);
-            }
-            Err(text) => self.workflows_error(&text),
-        }
-    }
-
     pub(super) fn workflows_key_move(self: &Rc<Self>, dx: i32, dy: i32) {
-        let id = self.wf.selected.borrow().clone();
+        let id = self.workflows_selected();
         if id.is_empty() {
             return;
         }
@@ -422,11 +311,18 @@ impl App {
     }
 
     pub(super) fn workflows_delete_selected(self: &Rc<Self>) {
-        let id = self.wf.selected.borrow().clone();
+        let id = self.workflows_selected();
         if id.is_empty() {
             return;
         }
         self.workflows_edit(|wf| edit::delete_node(wf, &id));
-        self.workflows_select("");
+        let left: HashSet<String> = self
+            .wf
+            .open
+            .borrow()
+            .as_ref()
+            .map(|o| o.graph.nodes.iter().map(|n| n.id.clone()).collect())
+            .unwrap_or_default();
+        self.workflows_change_selection(|selection| selection.retain(|n| left.contains(n)));
     }
 }

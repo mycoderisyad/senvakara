@@ -40,6 +40,7 @@ pub mod shells;
 pub mod sink;
 pub mod state;
 pub mod terminal;
+mod wfapi;
 pub mod wfrun;
 pub mod workflows;
 pub mod workspaces;
@@ -63,7 +64,9 @@ pub use shells::LocalShell;
 pub use sink::Sink;
 pub use state::{ActivePath, AppState, CmdResult};
 pub use terminal::ShellRequest;
-pub use wfrun::{WorkflowRemoveRequest, WorkflowRunRequest};
+pub use wfrun::{
+    RunEvent, RunMode, RunRequest, RunStatus, StepStatus, WorkflowRemoveRequest, WorkflowRunRequest,
+};
 pub use workflows::{catalog, workflow_problems, WorkflowView};
 
 // Types of the lower layers that appear in this crate's API.

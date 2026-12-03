@@ -3,15 +3,14 @@
 
 use super::super::guard::{self, Armed};
 use super::super::host::{check_os, follow_port, moved_port};
+use super::super::runner::{FailAs, Failure, StepCtx, StepResult};
 use super::super::secrets as node_secrets;
-use super::super::{Outcome, RunCtx};
+use super::super::Outcome;
 use super::script::{run_script, upload_module_files};
-use super::{check_sudo, err, prepare, script_text, Hosts};
-use crate::state::CmdResult;
+use super::{check_sudo, prepare, script_text, Hosts};
 use crate::workflows::catalog;
-use senvakara_core::ErrorCode;
 use senvakara_workflow::{
-    preamble, session_exports, without_secrets, Binding, CheckedNode, HealthState,
+    preamble, session_exports, without_secrets, Binding, CheckedNode, FailureKind, HealthState,
     AFTER_APPLY_WAIT_SECS,
 };
 use std::collections::BTreeMap;
@@ -20,49 +19,53 @@ use std::time::Duration;
 /// Exit status of `check.sh` meaning "something needs doing".
 const CHECK_NEEDS_APPLY: u32 = 10;
 
-pub(crate) async fn run_node(
-    ctx: &RunCtx,
-    hosts: &mut Hosts,
-    node: &CheckedNode,
-) -> CmdResult<Outcome> {
+fn precondition(message: impl Into<String>) -> Failure {
+    Failure::new(FailureKind::Precondition, message)
+}
+
+/// The time limit of each script of `node`: its own when it set one, else
+/// its module's.
+pub(in crate::wfrun) fn time_limit(node: &CheckedNode, module_secs: u32) -> Duration {
+    Duration::from_secs(node.timeout_secs.unwrap_or(module_secs).into())
+}
+
+pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNode) -> StepResult {
     let Binding::Host { host_id } = &node.target else {
-        return Err(err(
-            ErrorCode::InvalidInput,
-            "this step runs on an SSH host",
-        ));
+        return Err(precondition("this step runs on an SSH host"));
     };
     let module = catalog()
         .get(&node.module)
-        .ok_or_else(|| err(ErrorCode::InvalidInput, "this step's module is unknown"))?;
-    // Secrets go to the launcher on stdin, never into the script file.
-    let secrets = node_secrets::resolve(ctx, node).await?;
-    let settings = preamble(&without_secrets(&node.params), &BTreeMap::new())
-        .map_err(|e| err(ErrorCode::InvalidInput, e))?;
-    let source = super::super::source::source_head(&ctx.graph, node)?;
-    let timeout = Duration::from_secs(module.manifest.timeout_secs.into());
+        .ok_or_else(|| precondition("this step's module is unknown"))?;
+    // Secrets go to the launcher on stdin, never into the script file. Every
+    // way reading them fails (gone from Credential Manager, no store) needs
+    // the user before the step can run.
+    let secrets = node_secrets::resolve(ctx, node)
+        .await
+        .fail_as(FailureKind::Precondition)?;
+    let settings =
+        preamble(&without_secrets(&node.params), &BTreeMap::new()).map_err(precondition)?;
+    let source =
+        super::super::source::source_head(&ctx.graph, node).fail_as(FailureKind::Precondition)?;
+    let timeout = time_limit(node, module.manifest.timeout_secs);
 
-    let Hosts {
-        by_id,
-        scripts,
-        guards,
-    } = hosts;
-    let host = prepare(ctx, by_id, host_id).await?;
-    check_os(host, module).await?;
+    let lane = hosts.lane(host_id);
+    let mut slot = lane.lock().await;
+    let host = prepare(ctx, &mut slot, host_id).await?;
+    check_os(ctx, host, module).await?;
     if module.is_monitor() {
         return super::super::health::monitor_step(ctx, host, node, &ctx.title(&node.id)).await;
     }
     let apply = script_text(&node.id, ctx, &node.module, "apply.sh")
-        .ok_or_else(|| err(ErrorCode::InvalidInput, "this step has no apply script"))?;
+        .ok_or_else(|| precondition("this step has no apply script"))?;
     let check = script_text(&node.id, ctx, &node.module, "check.sh");
     if node.needs_root {
         check_sudo(ctx, host).await?;
     }
     let module_dir = upload_module_files(host, node, module).await?;
     let guard = module.manifest.guard.clone();
-    let unit = guard.as_ref().map(|_| {
-        *guards += 1;
-        guard::unit_name(&ctx.run_id, *guards)
-    });
+    let unit = guard
+        .as_ref()
+        .map(|_| guard::unit_name(&ctx.run_id, hosts.next_guard()));
     let head = format!(
         "{settings}{source}{}{module_dir}",
         session_exports(
@@ -71,10 +74,7 @@ pub(crate) async fn run_node(
         )
     );
     let title = ctx.title(&node.id);
-    let mut script = |file: &'static str| {
-        *scripts += 1;
-        (file, *scripts)
-    };
+    let script = |file: &'static str| (file, hosts.next_script());
 
     let key = script_text(&node.id, ctx, &node.module, "key.sh");
     if let (Some(key), Some(_)) = (key, &module.manifest.source) {
@@ -100,8 +100,8 @@ pub(crate) async fn run_node(
             }
             CHECK_NEEDS_APPLY => {}
             code => {
-                return Err(err(
-                    ErrorCode::InternalError,
+                return Err(Failure::exit(
+                    code,
                     format!("check.sh failed with exit status {code}"),
                 ))
             }
@@ -112,7 +112,7 @@ pub(crate) async fn run_node(
     let armed: Option<Armed> = match (&guard, unit) {
         (Some(g), Some(unit)) => {
             let rollback = script_text(&node.id, ctx, &node.module, "rollback.sh")
-                .ok_or_else(|| err(ErrorCode::InvalidInput, "this step has no rollback script"))?;
+                .ok_or_else(|| precondition("this step has no rollback script"))?;
             let text = format!("{head}{rollback}");
             Some(guard::arm(ctx, host, unit, g.rollback_secs, &text).await?)
         }
@@ -126,8 +126,8 @@ pub(crate) async fn run_node(
         )
         .await?;
         if code != 0 {
-            return Err(err(
-                ErrorCode::InternalError,
+            return Err(Failure::exit(
+                code,
                 format!("apply.sh failed with exit status {code}"),
             ));
         }
@@ -138,8 +138,8 @@ pub(crate) async fn run_node(
             )
             .await?;
             if code != 0 {
-                return Err(err(
-                    ErrorCode::InternalError,
+                return Err(Failure::exit(
+                    code,
                     format!(
                         "apply.sh finished but check.sh still reports work to do (exit {code})"
                     ),
@@ -168,8 +168,8 @@ pub(crate) async fn run_node(
         {
             None => "applied".to_string(),
             Some((HealthState::Stopped, detail)) => {
-                return Err(err(
-                    ErrorCode::InternalError,
+                return Err(Failure::new(
+                    FailureKind::Exit,
                     format!("applied, but the service is stopped: {detail}"),
                 ))
             }
@@ -180,4 +180,17 @@ pub(crate) async fn run_node(
         changed: Some(true),
         exit_code: Some(0),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_node_time_limit_replaces_the_modules() {
+        let mut node = crate::wfrun::tests::checked("n1", "database.redis");
+        assert_eq!(time_limit(&node, 900), Duration::from_secs(900));
+        node.timeout_secs = Some(60);
+        assert_eq!(time_limit(&node, 900), Duration::from_secs(60));
+    }
 }

@@ -88,52 +88,49 @@ export component WorkflowCanvas inherits Rectangle {
         background: Theme.ground;
     }
 
-    // Each connection's box holds the piece of its curve inside the canvas, cut by Rust.
-    for edge in Workflows.edges: Rectangle {
+    // Each connection is one Path placed on the box that holds the piece of its curve inside
+    // the canvas (cut by Rust), with no wrapper item, so a moved curve touches one item
+    // (WF-PROD-10). Slint fixes a Path's dash pattern at compile time, so each pattern has its
+    // own list: "runs on" links dashed, so they read as placement, not order; order links
+    // solid; and over them a service that was not running at its last check, dotted as well as
+    // coloured so it never rests on colour alone (WF-IMPL-09). Every Path takes Rust's
+    // coordinates as they are (`fit: preserve`): the default (contain) shrinks a thin box's
+    // curve to fit the stroke inside it, so a straight link fell short of its ports.
+    for edge in Workflows.run-on-edges: Path {
         x: edge.x;
         y: edge.y;
         width: edge.w;
         height: edge.h;
+        fit: ImageFit.preserve;
+        commands: edge.commands;
+        stroke: Theme.hairline-strong;
+        stroke-width: 1.5px;
+        stroke-dash-array: [6px, 4px];
+        stroke-dash-offset: edge.dash;
+    }
 
-        // "Runs on" links are dashed so they read as placement, not order.
-        if edge.kind == "target": Path {
-            width: 100%;
-            height: 100%;
-            // Rust's coordinates as they are: the default (contain) shrinks a thin box's
-            // curve to fit the stroke inside it, so a straight link fell short of its ports.
-            fit: ImageFit.preserve;
-            commands: edge.commands;
-            stroke: Theme.hairline-strong;
-            stroke-width: 1.5px;
-            stroke-dash-array: [6px, 4px];
-            stroke-dash-offset: edge.dash;
-        }
+    for edge in Workflows.order-edges: Path {
+        x: edge.x;
+        y: edge.y;
+        width: edge.w;
+        height: edge.h;
+        fit: ImageFit.preserve;
+        commands: edge.commands;
+        stroke: edge.kind == "depends_on" ? Theme.info : Theme.text-faint;
+        stroke-width: 2px;
+    }
 
-        if edge.kind != "target" && !edge.down: Path {
-            width: 100%;
-            height: 100%;
-            // Rust's coordinates as they are: the default (contain) shrinks a thin box's
-            // curve to fit the stroke inside it, so a straight link fell short of its ports.
-            fit: ImageFit.preserve;
-            commands: edge.commands;
-            stroke: edge.kind == "depends_on" ? Theme.info : Theme.text-faint;
-            stroke-width: 2px;
-        }
-
-        // A service that was not running at its last check: dotted as well as coloured, so
-        // it never rests on colour alone (WF-IMPL-09).
-        if edge.down: Path {
-            width: 100%;
-            height: 100%;
-            // Rust's coordinates as they are: the default (contain) shrinks a thin box's
-            // curve to fit the stroke inside it, so a straight link fell short of its ports.
-            fit: ImageFit.preserve;
-            commands: edge.commands;
-            stroke: Theme.warning;
-            stroke-width: 2px;
-            stroke-dash-array: [2px, 4px];
-            stroke-dash-offset: edge.dash;
-        }
+    for edge in Workflows.down-edges: Path {
+        x: edge.x;
+        y: edge.y;
+        width: edge.w;
+        height: edge.h;
+        fit: ImageFit.preserve;
+        commands: edge.commands;
+        stroke: Theme.warning;
+        stroke-width: 2px;
+        stroke-dash-array: [2px, 4px];
+        stroke-dash-offset: edge.dash;
     }
 
     if Workflows.preview.commands != "": Path {

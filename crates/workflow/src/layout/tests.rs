@@ -14,6 +14,7 @@ fn node(id: &str, module: &str, x: f32, y: f32) -> Node {
         params: Default::default(),
         binding: None,
         scripts: Default::default(),
+        ..Default::default()
     }
 }
 
@@ -30,6 +31,7 @@ fn edge(from: &str, to: &str, kind: EdgeKind) -> Edge {
         from: from.into(),
         to: to.into(),
         kind,
+        when: Default::default(),
     }
 }
 

@@ -319,6 +319,7 @@ mod tests {
                 from: from.into(),
                 to: "h".into(),
                 kind: EdgeKind::Target,
+                when: Default::default(),
             });
         }
         let (probes, skipped) = probes(&wf, &catalog);

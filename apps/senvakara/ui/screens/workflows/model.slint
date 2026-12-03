@@ -18,6 +18,8 @@ export struct WfNode {
     w: length,
     h: length,
     selected: bool,
+    // Being dragged: drawn `WfCanvas.drag-dx/dy` away from x and y until the drop.
+    lifted: bool,
     // "live" | "idle" | "busy" | "attention", with its word.
     tone: string,
     state-text: string,
@@ -25,7 +27,7 @@ export struct WfNode {
     custom: bool,
 }
 
-// One connection, drawn by a Path sized to its own box: the piece of the curve inside the
+// One connection, drawn by a Path placed on its own box: the piece of the curve inside the
 // canvas, which starts `dash` along the whole curve.
 export struct WfEdge {
     x: length,
@@ -106,6 +108,18 @@ export struct WfProblem {
     text: string,
 }
 
+// A card drag (WF-PROD-10): the lifted cards follow the pointer here, without a call to Rust
+// per move for the cards. Rust sets the offset back to zero when it drops or cancels the drag.
+export global WfCanvas {
+    // How far the lifted cards are drawn from their rows' x and y, in screen pixels.
+    in-out property <length> drag-dx;
+    in-out property <length> drag-dy;
+    // The offset changed; Rust redraws the lifted cards' connections at most 30 times a second.
+    callback drag-live(dx: length, dy: length);
+    // The press was taken away (the pointer left with the button down): the cards go back.
+    callback drag-cancelled();
+}
+
 export global Workflows {
     // Saved workflows for the picker, and the open one.
     in property <[string]> names;
@@ -131,7 +145,12 @@ export global Workflows {
 
     // Canvas.
     in property <[WfNode]> nodes;
-    in property <[WfEdge]> edges;
+    // Connections by how they are drawn (a Path's dash pattern is fixed in the markup), each
+    // list in graph order: "runs on" links, order links, and links from a service that was
+    // not running at its last check.
+    in property <[WfEdge]> run-on-edges;
+    in property <[WfEdge]> order-edges;
+    in property <[WfEdge]> down-edges;
     // Grid lines: x of the vertical ones, y of the horizontal ones.
     in property <[length]> grid-x;
     in property <[length]> grid-y;
@@ -245,8 +264,9 @@ export global Workflows {
     callback canvas-wheel(dx: length, dy: length, x: length, y: length, zoom: bool);
     callback zoom-step(by: int);
     callback zoom-reset();
+    // A card was pressed: Rust selects it and lifts the selected cards; the drag itself runs in
+    // `WfCanvas`, and the release drops them where they are drawn.
     callback node-pressed(id: string);
-    callback node-dragged(id: string, dx: length, dy: length);
     callback node-released(id: string);
     // A connection is dragged from a node's handle; positions are canvas pixels.
     callback link-dragged(from: string, x: length, y: length);

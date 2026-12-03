@@ -1,22 +1,27 @@
-//! Running a workflow (plan WF, ADR-030): validate and order the graph, then
-//! carry out each action on its machine. Host actions run bundled or user
-//! scripts over SSH (`remote`), Android actions reuse the recipe steps
-//! (`device`), Wait is done here. A failed action skips what waits for it;
-//! unrelated branches go on. Every step is recorded in `workflow_steps`.
-//!
-//! Actions run one at a time in plan order. Running different machines side
-//! by side is a later step; the order is already valid for it.
+//! Running a workflow (plan WF, ADR-030, ADR-036): validate and order the
+//! graph, record the run, then hand it to the engine (`engine`), which runs
+//! one lane per machine through the [`runner::LiveRunner`]: host actions run
+//! bundled or user scripts over SSH (`remote`), Android actions reuse the
+//! recipe steps (`device`), Wait is done in the runner. A failed action skips
+//! what waits for it on success; unrelated branches go on. Every step is
+//! recorded in `workflow_steps`, and old runs are pruned after each run.
 
 mod device;
+mod engine;
+mod event;
 mod github;
 mod guard;
 pub(crate) mod health;
 mod host;
 mod log;
+mod record;
 mod remote;
 mod remove;
+mod runner;
 pub(crate) mod secrets;
 mod source;
+
+pub use event::{RunEvent, RunStatus, StepStatus};
 
 use crate::flow::FlowEvent;
 use crate::logging;
@@ -24,9 +29,13 @@ use crate::sink::Sink;
 use crate::state::{db_err, CmdResult};
 use crate::workflows::catalog;
 use crate::App;
+use engine::{Options, DEFAULT_PARALLEL_HOSTS};
+use record::{graph_sha256, prune_runs, StepFacts};
+use runner::LiveRunner;
 use senvakara_adapters_ssh::Secret;
 use senvakara_core::{CoreError, ErrorCode};
-use senvakara_workflow::{plan, Binding, CheckedNode, Executor, Workflow};
+use senvakara_storage::RunStart;
+use senvakara_workflow::{self as workflow, load_graph, plan, Binding, Plan, Workflow};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -52,6 +61,35 @@ pub struct WorkflowRemoveRequest {
     pub sudo: Option<Secret>,
 }
 
+/// Which part of a workflow a run covers (ADR-036).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunMode {
+    /// Every action.
+    Full,
+    /// Only the checks, reported as will change, up to date or unsupported.
+    /// Not available yet.
+    DryRun,
+    /// This node alone.
+    Only(String),
+    /// This node and everything that waits for it.
+    FromHere(String),
+    /// The nodes that failed in the run with this id, and what waits for
+    /// them; nodes that succeeded then are left out.
+    RetryFailed(String),
+}
+
+/// A run the UI confirmed, in any mode.
+pub struct RunRequest {
+    pub workflow_id: String,
+    pub mode: RunMode,
+    /// Sudo password for steps that run as root; asked per run.
+    pub sudo: Option<Secret>,
+    /// Serial the user saw for each device route in the workflow (ADR-018).
+    pub serials: HashMap<String, String>,
+    /// Most machines working at once; 3 when not given.
+    pub max_parallel_hosts: Option<usize>,
+}
+
 /// What a finished action reports.
 pub(crate) struct Outcome {
     pub detail: String,
@@ -64,7 +102,7 @@ pub(crate) struct Outcome {
 pub(crate) struct RunCtx {
     pub app: Arc<App>,
     pub run_id: String,
-    pub sink: Sink<FlowEvent>,
+    pub sink: Sink<RunEvent>,
     pub cancel: Arc<AtomicBool>,
     /// Turns true once `cancel` is set, for `exec_stream`.
     pub cancel_rx: watch::Receiver<bool>,
@@ -79,9 +117,15 @@ pub(crate) struct RunCtx {
 }
 
 impl RunCtx {
+    /// A line about the run as a whole, masked. Steps log through their
+    /// [`runner::StepCtx`].
     pub fn log(&self, text: impl Into<String>) {
         let text = secrets::apply_masks(&text.into(), &self.masks());
-        (self.sink)(FlowEvent::Log { text });
+        (self.sink)(RunEvent::Log {
+            ordinal: None,
+            node_id: None,
+            text,
+        });
     }
 
     /// Adds a secret value to mask from now on.
@@ -121,38 +165,26 @@ fn invalid(message: impl Into<String>) -> CoreError {
     CoreError::new(ErrorCode::InvalidInput, message)
 }
 
-/// Which part of the engine carries out a step.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Route {
-    Remove,
-    Remote,
-    Device,
-    Wait,
-    Github,
-    Unsupported,
+/// The old step events, for the run tab that reads them.
+fn flow_sink(sink: Sink<FlowEvent>) -> Sink<RunEvent> {
+    Arc::new(move |event: RunEvent| sink(event.into()))
 }
 
-/// The part that carries out a step of `executor`; `removing` is a Remove.
-fn route(executor: Option<Executor>, removing: bool) -> Route {
-    match executor {
-        Some(Executor::SshScript) if removing => Route::Remove,
-        Some(Executor::SshScript) => Route::Remote,
-        Some(Executor::Adb | Executor::LocalFlutter) => Route::Device,
-        Some(Executor::Builtin) => Route::Wait,
-        // It refuses a Remove itself, with a sentence.
-        Some(Executor::Github) => Route::Github,
-        Some(Executor::Anchor) | None => Route::Unsupported,
-    }
-}
-
-/// Checks and starts a run; returns its id. Steps, log lines and the final
-/// [`FlowEvent::Done`] go to `sink`.
+/// Checks and starts a full run; returns its id. Steps, log lines and the
+/// final [`FlowEvent::Done`] go to `sink`.
 pub(crate) async fn workflow_run(
     app: &Arc<App>,
     req: WorkflowRunRequest,
     sink: Sink<FlowEvent>,
 ) -> CmdResult<String> {
-    start(app, req, None, sink).await
+    let run = RunRequest {
+        workflow_id: req.workflow_id,
+        mode: RunMode::Full,
+        sudo: req.sudo,
+        serials: req.serials,
+        max_parallel_hosts: None,
+    };
+    start(app, run, None, flow_sink(sink)).await
 }
 
 /// Checks and starts a Remove of one node; returns the run id.
@@ -161,19 +193,82 @@ pub(crate) async fn workflow_remove(
     req: WorkflowRemoveRequest,
     sink: Sink<FlowEvent>,
 ) -> CmdResult<String> {
-    let run = WorkflowRunRequest {
+    let run = RunRequest {
         workflow_id: req.workflow_id,
+        mode: RunMode::Full,
         sudo: req.sudo,
         serials: HashMap::new(),
+        max_parallel_hosts: None,
     };
-    start(app, run, Some(req.node_id), sink).await
+    start(app, run, Some(req.node_id), flow_sink(sink)).await
+}
+
+/// Checks and starts a run in any mode; returns its id. Typed events go to
+/// `sink`.
+pub(crate) async fn workflow_execute(
+    app: &Arc<App>,
+    req: RunRequest,
+    sink: Sink<RunEvent>,
+) -> CmdResult<String> {
+    start(app, req, None, sink).await
+}
+
+/// The stored name of a run mode (`RUN_MODES`), and the scheduler's mode.
+fn schedule(
+    app: &App,
+    workflow_id: &str,
+    mode: &RunMode,
+    plan: &Plan,
+) -> CmdResult<(&'static str, workflow::RunMode)> {
+    let known = |id: &str| {
+        if plan.steps.iter().any(|s| s.id == id) {
+            Ok(id.to_string())
+        } else {
+            Err(invalid("this node is not an action of the workflow"))
+        }
+    };
+    Ok(match mode {
+        RunMode::Full => ("full", workflow::RunMode::Full),
+        RunMode::DryRun => {
+            return Err(CoreError::new(
+                ErrorCode::UnsupportedCapability,
+                "a dry run is not available yet",
+            ))
+        }
+        RunMode::Only(id) => ("node", workflow::RunMode::Only(known(id)?)),
+        RunMode::FromHere(id) => ("from_here", workflow::RunMode::FromHere(known(id)?)),
+        RunMode::RetryFailed(run_id) => ("retry", retry_failed(app, workflow_id, run_id)?),
+    })
+}
+
+/// The mode that runs again what failed in `run_id`, a run of `workflow_id`.
+fn retry_failed(app: &App, workflow_id: &str, run_id: &str) -> CmdResult<workflow::RunMode> {
+    let db = app.state.db.lock().unwrap();
+    let earlier = db.get_run_detail(run_id).map_err(|e| db_err("run", e))?;
+    if earlier.run.workflow_id.as_deref() != Some(workflow_id) {
+        return Err(invalid("that run belongs to another workflow"));
+    }
+    let failed: BTreeSet<String> = db
+        .failed_node_ids(run_id)
+        .map_err(|e| db_err("run", e))?
+        .into_iter()
+        .collect();
+    if failed.is_empty() {
+        return Err(invalid("that run has no failed steps to run again"));
+    }
+    let done = db
+        .succeeded_node_ids(run_id)
+        .map_err(|e| db_err("run", e))?
+        .into_iter()
+        .collect();
+    Ok(workflow::RunMode::RetryFailed { failed, done })
 }
 
 async fn start(
     app: &Arc<App>,
-    req: WorkflowRunRequest,
+    req: RunRequest,
     removing: Option<String>,
-    sink: Sink<FlowEvent>,
+    sink: Sink<RunEvent>,
 ) -> CmdResult<String> {
     let record = app
         .state
@@ -182,7 +277,9 @@ async fn start(
         .unwrap()
         .get_workflow(&req.workflow_id)
         .map_err(|e| db_err("workflow", e))?;
-    let graph: Workflow = serde_json::from_value(record.graph)
+    // The graph as saved holds secret references only (ADR-033).
+    let snapshot = record.graph.clone();
+    let graph = load_graph(record.graph)
         .map_err(|e| invalid(format!("this workflow could not be read: {e}")))?;
     let plan = plan(&graph, catalog()).map_err(|problems| {
         let first = problems
@@ -201,6 +298,14 @@ async fn start(
     if plan.steps.is_empty() {
         return Err(invalid("this workflow has no actions to run"));
     }
+    let (mode_name, mode) = match &removing {
+        Some(_) => ("action", workflow::RunMode::Full),
+        None => schedule(app, &record.id, &req.mode, &plan)?,
+    };
+    let parent = match &req.mode {
+        RunMode::RetryFailed(run_id) if removing.is_none() => Some(run_id.as_str()),
+        _ => None,
+    };
     if plan.needs_root() && req.sudo.as_ref().is_none_or(|s| s.is_empty()) {
         return Err(CoreError::new(
             ErrorCode::Unauthorized,
@@ -228,12 +333,23 @@ async fn start(
         .map(|(a, b)| (a.as_str(), b.as_str()))
         .collect();
     let summary = serde_json::json!({ "workflow": record.name, "steps": plan.steps.len() });
+    let sha = graph_sha256(&snapshot);
     let run_id = app
         .state
         .db
         .lock()
         .unwrap()
-        .create_workflow_run(&record.id, &summary, &refs)
+        .start_workflow_run(
+            &RunStart {
+                workflow_id: &record.id,
+                mode: mode_name,
+                parent_run_id: parent,
+                summary: &summary,
+                graph_snapshot: Some(&snapshot),
+                graph_sha256: Some(&sha),
+            },
+            &refs,
+        )
         .map_err(|e| db_err("run", e))?;
     let cancel = Arc::new(AtomicBool::new(false));
     app.flows.insert(&run_id, cancel.clone());
@@ -243,7 +359,7 @@ async fn start(
         .as_ref()
         .map(|p| secrets::mask_parts(p.as_str()))
         .unwrap_or_default();
-    let ctx = RunCtx {
+    let ctx = Arc::new(RunCtx {
         app: app.clone(),
         run_id: run_id.clone(),
         sink,
@@ -254,10 +370,11 @@ async fn start(
         graph,
         removing,
         masks: std::sync::Mutex::new(masks),
-    };
+    });
     logging::info(&format!("workflow {} run {run_id} started", record.id));
 
-    // `flow_cancel` sets an AtomicBool; remote execs wait on a watch channel.
+    // `flow_cancel` sets an AtomicBool; the engine and remote execs wait on a
+    // watch channel.
     let done = Arc::new(AtomicBool::new(false));
     app.rt.spawn({
         let (cancel, done) = (cancel.clone(), done.clone());
@@ -272,9 +389,20 @@ async fn start(
         }
     });
 
+    let opts = Options {
+        max_parallel_hosts: req.max_parallel_hosts.unwrap_or(DEFAULT_PARALLEL_HOSTS),
+        titles: plan.steps.iter().map(|s| ctx.title(&s.id)).collect(),
+    };
     app.rt.spawn(async move {
         let started = Instant::now();
-        let (status, message) = execute(&ctx, &plan).await;
+        let facts = StepFacts::of(&plan);
+        let runner = Arc::new(LiveRunner::new(ctx.clone()));
+        let emit = |event: RunEvent| {
+            facts.record(&ctx, &event);
+            (ctx.sink)(event);
+        };
+        let cancel_rx = ctx.cancel_rx.clone();
+        let (status, message) = engine::execute(runner, &plan, &mode, opts, emit, cancel_rx).await;
         done.store(true, Ordering::Relaxed);
         let mut s = summary;
         s["result"] = serde_json::json!(message);
@@ -285,157 +413,39 @@ async fn start(
             .db
             .lock()
             .unwrap()
-            .finish_run(&ctx.run_id, status, &s);
-        (ctx.sink)(FlowEvent::Done {
-            status: status.into(),
-            message,
-        });
+            .finish_run(&ctx.run_id, status.as_str(), &s);
+        (ctx.sink)(RunEvent::Done { status, message });
         ctx.app.flows.remove(&ctx.run_id);
-        logging::info(&format!("workflow run {} finished: {status}", ctx.run_id));
+        logging::info(&format!(
+            "workflow run {} finished: {}",
+            ctx.run_id,
+            status.as_str()
+        ));
+        prune_runs(&ctx.app);
     });
     Ok(run_id)
 }
 
-fn step(ctx: &RunCtx, ordinal: usize, node: &CheckedNode, status: &str, detail: Option<String>) {
-    let result = detail.as_ref().map(|d| serde_json::json!({ "detail": d }));
-    let _ =
-        ctx.app
-            .state
-            .db
-            .lock()
-            .unwrap()
-            .set_step(&ctx.run_id, ordinal, status, result.as_ref());
-    (ctx.sink)(FlowEvent::Step {
-        ordinal,
-        name: ctx.title(&node.id),
-        status: status.into(),
-        detail,
-    });
-}
-
-/// Runs the plan; returns the run's final status and a sentence about it.
-async fn execute(ctx: &RunCtx, plan: &senvakara_workflow::Plan) -> (&'static str, String) {
-    let mut skip: BTreeSet<usize> = BTreeSet::new();
-    let mut hosts = remote::Hosts::default();
-    let (mut done, mut failed, mut unchanged) = (0, 0, 0);
-    for (i, node) in plan.steps.iter().enumerate() {
-        if ctx.cancelled() {
-            step(ctx, i, node, "cancelled", None);
-            continue;
-        }
-        if skip.contains(&i) {
-            step(
-                ctx,
-                i,
-                node,
-                "skipped",
-                Some("an earlier step it waits for failed".into()),
-            );
-            continue;
-        }
-        step(ctx, i, node, "running", None);
-        let module = catalog().get(&node.module);
-        let executor = module.map(|m| m.manifest.executor);
-        let result = match route(executor, ctx.removing.is_some()) {
-            Route::Remove => remove::remove_node(ctx, &mut hosts, node).await,
-            Route::Remote => remote::run_node(ctx, &mut hosts, node).await,
-            Route::Device => device::run_node(ctx, node).await,
-            Route::Wait => wait(ctx, node).await,
-            Route::Github => github::run_node(ctx, node).await,
-            Route::Unsupported => Err(invalid(format!("{} cannot run", node.module))),
-        };
-        match result {
-            Ok(outcome) => {
-                let _ = ctx.app.state.db.lock().unwrap().set_step_outcome(
-                    &ctx.run_id,
-                    i,
-                    outcome.exit_code,
-                    outcome.changed,
-                );
-                done += 1;
-                if outcome.changed == Some(false) {
-                    unchanged += 1;
-                }
-                step(ctx, i, node, "succeeded", Some(outcome.detail));
-            }
-            Err(e) if e.code == ErrorCode::Cancelled => {
-                step(ctx, i, node, "cancelled", Some(e.message.clone()));
-            }
-            Err(e) => {
-                failed += 1;
-                step(ctx, i, node, "failed", Some(e.message.clone()));
-                skip.extend(plan.downstream(i));
-            }
-        }
-    }
-    hosts.clean_up(ctx).await;
-    if ctx.cancelled() {
-        (
-            "cancelled",
-            "Steps that had not started were not run.".into(),
-        )
-    } else if failed > 0 {
-        ("failed", format!("{failed} failed, {done} done"))
-    } else {
-        let steps = if done == 1 {
-            "1 step done".to_string()
-        } else {
-            format!("{done} steps done")
-        };
-        let message = match unchanged {
-            0 => steps,
-            n => format!("{steps}, {n} already up to date"),
-        };
-        ("succeeded", message)
-    }
-}
-
-/// The Wait node: sleeps, but a cancel ends it at once.
-async fn wait(ctx: &RunCtx, node: &CheckedNode) -> CmdResult<Outcome> {
-    let secs = match node.params.get("seconds") {
-        Some(senvakara_workflow::ParamValue::Int(n)) => *n as u64,
-        _ => 1,
-    };
-    let until = Instant::now() + Duration::from_secs(secs);
-    while Instant::now() < until {
-        if ctx.cancelled() {
-            return Err(CoreError::new(
-                ErrorCode::Cancelled,
-                "cancelled during wait",
-            ));
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-    Ok(Outcome {
-        detail: format!("{secs} s"),
-        changed: None,
-        exit_code: None,
-    })
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use std::collections::BTreeMap;
 
-    #[test]
-    fn a_github_repository_step_goes_to_the_github_call_even_in_a_remove() {
-        let executor = catalog()
-            .get("integration.github_repo")
-            .map(|m| m.manifest.executor);
-        assert_eq!(executor, Some(Executor::Github));
-        assert_eq!(route(executor, false), Route::Github);
-        assert_eq!(route(executor, true), Route::Github);
-    }
-
-    #[test]
-    fn host_steps_apply_or_remove_and_unknown_modules_cannot_run() {
-        let deploy = catalog()
-            .get("deployment.github_deploy")
-            .map(|m| m.manifest.executor);
-        assert_eq!(route(deploy, false), Route::Remote);
-        assert_eq!(route(deploy, true), Route::Remove);
-        assert_eq!(route(Some(Executor::Builtin), false), Route::Wait);
-        assert_eq!(route(Some(Executor::Adb), false), Route::Device);
-        assert_eq!(route(None, false), Route::Unsupported);
+    /// A checked node of `module` on host `h`, as a plan holds it.
+    pub(crate) fn checked(id: &str, module: &str) -> senvakara_workflow::CheckedNode {
+        senvakara_workflow::CheckedNode {
+            id: id.into(),
+            module: module.into(),
+            target: Binding::Host {
+                host_id: "h".into(),
+            },
+            params: BTreeMap::new(),
+            needs_root: false,
+            source: None,
+            timeout_secs: None,
+            retry: None,
+            continue_on_error: false,
+            inputs: BTreeMap::new(),
+        }
     }
 }

@@ -62,7 +62,7 @@ impl App {
         };
         let Some(choice) = picked else { return };
         let catalog = senvakara_app::catalog();
-        let selected = self.wf.selected.borrow().clone();
+        let selected = self.workflows_selected();
         let node = self
             .wf
             .open

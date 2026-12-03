@@ -33,6 +33,7 @@ pub fn add_node(wf: &mut Workflow, module: &str, x: f32, y: f32) -> String {
             None
         },
         scripts: Default::default(),
+        ..Default::default()
     });
     id
 }
@@ -116,6 +117,7 @@ pub fn connect(wf: &mut Workflow, catalog: &Catalog, from: &str, to: &str) -> Re
                 from: action.to_string(),
                 to: anchor.to_string(),
                 kind: EdgeKind::Target,
+                when: Default::default(),
             }
         }
         (false, false) => {
@@ -133,6 +135,7 @@ pub fn connect(wf: &mut Workflow, catalog: &Catalog, from: &str, to: &str) -> Re
                 from: from.to_string(),
                 to: to.to_string(),
                 kind: EdgeKind::After,
+                when: Default::default(),
             }
         }
     };

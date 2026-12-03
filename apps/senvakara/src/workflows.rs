@@ -8,11 +8,14 @@ mod canvas;
 mod edit;
 mod geometry;
 mod inspector;
+mod layers;
 mod layout;
 mod notes;
+mod pointer;
 mod posture;
 mod repo;
 mod run;
+mod selection;
 mod service;
 mod store;
 mod upstream;
@@ -27,10 +30,11 @@ use senvakara_app::{Secret, Workflow, WorkflowProblem};
 use slint::{ComponentHandle, Model, SharedString, VecModel};
 
 use crate::{
-    App, WfControl, WfEdge, WfField, WfLink, WfModule, WfNode, WfProblem, WfRun, Workflows,
+    App, WfCanvas, WfControl, WfField, WfLink, WfModule, WfNode, WfProblem, WfRun, Workflows,
 };
 
 use geometry::View;
+use selection::Selection;
 use view::Machines;
 
 /// The workflow open on the canvas, as edited.
@@ -48,8 +52,8 @@ pub struct State {
     view: Cell<View>,
     /// Canvas size in pixels, for the grid and for cutting curves to what is visible.
     size: Cell<(f32, f32)>,
-    /// Selected node id, "" for none.
-    selected: RefCell<String>,
+    /// What is selected on the canvas; the inspector shows its single node.
+    selected: RefCell<Selection>,
     /// Which script of the selected node the inspector shows.
     script: Cell<usize>,
     query: RefCell<String>,
@@ -59,14 +63,18 @@ pub struct State {
     machines: RefCell<Machines>,
     /// The view when the empty canvas was pressed: panning moves from there.
     pan_from: Cell<Option<View>>,
-    /// A card moved since it was pressed; a plain click changes nothing.
-    dragged: Cell<bool>,
+    /// The cards being dragged and how far (WF-PROD-10).
+    drag: RefCell<pointer::Drag>,
+    /// Nodes whose service was not running at its last check, for the dotted connections;
+    /// built from `health` when needed and dropped whenever `health` changes.
+    down: RefCell<Option<std::collections::HashSet<String>>>,
     /// Saves the open workflow a moment after the last change.
     save_timer: slint::Timer,
     /// Sudo password for the next run; memory only, handed to that run.
     sudo: RefCell<Option<Secret>>,
     nodes: Rc<VecModel<WfNode>>,
-    edges: Rc<VecModel<WfEdge>>,
+    /// Connection rows by how they are drawn, in graph order inside each.
+    edges: layers::Layers,
     /// Where the grid lines are: x of the vertical ones, y of the horizontal ones.
     grid_x: Rc<VecModel<f32>>,
     grid_y: Rc<VecModel<f32>>,
@@ -133,7 +141,9 @@ impl App {
         let w = ui.global::<Workflows>();
         let s = &self.wf;
         w.set_nodes(s.nodes.clone().into());
-        w.set_edges(s.edges.clone().into());
+        w.set_run_on_edges(s.edges.runs_on().into());
+        w.set_order_edges(s.edges.order().into());
+        w.set_down_edges(s.edges.down().into());
         w.set_grid_x(s.grid_x.clone().into());
         w.set_grid_y(s.grid_y.clone().into());
         w.set_modules(s.modules.clone().into());
@@ -148,6 +158,7 @@ impl App {
         *s.folded.borrow_mut() = view::folded_at_start(senvakara_app::catalog());
         self.workflows_palette();
         self.workflows_wire(&w);
+        self.workflows_wire_canvas(&ui.global::<WfCanvas>());
         self.workflows_account_init(ui);
         self.workflows_watch_init();
     }
@@ -163,5 +174,21 @@ impl App {
         if let Some(ui) = self.ui.upgrade() {
             f(&ui.global::<Workflows>());
         }
+    }
+
+    /// Runs `f` with the WfCanvas global (the card drag), when the window is still there.
+    fn with_canvas<T>(&self, f: impl FnOnce(&WfCanvas<'_>) -> T) -> Option<T> {
+        self.ui.upgrade().map(|ui| f(&ui.global::<WfCanvas>()))
+    }
+
+    /// The one selected node, "" when none or more than one is selected: the node the
+    /// inspector and the node actions work on.
+    fn workflows_selected(&self) -> String {
+        self.wf
+            .selected
+            .borrow()
+            .single()
+            .unwrap_or_default()
+            .to_string()
     }
 }

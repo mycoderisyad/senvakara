@@ -241,6 +241,7 @@ fn edge(from: &str, to: &str, kind: EdgeKind) -> Edge {
         from: from.into(),
         to: to.into(),
         kind,
+        when: Default::default(),
     }
 }
 

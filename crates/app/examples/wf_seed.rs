@@ -55,6 +55,7 @@ fn node(id: &str, module: &str, x: f32, y: f32) -> Node {
         params: BTreeMap::new(),
         binding: None,
         scripts: BTreeMap::new(),
+        ..Default::default()
     }
 }
 
@@ -95,6 +96,7 @@ fn on_host(host_id: &str, actions: Vec<Node>, after: &[(&str, &str)]) -> Workflo
             from: a.id.clone(),
             to: "host".into(),
             kind: EdgeKind::Target,
+            when: Default::default(),
         });
     }
     for (a, b) in after {
@@ -102,6 +104,7 @@ fn on_host(host_id: &str, actions: Vec<Node>, after: &[(&str, &str)]) -> Workflo
             from: (*a).into(),
             to: (*b).into(),
             kind: EdgeKind::After,
+            when: Default::default(),
         });
     }
     wf.nodes.push(host);
@@ -231,6 +234,7 @@ fn main() -> Result<()> {
             from: from.into(),
             to: to.into(),
             kind: EdgeKind::DependsOn,
+            when: Default::default(),
         });
     }
     upstream.permissions.install = true;
@@ -273,6 +277,7 @@ fn main() -> Result<()> {
         from: "web".into(),
         to: "report".into(),
         kind: EdgeKind::DependsOn,
+        when: Default::default(),
     });
     // Phase 4 (WF-IMPL-11): the same test host registered three times, so Watch has three
     // connections to check. Each probe first notes the time and the pid of its batch's
@@ -337,6 +342,7 @@ fn main() -> Result<()> {
                 from: nid.clone(),
                 to: format!("h{n}"),
                 kind: EdgeKind::Target,
+                when: Default::default(),
             });
             watch.nodes.push(m);
         }
@@ -374,6 +380,7 @@ fn main() -> Result<()> {
                     from: sid.clone(),
                     to: format!("m{}", i % machines),
                     kind: EdgeKind::Target,
+                    when: Default::default(),
                 });
             }
             for k in 1..=2 {
@@ -386,6 +393,7 @@ fn main() -> Result<()> {
                         } else {
                             EdgeKind::After
                         },
+                        when: Default::default(),
                     });
                 }
             }

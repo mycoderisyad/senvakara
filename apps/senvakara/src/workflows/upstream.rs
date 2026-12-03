@@ -5,10 +5,10 @@
 //! GitHub repository (WF-IMPL-17) is worded by its CI result ("CI failed"), which the caller
 //! passes as `ci` (node id to word); a service keeps the words of its state.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use senvakara_app::workflow::{
-    upstream_edge_down, upstream_issues, EdgeKind, HealthState, Upstream,
+    upstream_edge_down, upstream_issues, EdgeKind, Health, HealthState, Upstream,
 };
 use senvakara_app::{Catalog, Workflow};
 
@@ -30,6 +30,15 @@ fn name_of(wf: &Workflow, catalog: &Catalog, id: &str) -> String {
     wf.node(id)
         .map(|n| title_of(n, catalog))
         .unwrap_or_else(|| "a removed node".into())
+}
+
+/// Nodes whose last checked state marks their outgoing "uses the service of" connections.
+fn down_nodes<T>(health: &HashMap<String, (Health, T)>) -> HashSet<String> {
+    health
+        .iter()
+        .filter(|(_, (h, _))| upstream_edge_down(Some(h.state)))
+        .map(|(id, _)| id.clone())
+        .collect()
 }
 
 /// What a card adds after its own state: the worst upstream service, and how many more.
@@ -129,13 +138,28 @@ impl App {
         upstream_issues(wf, |id| self.workflows_state_of(id))
     }
 
-    /// A connection row, marked when it starts at a service that is not running.
+    /// A connection row, marked when it starts at a service that is not running. A card being
+    /// dragged takes its end of the curve along (WF-PROD-10).
     pub(super) fn workflows_edge_row(&self, wf: &Workflow, index: usize, view: &View) -> WfEdge {
-        let mut row = edge_row(wf, index, view, self.wf.size.get());
+        let drag = self.wf.drag.borrow();
+        let shift = |id: &str| drag.shift(id, view.zoom);
+        let mut row = edge_row(wf, index, view, self.wf.size.get(), shift);
         let edge = &wf.edges[index];
-        row.down = edge.kind == EdgeKind::DependsOn
-            && upstream_edge_down(self.workflows_state_of(&edge.from));
+        row.down = edge.kind == EdgeKind::DependsOn && self.workflows_is_down(&edge.from);
         row
+    }
+
+    /// Whether node `id`'s service was not running at its last check. Read from a set built
+    /// once from `health`, so a drag does not look the state up per connection and move.
+    fn workflows_is_down(&self, id: &str) -> bool {
+        let mut down = self.wf.down.borrow_mut();
+        down.get_or_insert_with(|| down_nodes(&self.wf.health.borrow()))
+            .contains(id)
+    }
+
+    /// The health of some node changed: the dotted connections are worked out again.
+    pub(super) fn workflows_health_changed(&self) {
+        self.wf.down.take();
     }
 }
 
@@ -154,6 +178,7 @@ mod tests {
             params: Default::default(),
             binding: None,
             scripts: Default::default(),
+            ..Default::default()
         };
         Workflow {
             nodes: vec![
@@ -171,6 +196,27 @@ mod tests {
             state,
             distance,
         }
+    }
+
+    #[test]
+    fn only_services_checked_and_not_running_mark_their_connections() {
+        let health = |state| {
+            let h = Health {
+                state,
+                ..Health::unknown("")
+            };
+            (h, ())
+        };
+        let map = HashMap::from([
+            ("db".to_string(), health(HealthState::Stopped)),
+            ("cache".to_string(), health(HealthState::Running)),
+            ("queue".to_string(), health(HealthState::Degraded)),
+            ("app".to_string(), health(HealthState::Unknown)),
+        ]);
+        let down = down_nodes(&map);
+        assert!(down.contains("db") && down.contains("queue") && down.contains("app"));
+        // Running, or never checked: drawn as usual.
+        assert!(!down.contains("cache") && !down.contains("web"));
     }
 
     #[test]

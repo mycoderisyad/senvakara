@@ -96,7 +96,7 @@ impl App {
 
     /// Refresh in the Repository section: ask GitHub about the selected node now.
     pub(in crate::workflows) fn workflows_repo_refresh(self: &Rc<Self>) {
-        let id = self.wf.selected.borrow().clone();
+        let id = self.workflows_selected();
         if !id.is_empty() {
             self.workflows_repo_ask(vec![id]);
         }
@@ -248,6 +248,7 @@ impl App {
             .health
             .borrow_mut()
             .insert(node.to_string(), (health, Instant::now()));
+        self.workflows_health_changed();
     }
 
     /// After an edit: forget what was asked for settings that are not the node's any more.
@@ -263,6 +264,7 @@ impl App {
         for id in stale {
             self.wf.repos.borrow_mut().remove(&id);
             self.wf.health.borrow_mut().remove(&id);
+            self.workflows_health_changed();
         }
     }
 
