@@ -1,8 +1,8 @@
 //! Workflows (plan WF, ADR-028): the canvas where hosts, devices and the steps that set them up
 //! are drawn as connected nodes. This module owns the open graph, turns it into screen rows
 //! (the software renderer cannot scale, so Rust positions everything), and saves every change
-//! shortly after it is made. Runs arrive with the run engine (WF-SPIKE-02); until then Run says
-//! why it is unavailable.
+//! shortly after it is made. A run (ADR-036) is checked first (preflight), confirmed with its
+//! scope and risk, and then followed on the cards and in the run bar under the canvas.
 
 mod actions;
 mod area;
@@ -34,12 +34,22 @@ mod view;
 mod watch;
 mod wire;
 
+// run modes, live status, preflight and risk (WF-PROD-21, -22, -23, -24)
+mod consent;
+mod launch;
+mod live;
+mod preflight;
+mod runbar;
+mod scope;
+
 // workflow management (WF-PROD-17, -18, -19)
 mod gallery;
 mod manage;
 mod review;
 mod savestate;
 mod transfer;
+
+pub(crate) use scope::Scope;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -48,8 +58,8 @@ use senvakara_app::{Secret, Workflow, WorkflowProblem};
 use slint::{ComponentHandle, Model, SharedString, VecModel};
 
 use crate::{
-    App, WfCanvas, WfControl, WfField, WfLink, WfManageItem, WfModule, WfNode, WfProblem, WfRun,
-    WfTemplate, Workflows,
+    App, WfCanvas, WfCheck, WfControl, WfField, WfLink, WfManageItem, WfModule, WfNode, WfProblem,
+    WfRun, WfTemplate, Workflows,
 };
 
 use geometry::View;
@@ -159,6 +169,19 @@ pub struct State {
     menu: Rc<VecModel<crate::WfMenuItem>>,
     /// The world point the canvas menu was opened at, for "New frame here".
     menu_at: Cell<(f32, f32)>,
+    // Runs (WF-PROD-21, -22, -23, -24).
+    /// The latest run of each workflow while the app runs, by workflow id.
+    live: RefCell<std::collections::HashMap<String, live::RunLive>>,
+    /// Each card's own status line (tone, words) under the live run's words, by node id.
+    base: RefCell<std::collections::HashMap<String, live::Line>>,
+    /// The run whose preflight is going; Run and Check only wait for it.
+    preflight: RefCell<Option<Scope>>,
+    /// What stops the last run that was asked for, for "Before this can run".
+    blockers: Rc<VecModel<WfCheck>>,
+    /// The ids of the Recent runs rows.
+    run_ids: RefCell<Vec<String>>,
+    /// Steps of the newest recorded run that wrote a log: node id to (run id, ordinal).
+    latest_logs: RefCell<std::collections::HashMap<String, (String, usize)>>,
 }
 
 /// Replaces a model's rows but keeps the row instances when the count is unchanged, so the
@@ -192,6 +215,7 @@ impl App {
         w.set_sel_problems(s.sel_problems.clone().into());
         w.set_problems(s.all_problems.clone().into());
         w.set_runs(s.runs.clone().into());
+        w.set_blockers(s.blockers.clone().into());
         w.set_security(s.security.clone().into());
         // The catalog is fixed while the app runs: the palette is built once, then filtered.
         *s.folded.borrow_mut() = view::folded_at_start(senvakara_app::catalog());

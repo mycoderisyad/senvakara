@@ -8,7 +8,8 @@ use std::rc::Rc;
 use super::geometry::node_rect;
 use super::groups::{self, TITLE_H};
 use super::hit::nearest_edge;
-use super::menu::{action, items, Action, Facts, Target};
+use super::menu::{action, items, Action, Facts, Target, NOT_A_STEP, NOT_READY, RUN_GOING};
+use super::scope::Scope;
 use super::view::{edge_ends, title_of};
 use crate::{App, WfMenuItem};
 
@@ -154,11 +155,36 @@ impl App {
             .borrow()
             .group()
             .map_or(0, |id| groups::members(&o.graph, id).len());
+        let (nodes, frames) = (o.graph.nodes.len(), o.graph.groups.len());
+        // The plan is made from the open graph: the borrow ends first.
+        drop(open);
+        let node = self.workflows_selected();
         Facts {
             clipboard: !self.wf.clipboard.borrow().is_empty(),
-            nodes: o.graph.nodes.len(),
-            frames: o.graph.groups.len(),
+            nodes,
+            frames,
             members,
+            run_block: self.workflows_node_run_block(&node),
+            log: !node.is_empty() && self.workflows_log_of(&node).is_some(),
+        }
+    }
+
+    /// Why `node` cannot run on its own now, or `None` when it can.
+    fn workflows_node_run_block(&self, node: &str) -> Option<&'static str> {
+        let step = self
+            .workflows_plan()
+            .is_some_and(|p| p.steps.iter().any(|s| s.id == node));
+        if self.workflows_live_active() || self.wf.preflight.borrow().is_some() {
+            Some(RUN_GOING)
+        } else if !self
+            .workflows_check_reason(self.wf.problems.borrow().len())
+            .is_empty()
+        {
+            Some(NOT_READY)
+        } else if !step {
+            Some(NOT_A_STEP)
+        } else {
+            None
         }
     }
 
@@ -172,6 +198,16 @@ impl App {
             Action::SelectMembers => self.workflows_frame_select_members(),
             Action::DeleteFrameAndMembers => self.workflows_frame_delete_all(),
             Action::Color(color) => self.workflows_selected_frame_color(color),
+            Action::RunFromHere => {
+                let node = self.workflows_selected();
+                if !node.is_empty() {
+                    self.workflows_launch(Scope::FromHere(node));
+                }
+            }
+            Action::ShowLog => {
+                let node = self.workflows_selected();
+                self.workflows_show_log(&node);
+            }
             Action::UsesService(on) => {
                 let edge = self
                     .wf

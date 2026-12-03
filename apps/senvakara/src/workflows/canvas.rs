@@ -9,6 +9,7 @@ use slint::Model;
 
 use super::edit;
 use super::geometry::{grid, node_rect, step_zoom, View, NODE_H, NODE_W};
+use super::live::status_line;
 use super::selection::Selection;
 use super::view::{
     last_run_state, node_row, palette_rows, problems_by_node, sentence, title_of, zoom_text,
@@ -34,6 +35,13 @@ impl App {
                 let upstream = self.workflows_upstream(&o.graph);
                 let ci = self.workflows_ci_words();
                 let machines = self.wf.machines.borrow();
+                // The cards' own lines, under the live run's words (`runbar.rs`).
+                let mut bases = std::collections::HashMap::new();
+                let mut shape = None;
+                // A deleted node leaves the latest run's cards.
+                if let Some(live) = self.wf.live.borrow_mut().get_mut(&o.id) {
+                    live.forget_missing(&o.graph.nodes.iter().map(|n| n.id.as_str()).collect());
+                }
                 let nodes: Vec<_> = o
                     .graph
                     .nodes
@@ -52,22 +60,31 @@ impl App {
                         if let Some(line) = self.workflows_repo_line(n) {
                             row.detail = line.into();
                         }
-                        // An action without problems shows its service's health when it was
-                        // checked, else how its step ended last time.
+                        // One status line (WF-PROD-22): "Review script" or "Needs setup", then an
+                        // action's service health when it was checked, then how its step ended
+                        // last time; the live run comes over all of them below.
                         let health = self.workflows_health_of(&n.id);
-                        let mut own_known = health.is_some();
-                        if let (false, "idle", Some(h)) = (row.anchor, row.tone.as_str(), &health) {
+                        let review = (row.tone == "attention")
+                            .then(|| (row.tone.to_string(), row.state_text.to_string()));
+                        let monitor = health.as_ref().filter(|_| !row.anchor).map(|h| {
                             let (tone, word) = self.workflows_words(&n.id, h.state);
-                            row.tone = tone.into();
-                            row.state_text = word.into();
-                        } else if !row.anchor && row.tone == "idle" {
-                            if let Some((status, changed)) = self.wf.last_run.borrow().get(&n.id) {
-                                own_known = true;
+                            (tone.to_string(), word)
+                        });
+                        let last = self
+                            .wf
+                            .last_run
+                            .borrow()
+                            .get(&n.id)
+                            .filter(|_| !row.anchor)
+                            .map(|(status, changed)| {
                                 let (tone, word) = last_run_state(status, *changed);
-                                row.tone = tone.into();
-                                row.state_text = word.into();
-                            }
-                        }
+                                (tone.to_string(), word.to_string())
+                            });
+                        let own_known = monitor.is_some() || last.is_some();
+                        let own = (row.tone.to_string(), row.state_text.to_string());
+                        let (tone, text) = status_line(None, review, monitor, last, own);
+                        row.tone = tone.into();
+                        row.state_text = text.into();
                         // A service it uses is not running (WF-IMPL-09): said after the node's
                         // own state, or instead of it when nothing is known of its own yet, so
                         // the service's name fits on the card.
@@ -82,12 +99,19 @@ impl App {
                                 row.tone = "attention".into();
                             }
                         }
+                        let own = (row.tone.to_string(), row.state_text.to_string());
+                        let live = self.workflows_live_word(&o.graph, &o.id, &n.id, &mut shape);
+                        let (tone, text) = status_line(live, None, None, None, own.clone());
+                        bases.insert(n.id.clone(), own);
+                        row.tone = tone.into();
+                        row.state_text = text.into();
                         row
                     })
                     .collect();
                 let edges: Vec<_> = (0..o.graph.edges.len())
                     .map(|i| self.workflows_edge_row(&o.graph, i, &view))
                     .collect();
+                *self.wf.base.borrow_mut() = bases;
                 (problems, nodes, edges)
             }
             None => (Vec::new(), Vec::new(), Vec::new()),
@@ -120,7 +144,6 @@ impl App {
 
         let problem_count = problems.len();
         *self.wf.problems.borrow_mut() = problems;
-        let run_reason = self.workflows_run_reason(problem_count);
         let needs_sudo =
             problem_count == 0 && self.workflows_plan().is_some_and(|p| p.needs_root());
         super::sync_rows(&self.wf.nodes, nodes);
@@ -140,11 +163,12 @@ impl App {
             v.set_zoom(view.zoom);
             v.set_zoom_text(zoom_text(view.zoom).into());
             v.set_preview(WfEdge::default());
-            v.set_run_reason(run_reason.into());
             v.set_needs_sudo(needs_sudo);
             v.set_selected(selected.into());
             v.set_sel_count(count);
         });
+        self.workflows_fill_run_buttons();
+        self.workflows_fill_bar();
         self.workflows_fill_sel_edge(&view);
         self.workflows_fill_grid();
         self.workflows_fill_inspector(inspector);

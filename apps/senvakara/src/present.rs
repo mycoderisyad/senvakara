@@ -209,6 +209,7 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         let mut title = None;
         let mut run_ended = false;
+        let mut live = None;
         let found = self.with_pane(id, |pane, place| {
             let visible = self.on_screen(place);
             match pane {
@@ -251,8 +252,11 @@ impl App {
                     }
                 }
                 Pane::Run(pane) => {
-                    // The run goes on whether or not its tab is on screen.
-                    run_ended = pane.take();
+                    // The run goes on whether or not its tab is on screen. Switching to the tab
+                    // may have taken the events already: what they said is kept for here.
+                    pane.take();
+                    run_ended = pane.take_ended();
+                    live = pane.take_live();
                     if visible {
                         self.present_run(&ui, pane, false);
                     }
@@ -271,6 +275,10 @@ impl App {
                     self.tabs.set_row_data(index, tab);
                 }
             }
+        }
+        // The cards and the run bar hear the step events before the history is read again.
+        if let Some(batch) = live {
+            self.workflows_live(batch);
         }
         if run_ended {
             self.workflows_run_ended();

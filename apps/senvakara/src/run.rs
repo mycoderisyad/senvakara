@@ -1,74 +1,73 @@
-//! A run tab: one workflow run, followed step by step with its log. The run lives in the backend; this pane collects its events on any thread and applies
-//! them on the UI thread, so it keeps going while another tab is on screen.
+//! A run tab: one workflow run, followed step by step with its log, or a past run read back
+//! from the history. A live run lives in the backend; this pane collects its events on any
+//! thread and applies them on the UI thread, so it keeps going while another tab is on screen.
+//! The step events of a workflow run are also handed on to the Workflows section for its cards
+//! and run bar (WF-PROD-22).
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-
-use senvakara_app::{FlowEvent, Sink, WorkflowRemoveRequest, WorkflowRunRequest};
-use slint::{ComponentHandle, Model, SharedString, VecModel};
-
-use crate::{App, Run, RunStep};
-
+mod feed;
+mod log;
+mod past;
+mod status;
+mod view;
 mod words;
 
+pub use past::past_title;
+pub use status::{card_word, duration_text, Skip, StepFacts};
 pub use words::{friendly_raw, run_state, when_text};
 
-/// The log keeps this many lines; older ones are dropped.
-pub const LOG_LIMIT: usize = 2000;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use senvakara_app::{FlowEvent, RunEvent, RunRequest, Sink, WorkflowRemoveRequest};
+use slint::{Model, SharedString, VecModel};
+
+use crate::RunStep;
+
+use feed::{Shared, Signal};
+use log::{log_lines, LogBook};
+use status::tab_words;
 
 /// What to start.
 pub enum Job {
-    /// A saved workflow, with the sudo password and phone serials the user confirmed.
-    Workflow(WorkflowRunRequest),
+    /// A saved workflow in any run mode, with the sudo password and phone serials the user
+    /// confirmed; reports typed events (ADR-036).
+    Execute(RunRequest),
     /// One node's remove script, after the user confirmed it.
     WorkflowRemove(WorkflowRemoveRequest),
 }
 
-enum Signal {
-    Flow(FlowEvent),
-    /// The backend accepted the run and named it.
-    Started(String),
-    /// The backend refused to start it.
-    Refused(String),
+/// What the tab shows above its steps.
+pub struct Header {
+    pub title: String,
+    /// "Fedora, Ubuntu box"
+    pub target: String,
+    pub hue: i32,
 }
 
-/// A cancel that is asked for before the backend has named the run is kept until it does.
-#[derive(Default)]
-struct Cancel {
-    run_id: Option<String>,
-    requested: bool,
+/// What a workflow run told its tab since the Workflows section last heard: the step events and
+/// the end for its cards and run bar, and which steps wrote log lines.
+#[derive(Debug, Default)]
+pub struct LiveBatch {
+    pub tab: i32,
+    pub workflow_id: String,
+    /// The backend named the run in this batch.
+    pub run_id: Option<String>,
+    /// `Step` and `Done` events, in order; log lines stay in the tab.
+    pub events: Vec<RunEvent>,
+    /// Steps that wrote log lines.
+    pub logged: BTreeSet<usize>,
+    /// The backend refused to start the run, and why.
+    pub refused: Option<String>,
 }
 
-impl Cancel {
-    /// The user wants the run stopped. Returns the run to stop now, if it has an id yet.
-    fn request(&mut self) -> Option<String> {
-        self.requested = true;
-        self.run_id.clone()
-    }
-
-    /// The backend named the run. Returns it when a cancel was already asked for.
-    fn started(&mut self, run_id: &str) -> Option<String> {
-        self.run_id = Some(run_id.to_string());
-        self.requested.then(|| run_id.to_string())
-    }
-}
-
-struct Shared {
-    signals: Mutex<Vec<Signal>>,
-    /// Behind one lock, so a cancel and the start of the run cannot miss each other.
-    cancel: Mutex<Cancel>,
-    dirty: AtomicBool,
-    notify: Box<dyn Fn() + Send + Sync>,
-}
-
-impl Shared {
-    fn push(&self, signal: Signal) {
-        self.signals.lock().unwrap().push(signal);
-        if !self.dirty.swap(true, Ordering::AcqRel) {
-            (self.notify)();
-        }
+impl LiveBatch {
+    fn is_empty(&self) -> bool {
+        self.run_id.is_none()
+            && self.events.is_empty()
+            && self.logged.is_empty()
+            && self.refused.is_none()
     }
 }
 
@@ -85,87 +84,102 @@ pub fn state_word(state: &str) -> &'static str {
     }
 }
 
-/// Split a chunk of output into lines without their line ends.
-pub fn log_lines(text: &str) -> Vec<String> {
-    let mut lines: Vec<String> = text
-        .split('\n')
-        .map(|line| line.trim_end_matches('\r').to_string())
-        .collect();
-    // A chunk that ends in a line break does not add an empty line.
-    if lines.len() > 1 && lines.last().is_some_and(String::is_empty) {
-        lines.pop();
+/// A step row as the run tab draws it.
+pub fn step_row(number: usize, label: &str, facts: &StepFacts, next: Option<&str>) -> RunStep {
+    let (word, extra) = tab_words(facts);
+    // A skip's reason is already in `extra`.
+    let detail = match facts.status {
+        "skipped" | "running" | "pending" => String::new(),
+        _ => facts.detail.map(friendly_raw).unwrap_or_default(),
+    };
+    RunStep {
+        number: number.to_string().into(),
+        label: label.into(),
+        state: facts.status.into(),
+        state_text: word.into(),
+        detail: detail.into(),
+        extra: extra.into(),
+        next: next.unwrap_or_default().into(),
     }
-    lines
-}
-
-/// How many of the oldest lines go when `adding` lines join `have` lines.
-pub fn overflow(have: usize, adding: usize, limit: usize) -> usize {
-    (have + adding).saturating_sub(limit).min(have)
 }
 
 pub struct RunPane {
     pub id: i32,
     pub title: String,
-    /// "2201117PG, through RAFGT over USB"
     pub target: String,
     pub hue: i32,
     backend: Arc<senvakara_app::App>,
     shared: Arc<Shared>,
     steps: Rc<VecModel<RunStep>>,
-    log: Rc<VecModel<SharedString>>,
-    max_chars: Cell<usize>,
-    revision: Cell<i32>,
+    /// The node of each step, by ordinal.
+    nodes: Vec<String>,
+    log: LogBook,
     /// The backend's id of the run, once it has started.
     run_id: RefCell<Option<String>>,
     /// (status, message) when the run is over.
     done: RefCell<Option<(String, String)>>,
     cancelling: Cell<bool>,
+    /// The workflow of a typed run, whose section hears its step events.
+    workflow_id: Option<String>,
+    /// A dry run: steps say what they found instead of Done.
+    dry: bool,
+    live: RefCell<Option<LiveBatch>>,
+    /// The run ended and the Workflows section has not been told yet.
+    ended: Cell<bool>,
+    /// A run read back from the history: nothing runs, its log is read on demand.
+    past: Option<past::Past>,
 }
 
 impl RunPane {
-    /// Open the pane and start the run. `labels` names the planned steps, in order. `notify`
-    /// must only queue a refresh on the UI thread.
-    #[allow(clippy::too_many_arguments)]
+    /// Open the pane and start the run. `steps` names the planned steps in order, with their
+    /// node ids. `notify` must only queue a refresh on the UI thread.
     pub fn start(
         id: i32,
         backend: Arc<senvakara_app::App>,
-        title: String,
-        target: String,
-        hue: i32,
-        labels: Vec<String>,
+        header: Header,
+        steps: Vec<(String, String)>,
         job: Job,
         notify: impl Fn() + Send + Sync + 'static,
     ) -> Self {
-        let shared = Arc::new(Shared {
-            signals: Mutex::new(Vec::new()),
-            cancel: Mutex::new(Cancel::default()),
-            dirty: AtomicBool::new(false),
-            notify: Box::new(notify),
-        });
-        let steps: Vec<RunStep> = labels
+        let shared = Arc::new(Shared::new(notify));
+        let (workflow_id, dry) = match &job {
+            Job::Execute(request) => (
+                Some(request.workflow_id.clone()),
+                request.mode == senvakara_app::RunMode::DryRun,
+            ),
+            Job::WorkflowRemove(_) => (None, false),
+        };
+        let rows: Vec<RunStep> = steps
             .iter()
             .enumerate()
-            .map(|(index, label)| RunStep {
-                number: (index + 1).to_string().into(),
-                label: label.into(),
-                state: "pending".into(),
-                state_text: state_word("pending").into(),
-                detail: SharedString::new(),
+            .map(|(index, (label, _))| {
+                let facts = StepFacts {
+                    status: "pending",
+                    ..StepFacts::default()
+                };
+                step_row(index + 1, label, &facts, None)
             })
             .collect();
-        let sink: Sink<FlowEvent> = {
-            let shared = shared.clone();
-            Arc::new(move |event| {
-                shared.push(Signal::Flow(event));
-                true
-            })
-        };
         backend.rt.spawn({
             let (backend, shared) = (backend.clone(), shared.clone());
             async move {
                 let started = match job {
-                    Job::Workflow(request) => backend.workflow_run(request, sink).await,
-                    Job::WorkflowRemove(request) => backend.workflow_remove(request, sink).await,
+                    Job::Execute(request) => {
+                        let feed = shared.clone();
+                        let sink: Sink<RunEvent> = Arc::new(move |event| {
+                            feed.push(Signal::Typed(event));
+                            true
+                        });
+                        backend.workflow_execute(request, sink).await
+                    }
+                    Job::WorkflowRemove(request) => {
+                        let feed = shared.clone();
+                        let sink: Sink<FlowEvent> = Arc::new(move |event| {
+                            feed.push(Signal::Flow(event));
+                            true
+                        });
+                        backend.workflow_remove(request, sink).await
+                    }
                 };
                 shared.push(match started {
                     Ok(run_id) => {
@@ -180,26 +194,50 @@ impl RunPane {
                 });
             }
         });
+        let live = workflow_id.as_ref().map(|workflow_id| LiveBatch {
+            tab: id,
+            workflow_id: workflow_id.clone(),
+            ..LiveBatch::default()
+        });
         Self {
             id,
-            title,
-            target,
-            hue,
+            title: header.title,
+            target: header.target,
+            hue: header.hue,
             backend,
             shared,
-            steps: Rc::new(VecModel::from(steps)),
-            log: Rc::new(VecModel::default()),
-            max_chars: Cell::new(0),
-            revision: Cell::new(0),
+            steps: Rc::new(VecModel::from(rows)),
+            nodes: steps.into_iter().map(|(_, node)| node).collect(),
+            log: LogBook::default(),
             run_id: RefCell::new(None),
             done: RefCell::new(None),
             cancelling: Cell::new(false),
+            workflow_id,
+            dry,
+            live: RefCell::new(live),
+            ended: Cell::new(false),
+            past: None,
         }
     }
 
     /// Whether the run is still going.
     pub fn running(&self) -> bool {
         self.done.borrow().is_none()
+    }
+
+    /// The backend's id of the run, once it has one.
+    pub fn run_id(&self) -> Option<String> {
+        self.run_id.borrow().clone()
+    }
+
+    /// The workflow this run belongs to, for a workflow run.
+    pub fn workflow_id(&self) -> Option<&str> {
+        self.workflow_id.as_deref()
+    }
+
+    /// The node of step `ordinal`.
+    pub fn node_of(&self, ordinal: usize) -> Option<&str> {
+        self.nodes.get(ordinal).map(String::as_str)
     }
 
     /// Ask the backend to stop the run. It ends at the next point where it can. A run that has
@@ -213,6 +251,12 @@ impl RunPane {
             self.backend.flow_cancel(&run_id);
         }
         self.cancelling.set(true);
+    }
+
+    /// Shows the log lines of step `ordinal` only, or every line for `None`. A past run reads
+    /// that step's log through [`App::run_focus`].
+    pub fn focus_live(&self, ordinal: Option<usize>) {
+        self.log.set_focus(ordinal);
     }
 
     fn finish(&self, status: &str, message: String) {
@@ -229,19 +273,33 @@ impl RunPane {
         *self.done.borrow_mut() = Some((status.to_string(), message));
     }
 
+    fn set_step(&self, ordinal: usize, facts: &StepFacts, next: Option<&str>) {
+        if let Some(step) = self.steps.row_data(ordinal) {
+            let row = step_row(ordinal + 1, &step.label, facts, next);
+            if row != step {
+                self.steps.set_row_data(ordinal, row);
+            }
+        }
+    }
+
     /// Apply what arrived since the last call. Returns true when the run ended in this call.
     /// UI thread only.
     pub fn take(&self) -> bool {
-        self.shared.dirty.store(false, Ordering::Release);
-        let signals = std::mem::take(&mut *self.shared.signals.lock().unwrap());
         let mut ended = false;
-        let mut lines: Vec<SharedString> = Vec::new();
-        for signal in signals {
+        let mut lines: Vec<(Option<usize>, SharedString)> = Vec::new();
+        let mut live = self.live.borrow_mut();
+        for signal in self.shared.take() {
             match signal {
                 Signal::Started(run_id) => {
+                    if let Some(live) = live.as_mut() {
+                        live.run_id = Some(run_id.clone());
+                    }
                     *self.run_id.borrow_mut() = Some(run_id);
                 }
                 Signal::Refused(reason) => {
+                    if let Some(live) = live.as_mut() {
+                        live.refused = Some(reason.clone());
+                    }
                     self.finish("failed", reason);
                     ended = true;
                 }
@@ -251,39 +309,101 @@ impl RunPane {
                     detail,
                     ..
                 }) => {
-                    if let Some(mut step) = self.steps.row_data(ordinal) {
-                        step.state_text = state_word(&status).into();
-                        step.state = status.into();
-                        step.detail = detail.map(|d| friendly_raw(&d)).unwrap_or_default().into();
-                        self.steps.set_row_data(ordinal, step);
-                    }
+                    let facts = StepFacts {
+                        status: &status,
+                        detail: detail.as_deref(),
+                        ..StepFacts::default()
+                    };
+                    self.set_step(ordinal, &facts, None);
                 }
                 Signal::Flow(FlowEvent::Log { text }) => {
-                    lines.extend(log_lines(&text).into_iter().map(SharedString::from));
+                    lines.extend(log_lines(&text).into_iter().map(|l| (None, l.into())));
                 }
                 Signal::Flow(FlowEvent::Done { status, message }) => {
                     self.finish(&status, friendly_raw(&message));
                     ended = true;
                 }
+                Signal::Typed(event) => {
+                    match &event {
+                        RunEvent::Step {
+                            ordinal,
+                            status,
+                            attempt,
+                            started_at,
+                            duration_ms,
+                            exit_code,
+                            changed,
+                            failure_kind,
+                            detail,
+                            next_step,
+                            verdict,
+                            ..
+                        } => {
+                            let facts = StepFacts {
+                                status: status.as_str(),
+                                attempt: u32::from(*attempt),
+                                started_at: *started_at,
+                                duration_ms: *duration_ms,
+                                exit_code: exit_code.map(i64::from),
+                                changed: *changed,
+                                failure: *failure_kind,
+                                verdict: *verdict,
+                                detail: detail.as_deref(),
+                                dry: self.dry,
+                            };
+                            self.set_step(*ordinal, &facts, next_step.as_deref());
+                        }
+                        RunEvent::Log { ordinal, text, .. } => {
+                            lines.extend(log_lines(text).into_iter().map(|l| (*ordinal, l.into())));
+                            if let (Some(live), Some(ordinal)) = (live.as_mut(), ordinal) {
+                                live.logged.insert(*ordinal);
+                            }
+                            continue;
+                        }
+                        RunEvent::Done { status, message } => {
+                            self.finish(status.as_str(), friendly_raw(message));
+                            ended = true;
+                        }
+                    }
+                    if let Some(live) = live.as_mut() {
+                        live.events.push(event);
+                    }
+                }
             }
         }
-        if !lines.is_empty() {
-            if lines.len() > LOG_LIMIT {
-                lines.drain(..lines.len() - LOG_LIMIT);
-            }
-            for _ in 0..overflow(self.log.row_count(), lines.len(), LOG_LIMIT) {
-                self.log.remove(0);
-            }
-            let longest = lines
-                .iter()
-                .map(|line| line.chars().count())
-                .max()
-                .unwrap_or(0);
-            self.max_chars.set(self.max_chars.get().max(longest));
-            self.log.extend(lines);
-            self.revision.set(self.revision.get().wrapping_add(1));
+        drop(live);
+        self.log.add(lines);
+        if ended {
+            self.ended.set(true);
         }
         ended
+    }
+
+    /// What the Workflows section has not heard yet of a workflow run; `None` when nothing.
+    pub fn take_live(&self) -> Option<LiveBatch> {
+        let mut live = self.live.borrow_mut();
+        let batch = live.as_mut().filter(|b| !b.is_empty())?;
+        let fresh = LiveBatch {
+            tab: batch.tab,
+            workflow_id: batch.workflow_id.clone(),
+            ..LiveBatch::default()
+        };
+        Some(std::mem::replace(batch, fresh))
+    }
+
+    /// The run ended since the last call: true once.
+    pub fn take_ended(&self) -> bool {
+        self.ended.replace(false)
+    }
+
+    /// A finished workflow run whose failed steps can be run again from the tab.
+    fn offers_retry(&self) -> bool {
+        let failed = self.steps.iter().any(|s| s.state == "failed");
+        self.workflow_id.is_some()
+            && !self.dry
+            && !self.running()
+            && self.run_id.borrow().is_some()
+            && failed
     }
 }
 
@@ -294,108 +414,10 @@ impl Drop for RunPane {
     }
 }
 
-impl App {
-    pub fn init_run(self: &Rc<Self>, ui: &crate::MainWindow) {
-        ui.global::<Run>().on_cancel({
-            let app = self.clone();
-            move || {
-                let Some(ui) = app.ui.upgrade() else { return };
-                let index = app.active.get();
-                let sessions = app.sessions.borrow();
-                if let Some(crate::Pane::Run(pane)) =
-                    (index >= 0).then(|| sessions.get(index as usize)).flatten()
-                {
-                    pane.cancel();
-                    app.present_run(&ui, pane, false);
-                }
-            }
-        });
-    }
-
-    /// Draw the run tab on screen.
-    pub fn present_run(&self, ui: &crate::MainWindow, pane: &RunPane, switched: bool) {
-        let view = ui.global::<Run>();
-        if switched {
-            view.set_title(pane.title.as_str().into());
-            view.set_target(pane.target.as_str().into());
-            view.set_hue(pane.hue);
-            view.set_steps(pane.steps.clone().into());
-            view.set_log(pane.log.clone().into());
-        }
-        view.set_max_chars(pane.max_chars.get() as i32);
-        let done = pane.done.borrow();
-        let (tone, word, kind, text) = match &*done {
-            None if pane.cancelling.get() => ("busy", "Cancelling", "", String::new()),
-            None if pane.run_id.borrow().is_none() => ("busy", "Starting", "", String::new()),
-            None => ("busy", "Running", "", String::new()),
-            Some((status, message)) => match status.as_str() {
-                "succeeded" => ("live", "Succeeded", "success", message.clone()),
-                "cancelled" => (
-                    "idle",
-                    "Cancelled",
-                    "warning",
-                    if message.is_empty() {
-                        "The run was cancelled.".to_string()
-                    } else {
-                        format!("The run was cancelled. {message}")
-                    },
-                ),
-                _ => ("attention", "Failed", "danger", message.clone()),
-            },
-        };
-        view.set_tone(tone.into());
-        view.set_state_text(word.into());
-        view.set_done_kind(kind.into());
-        view.set_done_text(text.into());
-        view.set_cancel_reason(
-            if done.is_some() {
-                "The run has ended."
-            } else if pane.cancelling.get() {
-                "The run stops at the next point where it can."
-            } else if pane.run_id.borrow().is_none() {
-                "The run is starting."
-            } else {
-                ""
-            }
-            .into(),
-        );
-        // Scrolls the log to its end; also when the tab comes back on screen.
-        view.set_revision(pane.revision.get().wrapping_add(switched as i32));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn output_is_split_into_lines() {
-        assert_eq!(log_lines("one"), ["one"]);
-        assert_eq!(log_lines("one\r\n"), ["one"]);
-        assert_eq!(log_lines("one\ntwo\n"), ["one", "two"]);
-        assert_eq!(log_lines("one\n\ntwo"), ["one", "", "two"]);
-        assert_eq!(log_lines(""), [""]);
-    }
-
-    #[test]
-    fn the_log_drops_its_oldest_lines() {
-        assert_eq!(overflow(10, 5, LOG_LIMIT), 0);
-        assert_eq!(overflow(1999, 1, LOG_LIMIT), 0);
-        assert_eq!(overflow(2000, 1, LOG_LIMIT), 1);
-        assert_eq!(overflow(1990, 30, LOG_LIMIT), 20);
-        assert_eq!(overflow(5, 2000, LOG_LIMIT), 5);
-    }
-
-    #[test]
-    fn a_cancel_before_the_run_has_an_id_is_sent_when_it_gets_one() {
-        let mut early = Cancel::default();
-        assert_eq!(early.request(), None);
-        assert_eq!(early.started("run_1").as_deref(), Some("run_1"));
-
-        let mut late = Cancel::default();
-        assert_eq!(late.started("run_2"), None);
-        assert_eq!(late.request().as_deref(), Some("run_2"));
-    }
+    use senvakara_app::workflow::FailureKind;
 
     #[test]
     fn every_step_state_has_a_word() {
@@ -409,5 +431,39 @@ mod tests {
         ] {
             assert_ne!(state_word(state), "Unknown");
         }
+    }
+
+    #[test]
+    fn a_failed_step_row_carries_its_kind_and_the_next_step() {
+        let facts = StepFacts {
+            status: "failed",
+            attempt: 2,
+            duration_ms: Some(4_200),
+            failure: Some(FailureKind::Timeout),
+            detail: Some("no answer after 600 s"),
+            ..StepFacts::default()
+        };
+        let row = step_row(
+            3,
+            "Install Docker",
+            &facts,
+            Some("Raise the node's time limit."),
+        );
+        assert_eq!(row.number, "3");
+        assert_eq!(row.state_text, "Failed");
+        assert_eq!(row.extra, "attempt 2 · 4.2 s · timed out");
+        assert_eq!(row.detail, "no answer after 600 s");
+        assert_eq!(row.next, "Raise the node's time limit.");
+        // A skip says its reason once, in the facts after the word.
+        let skipped = StepFacts {
+            status: "skipped",
+            detail: Some("not part of this run"),
+            ..StepFacts::default()
+        };
+        let row = step_row(1, "Hardening", &skipped, None);
+        assert_eq!(
+            (row.extra.as_str(), row.detail.as_str()),
+            ("not selected", "")
+        );
     }
 }

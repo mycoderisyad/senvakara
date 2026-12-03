@@ -1,7 +1,8 @@
 //! The canvas and Outline menu (WF-PROD-14): which items a right click, the Menu key or Shift+F10
 //! offers for what it was asked on, and what each item id does. Pure: the items are one table,
-//! so a new item (the run actions of a later task) is one entry, and every id resolves to
-//! exactly one [`Action`]. An item that cannot be used now stays in the menu with the reason.
+//! so a new item is one entry, and every id resolves to exactly one [`Action`]. An item that
+//! cannot be used now stays in the menu with the reason. A node offers its run actions
+//! (WF-PROD-21): run it alone, run from it, and its log in the latest run.
 
 use senvakara_app::workflow::{EdgeKind, GROUP_COLORS, MAX_GROUPS};
 
@@ -33,7 +34,19 @@ pub struct Facts {
     pub frames: usize,
     /// Nodes the frame holds, for a frame's menu.
     pub members: usize,
+    /// Why the node cannot run now, for a node's menu; `None` when it can.
+    pub run_block: Option<&'static str>,
+    /// The latest run wrote a log for the node.
+    pub log: bool,
 }
+
+/// Why a node that is no action cannot run on its own.
+pub const NOT_A_STEP: &str =
+    "Only an action that runs on a machine can run on its own; this node is not one.";
+/// Why no node can run while the workflow cannot.
+pub const NOT_READY: &str = "The workflow cannot run yet: the toolbar says why.";
+/// Why no node can run while a run of the workflow is going.
+pub const RUN_GOING: &str = "A run of this workflow is going.";
 
 /// One row of the menu, as the pop-up draws it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +79,10 @@ pub enum Action {
     Color(u8),
     /// Switches the selected order connection to "uses the service of" (true) or "runs after".
     UsesService(bool),
+    /// Runs the selected node and everything that waits for it.
+    RunFromHere,
+    /// Opens the run tab at the selected node's step of the latest run.
+    ShowLog,
 }
 
 /// The action an item id names; None for an id this build does not know.
@@ -80,6 +97,8 @@ pub fn action(id: &str) -> Option<Action> {
         "delete-frame-and-members" => Some(Action::DeleteFrameAndMembers),
         "edge-service" => Some(Action::UsesService(true)),
         "edge-after" => Some(Action::UsesService(false)),
+        "run-from-here" => Some(Action::RunFromHere),
+        "show-log" => Some(Action::ShowLog),
         _ => id
             .strip_prefix("color-")
             .and_then(|n| n.parse::<u8>().ok())
@@ -176,12 +195,25 @@ fn empty_frame(facts: &Facts) -> Option<&'static str> {
     (facts.members == 0).then_some("This frame holds no nodes.")
 }
 
+fn no_run(facts: &Facts) -> Option<&'static str> {
+    facts.run_block
+}
+
+fn no_log(facts: &Facts) -> Option<&'static str> {
+    (!facts.log).then_some("The latest run wrote no log for this node.")
+}
+
 const NODES: &[On] = &[On::Node, On::Many];
 
 /// Every item, in menu order; the colour entries follow, built from the palette.
 const ENTRIES: &[Entry] = &[
     entry("details", "Details", &[On::Node]),
     entry("rename", "Rename", &[On::Node, On::Frame]),
+    entry("run-node", "Run this node (only this one)", &[On::Node])
+        .divider()
+        .blocked(no_run),
+    entry("run-from-here", "Run from here", &[On::Node]).blocked(no_run),
+    entry("show-log", "Show log", &[On::Node]).blocked(no_log),
     entry("duplicate", "Duplicate", NODES).divider(),
     entry("copy", "Copy", NODES),
     entry("cut", "Cut", NODES),

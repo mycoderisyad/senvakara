@@ -10,15 +10,18 @@ use slint::{Model, SharedString};
 
 use super::geometry::View;
 use super::savestate::SaveState;
+use super::scope::Mode;
 use super::view::{Machine, Machines};
 use super::Open;
-use crate::run::{friendly_raw, run_state, when_text};
+use crate::run::{duration_text, friendly_raw, run_state, when_text};
 use crate::{App, Pending, Question, WfRun};
 
 /// How long after the last change the workflow is written.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 /// Past runs listed in the workflow panel.
 const RECENT_RUNS: usize = 5;
+/// Runs read to find the last one that was not a dry run.
+const HISTORY_RUNS: usize = 20;
 
 impl App {
     /// Reads the saved workflows and opens `keep` (an id), else the one already open, else the
@@ -59,6 +62,8 @@ impl App {
             self.workflows_watch_off();
             // What an import or an export said belongs to the workflow it was about.
             self.workflows_manage_forget();
+            // So does what stopped its last run.
+            self.wf.blockers.set_vec(Vec::new());
         }
         *self.wf.open.borrow_mut() = pick.map(|w| {
             let v = w.graph.viewport;
@@ -85,44 +90,63 @@ impl App {
         self.workflows_repo_auto(self.wf.repo_later.take());
     }
 
-    /// The latest runs of the open workflow, for the workflow panel. Called on open and
-    /// whenever a run tab ends.
+    /// The latest runs of the open workflow, for the workflow panel, and what the cards say
+    /// about the last real run. Called on open and whenever a run tab ends.
     pub(crate) fn workflows_runs_reload(&self) {
         let Some(id) = self.wf.open.borrow().as_ref().map(|o| o.id.clone()) else {
             self.wf.runs.set_vec(Vec::new());
+            self.wf.run_ids.borrow_mut().clear();
             self.wf.last_run.borrow_mut().clear();
+            self.wf.latest_logs.borrow_mut().clear();
             return;
         };
-        let runs = self.backend.flow_history().unwrap_or_default();
-        *self.wf.last_run.borrow_mut() = runs
-            .iter()
-            .find(|r| r.workflow_id.as_deref() == Some(id.as_str()))
-            .map(|r| {
-                r.steps
-                    .iter()
-                    .filter_map(|s| Some((s.node_id.clone()?, (s.status.clone(), s.changed))))
-                    .collect()
-            })
+        let runs = self
+            .backend
+            .workflow_runs(&id, HISTORY_RUNS)
             .unwrap_or_default();
-        let rows: Vec<WfRun> = runs
+        // A dry run changes nothing: the cards name the last run that could have.
+        let last = runs
             .iter()
-            .filter(|r| r.workflow_id.as_deref() == Some(id.as_str()))
-            .take(RECENT_RUNS)
+            .find(|r| r.mode != "dry_run")
+            .and_then(|r| self.backend.workflow_run_detail(&r.id).ok());
+        *self.wf.last_run.borrow_mut() = last
+            .iter()
+            .flat_map(|d| &d.steps)
+            .filter_map(|s| Some((s.node_id.clone()?, (s.status.clone(), s.changed))))
+            .collect();
+        // "Show log" reads the newest run's step logs.
+        let newest = match (runs.first(), &last) {
+            (Some(first), Some(detail)) if detail.run.id == first.id => last.clone(),
+            (Some(first), _) => self.backend.workflow_run_detail(&first.id).ok(),
+            (None, _) => None,
+        };
+        *self.wf.latest_logs.borrow_mut() = newest
+            .iter()
+            .flat_map(|d| d.steps.iter().map(move |s| (d.run.id.clone(), s)))
+            .filter(|(_, s)| s.log_bytes.unwrap_or(0) > 0)
+            .filter_map(|(run, s)| Some((s.node_id.clone()?, (run, s.ordinal))))
+            .collect();
+        let shown: Vec<_> = runs.iter().take(RECENT_RUNS).collect();
+        let rows: Vec<WfRun> = shown
+            .iter()
             .map(|r| {
                 let (tone, word) = run_state(&r.status);
-                let result = r
-                    .summary
-                    .get("result")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default();
                 WfRun {
                     when: when_text(&r.created_at).into(),
                     tone: tone.into(),
                     state_text: word.into(),
-                    result: friendly_raw(result).into(),
+                    result: friendly_raw(r.message.as_deref().unwrap_or_default()).into(),
+                    mode: Mode::of_stored(&r.mode).into(),
+                    duration: r
+                        .seconds
+                        .filter(|_| r.status != "running")
+                        .map(|s| duration_text(s.saturating_mul(1000)))
+                        .unwrap_or_default()
+                        .into(),
                 }
             })
             .collect();
+        *self.wf.run_ids.borrow_mut() = shown.iter().map(|r| r.id.clone()).collect();
         self.wf.runs.set_vec(rows);
     }
 

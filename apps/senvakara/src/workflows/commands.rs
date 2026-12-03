@@ -31,6 +31,10 @@ pub enum Command {
     Group,
     /// Removes the selected frame, or the frames of the selected nodes; the nodes stay.
     Ungroup,
+    /// Runs the whole workflow, after its preflight and confirmation (WF-PROD-21).
+    Run,
+    /// Runs the selected node alone, the same way.
+    RunNode,
 }
 
 /// The command an id names, or None for an id this build does not know.
@@ -59,6 +63,8 @@ pub fn command(id: &str) -> Option<Command> {
         "hand" => Some(Command::Hand),
         "frame-selection" => Some(Command::Group),
         "ungroup" => Some(Command::Ungroup),
+        "run" => Some(Command::Run),
+        "run-node" => Some(Command::RunNode),
         _ => None,
     }
 }
@@ -101,7 +107,7 @@ mod tests {
     const KEYS: &str = include_str!("../../ui/screens/workflows/command-keys.slint");
 
     /// Every command id, in the order the shortcuts are listed.
-    const IDS: [&str; 22] = [
+    const IDS: [&str; 24] = [
         "select-all",
         "copy",
         "cut",
@@ -124,6 +130,8 @@ mod tests {
         "hand",
         "frame-selection",
         "ungroup",
+        "run",
+        "run-node",
     ];
 
     /// (keys, command ids called) of every `KeyBinding` in the shortcut file.
@@ -206,6 +214,8 @@ mod tests {
             ("H", "hand"),
             ("Control+G", "frame-selection"),
             ("Control+Shift+G", "ungroup"),
+            ("Control+Return", "run-node"),
+            ("Control+Shift+Return", "run"),
         ] {
             assert_eq!(by_keys.get(keys).map(String::as_str), Some(id), "{keys}");
         }

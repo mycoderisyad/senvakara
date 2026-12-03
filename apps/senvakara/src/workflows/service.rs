@@ -15,7 +15,7 @@ use slint::SharedString;
 use super::posture::age_text;
 use super::view::{target_of, title_of};
 use crate::inventory::fact;
-use crate::run::{Job, RunPane};
+use crate::run::{Header, Job, RunPane};
 use crate::{App, Pane, Pending, Question, TabInfo};
 
 /// (tone, word) a card and the Service section show for a health result.
@@ -356,13 +356,16 @@ impl App {
         self.workflows_health_changed();
         let tab = self.take_id();
         let tab_title = format!("Remove {title}");
+        let header = Header {
+            title: tab_title.clone(),
+            target: machine_name,
+            hue,
+        };
         let pane = RunPane::start(
             tab,
             self.backend.clone(),
-            tab_title.clone(),
-            machine_name,
-            hue,
-            vec![format!("Remove {title}")],
+            header,
+            vec![(format!("Remove {title}"), node_id.clone())],
             Job::WorkflowRemove(request),
             crate::notifier(tab),
         );

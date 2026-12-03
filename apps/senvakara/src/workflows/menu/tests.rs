@@ -24,6 +24,8 @@ fn busy() -> Facts {
         nodes: 4,
         frames: 1,
         members: 2,
+        run_block: None,
+        log: true,
     }
 }
 
@@ -47,6 +49,9 @@ fn a_node_offers_details_rename_the_clipboard_a_frame_and_delete() {
         [
             "Details",
             "Rename",
+            "Run this node (only this one)",
+            "Run from here",
+            "Show log",
             "Duplicate",
             "Copy",
             "Cut",
@@ -196,6 +201,8 @@ fn every_item_id_is_handled_by_exactly_one_action() {
         "edge-after",
         "color-0",
         "color-7",
+        "run-from-here",
+        "show-log",
     ] {
         assert!(command(id).is_none(), "{id}");
         assert!(seen.contains(id), "{id} is in no menu");
@@ -204,14 +211,40 @@ fn every_item_id_is_handled_by_exactly_one_action() {
     assert_eq!(action("edge-service"), Some(Action::UsesService(true)));
     assert_eq!(action("color-8"), None);
     assert_eq!(action("color-x"), None);
-    assert_eq!(action("run-node"), None);
+    // Running a node alone is also a shortcut (Ctrl+Enter).
+    assert_eq!(action("run-node"), command("run-node").map(Action::Command));
 }
 
 #[test]
-fn no_menu_offers_a_run_action_yet() {
+fn only_a_single_node_offers_the_run_actions() {
     for target in every_target() {
-        for id in ids(target, &busy()) {
-            assert!(!id.starts_with("run"), "{id}");
+        let runs: Vec<String> = ids(target, &busy())
+            .into_iter()
+            .filter(|id| id.starts_with("run") || id == "show-log")
+            .collect();
+        if target == Target::Node {
+            assert_eq!(runs, ["run-node", "run-from-here", "show-log"]);
+        } else {
+            assert!(runs.is_empty(), "{target:?} offers {runs:?}");
         }
     }
+}
+
+#[test]
+fn a_node_that_cannot_run_or_has_no_log_says_why() {
+    let blocked = Facts {
+        run_block: Some(RUN_GOING),
+        log: false,
+        ..busy()
+    };
+    for id in ["run-node", "run-from-here"] {
+        let it = item(Target::Node, &blocked, id);
+        assert_eq!((it.enabled, it.reason.as_str()), (false, RUN_GOING));
+    }
+    let log = item(Target::Node, &blocked, "show-log");
+    assert!(!log.enabled && log.reason.contains("no log"));
+    // The label says the scope: only this one node runs.
+    assert!(item(Target::Node, &busy(), "run-node")
+        .label
+        .contains("only this one"));
 }

@@ -219,5 +219,21 @@ export component CommandKeys inherits FocusScope {
         }
     }
 
+    // Runs (WF-PROD-21): the selected node alone, or the whole workflow. Both check the hosts
+    // and ask first, as Run does.
+    KeyBinding {
+        keys: @keys(Control + Return);
+        activated => {
+            Workflows.command("run-node");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + Shift + Return);
+        activated => {
+            Workflows.command("run");
+        }
+    }
+
     @children
 }

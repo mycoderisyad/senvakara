@@ -1,0 +1,118 @@
+// The run bar under the canvas (WF-PROD-22): shown while a run of the open workflow is going and
+// after it ended, until it is closed. The mode, the state as a word with its shape, how many steps
+// are done, a dry run's findings, and Cancel, Open log, Retry failed and Run changes. Rust words
+// everything; the bar only draws it and forwards the buttons. Nothing here ticks: the words change
+// when an event of the run arrives.
+
+import { Theme } from "../../theme.slint";
+import { Button, StatusMark } from "../../components/widgets.slint";
+import { Workflows } from "model.slint";
+
+export component RunBar inherits Rectangle {
+    height: 36px;
+    background: Theme.surface;
+    accessible-role: groupbox;
+    accessible-label: "Run bar: " + Workflows.bar-mode + ", " + Workflows.bar-state + ", " + Workflows.bar-count;
+
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.hairline;
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-4;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-3;
+
+        Text {
+            vertical-alignment: center;
+            text: Workflows.bar-mode;
+            color: Theme.text;
+            font-size: Theme.text-small;
+            font-weight: Theme.weight-strong;
+        }
+
+        StatusMark {
+            horizontal-stretch: 0;
+            tone: Workflows.bar-tone;
+            text: Workflows.bar-state;
+        }
+
+        Text {
+            vertical-alignment: center;
+            text: Workflows.bar-count;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: Workflows.bar-summary;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+
+        if Workflows.bar-active: VerticalLayout {
+            alignment: center;
+            Button {
+                height: Theme.control-small;
+                text: Workflows.bar-cancelling ? "Cancelling…" : "Cancel";
+                kind: "danger";
+                enabled: !Workflows.bar-cancelling;
+                reason: Workflows.bar-cancelling ? "The run stops at the next point where it can." : "";
+                clicked => {
+                    Workflows.bar-cancel();
+                }
+            }
+        }
+
+        if Workflows.bar-can-run-changes: VerticalLayout {
+            alignment: center;
+            Button {
+                height: Theme.control-small;
+                text: "Run changes";
+                clicked => {
+                    Workflows.bar-run-changes();
+                }
+            }
+        }
+
+        if Workflows.bar-can-retry: VerticalLayout {
+            alignment: center;
+            Button {
+                height: Theme.control-small;
+                text: "Retry failed";
+                clicked => {
+                    Workflows.bar-retry();
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Button {
+                height: Theme.control-small;
+                text: "Open log";
+                kind: "ghost";
+                clicked => {
+                    Workflows.bar-open-log();
+                }
+            }
+        }
+
+        if !Workflows.bar-active: VerticalLayout {
+            alignment: center;
+            Button {
+                height: Theme.control-small;
+                text: "Close bar";
+                kind: "ghost";
+                clicked => {
+                    Workflows.bar-dismiss();
+                }
+            }
+        }
+    }
+}

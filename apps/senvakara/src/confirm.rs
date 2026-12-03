@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use crate::{hostform, jobs, keychain, workspace, App, Confirm, KeyValue};
+use crate::{hostform, jobs, keychain, workflows, workspace, App, Confirm, ConfirmNote, KeyValue};
 
 /// What a confirmation dialog asks.
 pub struct Question {
@@ -14,11 +14,21 @@ pub struct Question {
     pub danger: bool,
 }
 
+/// What a run confirmation shows besides the facts (WF-PROD-23, WF-PROD-24): findings of the
+/// preflight and the risk as a word with its shape.
+#[derive(Default)]
+pub struct Extras {
+    pub notes: Vec<ConfirmNote>,
+    /// (tone, word): "High risk".
+    pub risk: Option<(String, String)>,
+}
+
 /// A question that waits for the dialog: one answer at a time, none lost.
 pub struct Asked {
     question: Question,
     facts: Vec<KeyValue>,
     warning: String,
+    extras: Extras,
     pending: Pending,
 }
 
@@ -87,8 +97,8 @@ pub enum Pending {
     },
     /// Database id of a workflow.
     DeleteWorkflow(String),
-    /// Run the open workflow as the dialog described.
-    RunWorkflow,
+    /// Run the open workflow in this scope, as the dialog described.
+    RunWorkflow(workflows::Scope),
     /// Run `remove.sh` of this node of the open workflow (ADR-033).
     RemoveWorkflowNode(String),
     /// Remove the saved GitHub sign-in from this PC (ADR-032).
@@ -111,11 +121,24 @@ impl App {
         warning: &str,
         pending: Pending,
     ) {
+        self.ask_with_extras(question, facts, warning, Extras::default(), pending);
+    }
+
+    /// Like [`App::ask_with`], with findings above the facts and a risk word.
+    pub fn ask_with_extras(
+        &self,
+        question: Question,
+        facts: Vec<KeyValue>,
+        warning: &str,
+        extras: Extras,
+        pending: Pending,
+    ) {
         if self.pending.borrow().is_some() {
             self.asks.borrow_mut().push_back(Asked {
                 question,
                 facts,
                 warning: warning.to_string(),
+                extras,
                 pending,
             });
             return;
@@ -128,6 +151,10 @@ impl App {
         confirm.set_danger(question.danger);
         confirm.set_warning(warning.into());
         confirm.set_facts(ModelRc::new(VecModel::from(facts)));
+        confirm.set_notes(ModelRc::new(VecModel::from(extras.notes)));
+        let (tone, word) = extras.risk.unwrap_or_default();
+        confirm.set_risk_tone(tone.into());
+        confirm.set_risk_text(word.into());
         *self.pending.borrow_mut() = Some(pending);
         confirm.set_open(true);
     }
@@ -139,7 +166,13 @@ impl App {
         if self.pending.borrow().is_none() {
             let next = self.asks.borrow_mut().pop_front();
             if let Some(next) = next {
-                self.ask_with(next.question, next.facts, &next.warning, next.pending);
+                self.ask_with_extras(
+                    next.question,
+                    next.facts,
+                    &next.warning,
+                    next.extras,
+                    next.pending,
+                );
             }
         }
         self.job_conflict_next();
@@ -224,7 +257,7 @@ impl App {
                 self.workspace_set_layout(workspace, layout)
             }
             Pending::DeleteWorkflow(id) => self.workflow_delete(id),
-            Pending::RunWorkflow => self.workflows_start(),
+            Pending::RunWorkflow(scope) => self.workflows_start(scope),
             Pending::RemoveWorkflowNode(id) => self.workflows_remove_start(id),
             Pending::GithubSignOut => self.workflows_account_sign_out(),
         }

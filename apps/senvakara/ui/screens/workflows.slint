@@ -12,6 +12,7 @@ import { WorkflowOutline } from "workflows/outline.slint";
 import { WorkflowInspector } from "workflows/inspector.slint";
 import { SaveChip, ManageMenu, NoteBar } from "workflows/manage.slint";
 import { RenameDialog, TemplatesDialog } from "workflows/manage-dialogs.slint";
+import { RunBar } from "workflows/run-bar.slint";
 import { WfManageItem, WfTemplate } from "workflows/model.slint";
 
 export { GithubAccount, WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl }
@@ -122,11 +123,22 @@ export component WorkflowsPage inherits VerticalLayout {
             }
         }
 
+        // Check only (WF-PROD-21): the read-only checks; Run stays the one accent action. Both
+        // check the hosts first and wait while that preflight runs (WF-PROD-23).
         if Workflows.open: Button {
-            text: "Run";
+            text: Workflows.checking == "check" ? "Checking…" : root.tight ? "Check" : "Check only";
+            enabled: Workflows.check-reason == "" && Workflows.checking == "";
+            reason: Workflows.checking != "" ? "The hosts are being checked before the run." : Workflows.check-reason;
+            clicked => {
+                Workflows.check();
+            }
+        }
+
+        if Workflows.open: Button {
+            text: Workflows.checking == "run" ? "Checking…" : "Run";
             kind: "primary";
-            enabled: Workflows.run-reason == "";
-            reason: Workflows.run-reason;
+            enabled: Workflows.run-reason == "" && Workflows.checking == "";
+            reason: Workflows.checking != "" ? "The hosts are being checked before the run." : Workflows.run-reason;
             clicked => {
                 Workflows.run();
             }
@@ -177,11 +189,16 @@ export component WorkflowsPage inherits VerticalLayout {
     if Workflows.open: HorizontalLayout {
         vertical-stretch: 1;
         if Workflows.palette-shown: ModulePalette { }
-        if Workflows.view-mode == "canvas": WorkflowCanvas {
+        VerticalLayout {
             horizontal-stretch: 1;
-        }
-        if Workflows.view-mode == "outline": WorkflowOutline {
-            horizontal-stretch: 1;
+            if Workflows.view-mode == "canvas": WorkflowCanvas {
+                vertical-stretch: 1;
+            }
+            if Workflows.view-mode == "outline": WorkflowOutline {
+                vertical-stretch: 1;
+            }
+            // The run of this workflow, while it goes and after (WF-PROD-22).
+            if Workflows.bar-shown: RunBar { }
         }
         if Workflows.inspector-shown: WorkflowInspector { }
     }

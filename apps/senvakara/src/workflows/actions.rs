@@ -11,6 +11,7 @@ use crate::{App, WfEdge};
 use super::clipboard::Fragment;
 use super::commands::{command, Command, Gesture};
 use super::edit;
+use super::scope::Scope;
 
 /// How far a paste without the pointer over the canvas, or a duplicate, lands from the copied
 /// nodes, in world units; each further paste of the same copy one step more.
@@ -61,6 +62,15 @@ impl App {
             }
             Command::Group => self.workflows_frame_selection(),
             Command::Ungroup => self.workflows_ungroup(),
+            Command::Run => self.workflows_launch(Scope::Full),
+            Command::RunNode => {
+                let id = self.workflows_selected();
+                if id.is_empty() {
+                    self.workflows_error("Select one node to run it on its own.");
+                } else {
+                    self.workflows_launch(Scope::Only(id));
+                }
+            }
         }
     }
 
