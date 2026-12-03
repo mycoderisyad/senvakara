@@ -119,7 +119,9 @@ for dir in "$modules"/*/*/; do
   done
   if tr -d '\r' <"$dir/module.toml" | grep -E '^os = ' | grep -qE '"(fedora|rhel|rocky|almalinux|centos)>='; then
     for b in $bases; do
-      [ -f "$dir/$b.sh" ] && [ ! -f "$dir/$b.dnf.sh" ] || continue
+      if [ ! -f "$dir/$b.sh" ] || [ -f "$dir/$b.dnf.sh" ]; then
+        continue
+      fi
       if code "$dir/$b.sh" | said | grep -qE "$debian_tools"; then
         problem "$rel: lists a dnf-family system, but $b.sh calls apt, dpkg or ufw and there is no $b.dnf.sh"
       fi
