@@ -18,6 +18,7 @@ mod params;
 mod plan;
 mod posture;
 mod retry;
+mod review;
 mod schedule;
 mod secrets;
 mod session;
@@ -52,6 +53,7 @@ pub use params::{check_params, preamble, shell_quote, valid_package, ParamValue}
 pub use plan::{plan, Plan};
 pub use posture::{control_info, Control, ControlInfo, Posture, Status, CONTROLS, POSTURE_SCRIPT};
 pub use retry::{retry_allowed, FailureKind, RetryFacts};
+pub use review::{awaits_review, review_first, unreviewed_nodes, NOT_REVIEWED_DETAIL};
 pub use schedule::{Decision, RunMode, Scheduler, SkipReason, StepOutcome};
 pub use secrets::{secret_block, secret_refs, without_secrets};
 pub use session::{session_exports, Session};
