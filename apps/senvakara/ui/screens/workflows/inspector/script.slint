@@ -1,0 +1,46 @@
+// The Script section of a selected script node: the file picker, the editor and the way back to
+// the bundled script.
+
+import { Theme } from "../../../theme.slint";
+import { Button, Hint, Segmented, Select, TextArea } from "../../../components/widgets.slint";
+import { Workflows } from "../model.slint";
+import { Section } from "parts.slint";
+
+export component ScriptSection inherits Section {
+    title: "Script";
+    if Workflows.scripts.length > 2: Select {
+        label: "Script file";
+        model: Workflows.scripts;
+        index: Workflows.script-index;
+        picked(index) => {
+            Workflows.pick-script(index);
+        }
+    }
+    if Workflows.scripts.length == 2: Segmented {
+        items: [
+            { id: "0", label: Workflows.scripts[0] },
+            { id: "1", label: Workflows.scripts[1] },
+        ];
+        current: Workflows.script-index == 1 ? "1" : "0";
+        picked(id) => {
+            Workflows.pick-script(id == "1" ? 1 : 0);
+        }
+    }
+    TextArea {
+        height: 220px;
+        label: Workflows.scripts[Workflows.script-index];
+        text: Workflows.script-text;
+        edited(text) => {
+            Workflows.script-edited(text);
+        }
+    }
+    Hint {
+        text: "Runs with bash in strict mode after the settings are exported as SV_<NAME>. check.sh only looks: exit 0 when nothing needs doing, 10 when apply.sh should run. rollback.sh is run by the host itself when Senvakara cannot sign in again after the change.";
+    }
+    if Workflows.script-custom: Button {
+        text: "Restore the bundled script";
+        clicked => {
+            Workflows.script-reset();
+        }
+    }
+}

@@ -1,0 +1,113 @@
+// The sections of the workflow-level panel, shown when no node is selected: its name, the sudo
+// password for the next run, what it is allowed to do, what to fix before a run and the recent runs.
+
+import { Theme } from "../../../theme.slint";
+import { CheckBox, Hint, Labeled, StatusMark, TextField } from "../../../components/widgets.slint";
+import { Workflows } from "../model.slint";
+import { Section, ProblemList } from "parts.slint";
+
+export component WorkflowSection inherits Section {
+    title: "Workflow";
+    Labeled {
+        label: "Name";
+        TextField {
+            label: "Name";
+            text: Workflows.name;
+            edited(text) => {
+                Workflows.rename(text);
+            }
+        }
+    }
+    Hint {
+        text: Workflows.save-state;
+    }
+}
+
+export component SudoSection inherits Section {
+    title: "Run as root";
+    Labeled {
+        label: "Sudo password for this run";
+        TextField {
+            label: "Sudo password for this run";
+            secret: true;
+            text <=> Workflows.sudo-text;
+            edited(text) => {
+                Workflows.sudo-edited(text);
+            }
+        }
+    }
+    Hint {
+        text: "Kept in memory for the next run only and sent to sudo on each host; never saved or shown in the log.";
+    }
+}
+
+export component PermissionsSection inherits Section {
+    title: "Allowed to";
+    CheckBox {
+        text: "Run as root (sudo)";
+        checked: Workflows.allow-root;
+        toggled(on) => {
+            Workflows.set-permission("root", on);
+        }
+    }
+    CheckBox {
+        text: "Run shell commands";
+        checked: Workflows.allow-shell;
+        toggled(on) => {
+            Workflows.set-permission("shell", on);
+        }
+    }
+    CheckBox {
+        text: "Install or uninstall";
+        checked: Workflows.allow-install;
+        toggled(on) => {
+            Workflows.set-permission("install", on);
+        }
+    }
+    CheckBox {
+        text: "Change network and SSH settings";
+        checked: Workflows.allow-network;
+        toggled(on) => {
+            Workflows.set-permission("network", on);
+        }
+    }
+}
+
+export component ReadySection inherits Section {
+    title: Workflows.empty ? "Getting started" : Workflows.problems.length == 0 ? "Ready" : "To fix before a run";
+    if Workflows.problems.length == 0: Text {
+        text: Workflows.empty ? "Add a host or device from the list on the left, then the steps that run on it. Drag from the handle on a card's right edge onto another card to connect them." : "Every node is connected and set up.";
+        color: Theme.text-muted;
+        font-size: Theme.text-small;
+        wrap: word-wrap;
+    }
+    ProblemList {
+        items: Workflows.problems;
+    }
+}
+
+export component RunsSection inherits Section {
+    title: "Recent runs";
+    for r in Workflows.runs: VerticalLayout {
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            Text {
+                horizontal-stretch: 1;
+                text: r.when;
+                color: Theme.text;
+                font-size: Theme.text-small;
+            }
+            StatusMark {
+                tone: r.tone;
+                text: r.state-text;
+            }
+        }
+        if r.result != "": Text {
+            text: r.result;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
+    }
+}

@@ -1,0 +1,26 @@
+// Small pieces several inspector sections share: the titled card every section sits in and the
+// list of problems shown for a node and for the whole workflow.
+
+import { Theme } from "../../../theme.slint";
+import { Card, GroupTitle, Notice } from "../../../components/widgets.slint";
+import { WfProblem } from "../model.slint";
+
+export component Section inherits Card {
+    in property <string> title;
+    gap: Theme.space-3;
+
+    GroupTitle {
+        text: root.title;
+    }
+
+    @children
+}
+
+export component ProblemList inherits VerticalLayout {
+    in property <[WfProblem]> items;
+    spacing: Theme.space-2;
+
+    for p in items: Notice {
+        text: p.text;
+    }
+}

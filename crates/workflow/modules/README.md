@@ -80,7 +80,7 @@ in the docker group.
   Published ports bind to a `bind` setting that defaults to `127.0.0.1`: Docker's published
   ports bypass ufw, so exposing an app is an explicit choice (or put Caddy/Nginx in front).
 - Scripts run with `set -euo pipefail`; messages are plain sentences, no colours.
-- Under `pipefail` a failing command inside `$(...)` ends the script silently. `sshd -T` can fail (for example before `/run/sshd` exists), so give it `|| true` or an explicit message when its output is only a hint; `networking.firewall` and `security.fail2ban` still have this gap.
+- Under `pipefail` a failing command inside `$(...)` ends the script silently. `sshd -T` can fail (for example before `/run/sshd` exists), so give it `|| true` or an explicit message when its output is only a hint (`networking.firewall` and `security.fail2ban` read the extra ports as `{ sshd -T 2>/dev/null || true; } | awk …`; the session's own port is always included).
 - Guarded modules (`rollback.sh`, ADR-031) are `security.ssh_hardening`, `networking.firewall` and `networking.tailscale`.
 
 ## Tests

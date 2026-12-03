@@ -17,7 +17,7 @@ fi
 cp -a /etc/ufw "$SV_GUARD_DIR/etc-ufw"
 cp -a /etc/default/ufw "$SV_GUARD_DIR/default-ufw"
 
-ssh_ports=$( { echo "$SV_SESSION_PORT"; sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'; } | sort -un)
+ssh_ports=$( { echo "$SV_SESSION_PORT"; { sshd -T 2>/dev/null || true; } | awk '$1 == "port" { print $2 }'; } | sort -un)
 if [ -z "$ssh_ports" ]; then
   echo "Could not tell which port SSH uses; ufw was not changed." >&2
   exit 3

@@ -1,0 +1,64 @@
+// The Connections section of a selected node: its links, each removable, and the keyboard way to
+// connect it to another node.
+
+import { Theme } from "../../../theme.slint";
+import { IconButton } from "../../../components/controls.slint";
+import { CheckBox, Labeled, Select } from "../../../components/widgets.slint";
+import { Workflows, WfLink } from "../model.slint";
+import { Section } from "parts.slint";
+
+component LinkRow inherits HorizontalLayout {
+    in property <WfLink> link;
+    spacing: Theme.space-2;
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: Theme.space-1;
+        Text {
+            text: link.text;
+            color: Theme.text;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
+        if link.orders: CheckBox {
+            text: "Uses its service";
+            checked: link.uses-service;
+            toggled(on) => {
+                Workflows.link-service(link.from, link.to, on);
+            }
+        }
+    }
+
+    VerticalLayout {
+        alignment: start;
+        IconButton {
+            icon: @image-url("../../../icons/close.svg");
+            label: "Remove connection: " + link.text;
+            clicked => {
+                Workflows.link-remove(link.from, link.to);
+            }
+        }
+    }
+}
+
+export component ConnectionsSection inherits Section {
+    title: "Connections";
+    for l in Workflows.links: LinkRow {
+        link: l;
+    }
+    // The keyboard way to connect (the canvas handle needs a pointer).
+    if Workflows.connect-options.length > 1: Labeled {
+        label: "Connect to";
+        Select {
+            label: "Connect to";
+            model: Workflows.connect-options;
+            index: 0;
+            picked(index) => {
+                if index > 0 {
+                    Workflows.connect-to(index);
+                }
+            }
+        }
+    }
+}

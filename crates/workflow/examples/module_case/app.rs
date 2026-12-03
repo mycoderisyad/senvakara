@@ -17,12 +17,13 @@ pub(crate) fn write_app_scripts(dir: &Path) -> Result<(), String> {
             .map_err(|e| format!("read crates/app/src/wfrun/{file}: {e}"))
     };
     let remote = read("remote.rs")?;
+    let script = read("remote/script.rs")?;
     let secrets = read("secrets.rs")?;
     let guard = read("guard.rs")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     for (file, text, name) in [
-        ("launcher.sh", &remote, "LAUNCHER"),
-        ("kill-group.sh", &remote, "KILL_GROUP"),
+        ("launcher.sh", &script, "LAUNCHER"),
+        ("kill-group.sh", &script, "KILL_GROUP"),
         ("launcher-secrets.sh", &secrets, "LAUNCHER_WITH_SECRETS"),
         ("guard-arm.sh", &guard, "ARM"),
         ("guard-disarm.sh", &guard, "DISARM"),

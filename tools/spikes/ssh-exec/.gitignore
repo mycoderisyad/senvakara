@@ -1,4 +1,6 @@
 /target/
 # Throwaway test credentials written by setup-wsl.sh.
 /creds.local
+# Throwaway test hosts for the WF-PROD probes (never commit these).
+/creds.*.local
 /runs/

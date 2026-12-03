@@ -1,0 +1,156 @@
+// What the inspector edits about a selected node: its title and machine, and the settings its
+// module declares (text, multiline, bool, choice and secret fields).
+
+import { Theme } from "../../../theme.slint";
+import { Button, CheckBox, Hint, Labeled, Select, StatusMark, TextArea, TextField } from "../../../components/widgets.slint";
+import { Workflows, WfField } from "../model.slint";
+import { Section } from "parts.slint";
+
+// A secret setting (ADR-033): the value goes to Credential Manager on Save and is never shown
+// again; the node keeps only a reference. `field.checked` says one is stored.
+component SecretField inherits Labeled {
+    in property <WfField> field;
+    private property <string> typed;
+    label: field.label;
+
+    VerticalLayout {
+        spacing: Theme.space-2;
+        if field.checked: HorizontalLayout {
+            spacing: Theme.space-2;
+            StatusMark {
+                tone: "live";
+                text: "Stored in Credential Manager";
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: "Clear";
+                kind: "ghost";
+                clicked => {
+                    Workflows.field-secret-clear(field.name);
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            input := TextField {
+                horizontal-stretch: 1;
+                label: field.label;
+                secret: true;
+                placeholder: field.checked ? "Type a new value to replace it" : "Type the value";
+                edited(text) => {
+                    root.typed = text;
+                }
+            }
+            Button {
+                text: "Save";
+                enabled: root.typed != "";
+                clicked => {
+                    Workflows.field-secret-save(field.name, root.typed);
+                    root.typed = "";
+                    input.text = "";
+                }
+            }
+        }
+    }
+}
+
+component Field inherits VerticalLayout {
+    in property <WfField> field;
+    spacing: Theme.space-1;
+
+    if field.kind == "text": Labeled {
+        label: field.label;
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            TextField {
+                horizontal-stretch: 1;
+                label: field.label;
+                text: field.value;
+                mono: true;
+                edited(text) => {
+                    Workflows.field-text(field.name, text);
+                }
+            }
+            if field.browse != "": Button {
+                text: "Browse...";
+                clicked => {
+                    Workflows.field-browse(field.name);
+                }
+            }
+        }
+    }
+
+    if field.kind == "multiline": Labeled {
+        label: field.label;
+        TextArea {
+            label: field.label;
+            text: field.value;
+            edited(text) => {
+                Workflows.field-text(field.name, text);
+            }
+        }
+    }
+
+    if field.kind == "bool": CheckBox {
+        text: field.label;
+        checked: field.checked;
+        toggled(on) => {
+            Workflows.field-checked(field.name, on);
+        }
+    }
+
+    if field.kind == "choice": Labeled {
+        label: field.label;
+        Select {
+            label: field.label;
+            model: field.options;
+            index: field.index;
+            picked(index) => {
+                Workflows.field-choice(field.name, index);
+            }
+        }
+    }
+
+    if field.kind == "secret": SecretField {
+        field: field;
+    }
+
+    if field.help != "": Hint {
+        text: field.help;
+    }
+}
+
+export component NodeSection inherits Section {
+    title: "Node";
+    Labeled {
+        label: "Title";
+        TextField {
+            label: "Title";
+            placeholder: Workflows.sel.title;
+            text: Workflows.sel-title;
+            edited(text) => {
+                Workflows.set-title(text);
+            }
+        }
+    }
+    if Workflows.sel-picks-machine: Labeled {
+        label: Workflows.machine-label;
+        Select {
+            label: Workflows.machine-label;
+            model: Workflows.machines;
+            index: Workflows.machine-index;
+            picked(index) => {
+                Workflows.pick-machine(index);
+            }
+        }
+    }
+}
+
+export component SettingsSection inherits Section {
+    title: "Settings";
+    for f in Workflows.fields: Field {
+        field: f;
+    }
+}

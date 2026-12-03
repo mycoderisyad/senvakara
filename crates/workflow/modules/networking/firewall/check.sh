@@ -21,7 +21,7 @@ if ! printf '%s\n' "$status" | grep -q 'deny (incoming)'; then
 fi
 
 # The session's port and every port sshd is configured for.
-ssh_ports=$( { echo "$SV_SESSION_PORT"; sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'; } | sort -un)
+ssh_ports=$( { echo "$SV_SESSION_PORT"; { sshd -T 2>/dev/null || true; } | awk '$1 == "port" { print $2 }'; } | sort -un)
 added=$(ufw show added)
 for rule in $(printf '%s/tcp\n' $ssh_ports) ${SV_ALLOW:-}; do
   if ! printf '%s\n' "$added" | grep -qE "^ufw (allow|limit) $rule( |\$)"; then

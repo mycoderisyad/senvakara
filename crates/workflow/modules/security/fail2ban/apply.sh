@@ -7,7 +7,7 @@ apt-get -q "${lock[@]}" update
 apt-get -y -q "${lock[@]}" install fail2ban python3-systemd
 
 jail=/etc/fail2ban/jail.d/senvakara-sshd.local
-ports=$( { echo "$SV_SESSION_PORT"; sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'; } | sort -un | paste -sd, -)
+ports=$( { echo "$SV_SESSION_PORT"; { sshd -T 2>/dev/null || true; } | awk '$1 == "port" { print $2 }'; } | sort -un | paste -sd, -)
 tmp=$(mktemp)
 {
   echo "# Written by Senvakara (fail2ban node). Change it there."
