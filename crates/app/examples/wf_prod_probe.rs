@@ -38,11 +38,23 @@
 //!   dry-runs, runs or removes bundled modules, chained in the given order
 //!   with their default settings, on the `vps-test-*` host that reports that
 //!   system (see `wf_prod_probe/modules.rs`).
+//! Phase 5: cargo run -p senvakara-app --example wf_prod_probe -- phase5
+//!   needs one Ubuntu and one Fedora test host (found by their os id) and the
+//!   sudo password in `SV_PROBE_SUDO_PASSWORD`. Checks node states with
+//!   details, root-only details on demand, outputs and inputs across hosts and
+//!   the Copy files node; installs and removes nothing; prints `== N. title`
+//!   lines and exits non-zero when a check fails.
 
+#[path = "wf_prod_probe/copy.rs"]
+mod copy;
+#[path = "wf_prod_probe/details.rs"]
+mod details;
 #[path = "wf_prod_probe/dry_run.rs"]
 mod dry_run;
 #[path = "wf_prod_probe/engine.rs"]
 mod engine;
+#[path = "wf_prod_probe/flow.rs"]
+mod flow;
 #[path = "wf_prod_probe/forms.rs"]
 mod forms;
 #[path = "wf_prod_probe/graphs.rs"]
@@ -53,6 +65,8 @@ mod history;
 mod lab;
 #[path = "wf_prod_probe/modules.rs"]
 mod modules;
+#[path = "wf_prod_probe/phase5.rs"]
+mod phase5;
 #[path = "wf_prod_probe/preflight.rs"]
 mod preflight;
 #[path = "wf_prod_probe/redaction.rs"]
@@ -104,6 +118,26 @@ fn modules_mode(args: impl Iterator<Item = String>) -> Result<()> {
     Ok(())
 }
 
+/// `phase5`: the Phase 5 backend on the Ubuntu and the Fedora test host.
+fn phase5_mode() -> Result<()> {
+    let scratch =
+        std::env::temp_dir().join(format!("senvakara-wf-prod-probe-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch)?;
+    let mut lab = match Lab::start(&scratch) {
+        Ok(lab) => lab,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&scratch);
+            return Err(e);
+        }
+    };
+    let result = phase5::run(&mut lab);
+    let Lab { backend, app, .. } = lab;
+    drop(app);
+    backend.shutdown_background();
+    remove_scratch(&scratch);
+    result
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
@@ -114,6 +148,7 @@ fn main() -> Result<()> {
             return seed::seed(std::path::Path::new(&folder));
         }
         Some("modules") => return modules_mode(args),
+        Some("phase5") => return phase5_mode(),
         _ => {}
     }
     let scratch =
