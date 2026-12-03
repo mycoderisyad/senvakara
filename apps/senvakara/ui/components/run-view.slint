@@ -7,6 +7,12 @@ import { Theme } from "../theme.slint";
 import { Icon } from "controls.slint";
 import { Button, StatusMark, Notice, Hint } from "widgets.slint";
 
+// One value a step printed as `SV_OUT <key> <value>` (WF-PROD-34); the value is cut for display.
+export struct RunOutput {
+    key: string,
+    value: string,
+}
+
 export struct RunStep {
     // "1"
     number: string,
@@ -21,6 +27,8 @@ export struct RunStep {
     extra: string,
     // What to do about a failure, as a sentence; "" otherwise.
     next: string,
+    // What the step printed for later steps, shown under it; empty for most.
+    outputs: [RunOutput],
 }
 
 // The run tab on screen.
@@ -177,6 +185,32 @@ component StepRow inherits Rectangle {
             color: Theme.text-muted;
             font-size: Theme.text-small;
             wrap: word-wrap;
+        }
+
+        // The values this step printed for later steps (WF-PROD-34), as name and value.
+        if root.step.outputs.length > 0: VerticalLayout {
+            spacing: 1px;
+            for o in root.step.outputs: HorizontalLayout {
+                spacing: Theme.space-2;
+                Text {
+                    width: 96px;
+                    vertical-alignment: top;
+                    text: o.key;
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                    font-family: Theme.mono;
+                    wrap: char-wrap;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: o.value;
+                    color: Theme.text;
+                    font-size: Theme.text-small;
+                    font-family: Theme.mono;
+                    wrap: char-wrap;
+                }
+            }
         }
 
         if root.step.next != "": Text {

@@ -4,6 +4,7 @@
 import { Theme } from "../../../theme.slint";
 import { Button, CheckBox, Hint, Labeled, Select, StatusMark, TextArea, TextField } from "../../../components/widgets.slint";
 import { Workflows, WfField } from "../model.slint";
+import { WfLive } from "../live-model.slint";
 import { Section } from "parts.slint";
 
 // A secret setting (ADR-033): the value goes to Credential Manager on Save and is never shown
@@ -60,23 +61,59 @@ component Field inherits VerticalLayout {
     in property <WfField> field;
     spacing: Theme.space-1;
 
-    if field.kind == "text": Labeled {
+    // A setting that takes its value from an input (WF-PROD-35) shows where it comes from.
+    if field.kind == "text" && field.bound != "": Labeled {
         label: field.label;
         HorizontalLayout {
             spacing: Theme.space-2;
-            TextField {
+            Text {
                 horizontal-stretch: 1;
-                label: field.label;
-                text: field.value;
-                mono: true;
-                edited(text) => {
-                    Workflows.field-text(field.name, text);
+                vertical-alignment: center;
+                text: "Taken from " + field.bound;
+                color: Theme.text;
+                font-size: Theme.text-small;
+                wrap: word-wrap;
+            }
+            Button {
+                text: "Type a path instead";
+                kind: "ghost";
+                clicked => {
+                    WfLive.field-unbind(field.name);
                 }
             }
-            if field.browse != "": Button {
-                text: "Browse...";
-                clicked => {
-                    Workflows.field-browse(field.name);
+        }
+    }
+
+    if field.kind == "text" && field.bound == "": Labeled {
+        label: field.label;
+        VerticalLayout {
+            spacing: Theme.space-2;
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                TextField {
+                    horizontal-stretch: 1;
+                    label: field.label;
+                    text: field.value;
+                    mono: true;
+                    edited(text) => {
+                        Workflows.field-text(field.name, text);
+                    }
+                }
+                if field.browse != "": Button {
+                    text: "Browse...";
+                    clicked => {
+                        Workflows.field-browse(field.name);
+                    }
+                }
+            }
+            if field.bindable: HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: "Use an input";
+                    kind: "ghost";
+                    clicked => {
+                        WfLive.field-bind(field.name);
+                    }
                 }
             }
         }

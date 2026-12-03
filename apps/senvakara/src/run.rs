@@ -6,11 +6,13 @@
 
 mod feed;
 mod log;
+mod outputs;
 mod past;
 mod status;
 mod view;
 mod words;
 
+pub use outputs::shown_value;
 pub use past::past_title;
 pub use status::{card_word, duration_text, Skip, StepFacts};
 pub use words::{friendly_raw, run_state, when_text};
@@ -105,6 +107,7 @@ pub fn step_row(number: usize, label: &str, facts: &StepFacts, next: Option<&str
         detail: detail.into(),
         extra: extra.into(),
         next: next.unwrap_or_default().into(),
+        outputs: slint::ModelRc::default(),
     }
 }
 
@@ -294,7 +297,9 @@ impl RunPane {
 
     fn set_step(&self, ordinal: usize, facts: &StepFacts, next: Option<&str>) {
         if let Some(step) = self.steps.row_data(ordinal) {
-            let row = step_row(ordinal + 1, &step.label, facts, next);
+            let mut row = step_row(ordinal + 1, &step.label, facts, next);
+            // What the step printed stays when its facts change.
+            row.outputs = step.outputs.clone();
             if row != step {
                 self.steps.set_row_data(ordinal, row);
             }
@@ -394,6 +399,8 @@ impl RunPane {
         self.log.add(lines);
         if ended {
             self.ended.set(true);
+            // The steps stored what they printed before the run ended: read it once.
+            self.load_outputs();
         }
         ended
     }

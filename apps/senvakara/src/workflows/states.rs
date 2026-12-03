@@ -12,7 +12,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use senvakara_app::workflow::{Binding, Executor, Health, HealthReason, HealthState, Node};
+use senvakara_app::workflow::{
+    BindKind, Binding, Executor, Health, HealthReason, HealthState, Node,
+};
 use senvakara_app::{NodeState, NodeStateView, Workflow};
 
 use super::live::{now_ms, Line};
@@ -62,6 +64,18 @@ pub(super) fn state_host(wf: &Workflow, node: &Node) -> Option<String> {
     }
 }
 
+/// The SSH host whose states hold node `node`'s details: the host an action node runs on, or the
+/// one a host node stands for (its resources arrive with the states of that host, WF-PROD-33).
+pub(super) fn states_host(wf: &Workflow, node: &Node) -> Option<String> {
+    state_host(wf, node).or_else(|| {
+        let module = senvakara_app::catalog().get(&node.module)?;
+        match (module.manifest.binds, node.binding.as_ref()) {
+            (Some(BindKind::Host), Some(Binding::Host { host_id })) => Some(host_id.clone()),
+            _ => None,
+        }
+    })
+}
+
 impl App {
     /// The hosts that run a script node of the open workflow, once each, in node order.
     fn workflows_state_hosts(&self) -> Vec<String> {
@@ -97,7 +111,7 @@ impl App {
             open.as_ref().and_then(|o| {
                 o.graph
                     .node(&selected)
-                    .and_then(|n| state_host(&o.graph, n))
+                    .and_then(|n| states_host(&o.graph, n))
             })
         };
         let Some(host) = host else { return };
@@ -221,6 +235,9 @@ impl App {
         self.wf.states.borrow_mut().clear();
         self.wf.states_at.borrow_mut().clear();
         self.wf.states_again.borrow_mut().clear();
+        // What was read on demand or fetched for the old workflow goes with it.
+        self.workflows_live_forget();
+        self.workflows_io_forget();
     }
 
     /// The last state of node `id`, with when it arrived (milliseconds since the Unix epoch).

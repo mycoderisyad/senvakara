@@ -59,6 +59,13 @@ mod scripts;
 mod states;
 mod sudo;
 mod system;
+// contextual monitoring, outputs and inputs between nodes, the Copy files node
+// (WF-PROD-33, -34, -35)
+mod copy_node;
+mod details;
+mod inputs;
+mod io_section;
+mod live_section;
 
 pub(crate) use scope::Scope;
 
@@ -208,6 +215,11 @@ pub struct State {
     shown: Cell<bool>,
     /// Each card's action pill, in node order.
     pills: Rc<VecModel<crate::WfPill>>,
+    // contextual monitoring and values between nodes (WF-PROD-33, -34)
+    /// What the root-only reads found (`live_section.rs`).
+    live_ui: live_section::State,
+    /// Fetched outputs and the Add input form (`io_section.rs`).
+    io: io_section::State,
 }
 
 /// Replaces a model's rows but keeps the row instances when the count is unchanged, so the
@@ -251,6 +263,8 @@ impl App {
         self.workflows_manage_init(&w);
         self.workflows_wire(&w);
         self.workflows_wire_canvas(&ui.global::<WfCanvas>());
+        self.workflows_live_wire(&ui.global::<crate::WfLive>());
+        self.workflows_io_wire(&ui.global::<crate::WfLive>());
         self.workflows_frames_init(&w);
         self.workflows_account_init(ui);
         self.workflows_watch_init();

@@ -17,6 +17,7 @@ import { Settings } from "screens/settings.slint";
 import { GithubAccount, WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl } from "screens/workflows.slint";
 import { WfManageItem, WfTemplate, RenameDialog, TemplatesDialog } from "screens/workflows.slint";
 import { SudoDialog } from "screens/workflows/sudo-dialog.slint";
+import { WfLive } from "screens/workflows/live-model.slint";
 import { HomeScreen, Nav } from "screens/home.slint";
 import { Confirm, ConfirmDialog } from "components/dialogs.slint";
 import { DeviceTools } from "components/device-panel.slint";
@@ -30,6 +31,8 @@ export { Mirror, MirrorData, Logcat, LogLine, LogcatData, Confirm, Theme, Term, 
 
 // workflow management (WF-PROD-17, -18, -19)
 export { WfManageItem, WfTemplate }
+// contextual monitoring and values between nodes (WF-PROD-33, -34)
+export { WfLive }
 
 export global Shell {
     in property <[TabInfo]> tabs;

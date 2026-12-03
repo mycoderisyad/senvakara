@@ -164,6 +164,8 @@ impl App {
         self.workflows_postures_auto(true);
         self.workflows_health_auto(true);
         self.workflows_repo_after_run();
+        // The values the nodes printed in that run (WF-PROD-34).
+        self.workflows_outputs_after_run();
     }
 
     /// Hosts or phones changed in the inventory: names and states on the cards follow.

@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use senvakara_app::workflow::NodeAction;
+use senvakara_app::DetailKind;
 use senvakara_app::Secret;
 use slint::{ModelRc, VecModel};
 
@@ -27,6 +28,8 @@ pub enum After {
     Action(String, NodeAction),
     /// The confirmed remove script of a node.
     Remove(String),
+    /// A root-only read of a node (firewall rules, recent log lines) the user asked for.
+    Detail(String, DetailKind),
 }
 
 /// The prompt's queue and what was typed into it.
@@ -148,6 +151,7 @@ impl App {
             Some(After::Launch(scope)) => self.workflows_launch(scope),
             Some(After::Action(node, action)) => self.workflows_action_start(&node, action),
             Some(After::Remove(node)) => self.workflows_remove_start(node),
+            Some(After::Detail(node, kind)) => self.workflows_root_start(&node, kind),
             None => {}
         }
     }

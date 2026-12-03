@@ -1,0 +1,207 @@
+// The Live section of a selected node (ADR-038, WF-PROD-33): what its service is doing, in a few
+// blocks (Service, Ports, Containers, Database, Resources), each row a label and a value, with
+// when it was read and Refresh. The two reads that need root (firewall rules, recent log lines)
+// are buttons: nothing is read until one is pressed. A host node shows the same blocks inside its
+// System section (`LiveBlocks`).
+
+import { Theme } from "../../../theme.slint";
+import { Button, Hint, StatusMark } from "../../../components/widgets.slint";
+import { WfLive, WfLiveRow, WfRuleRow } from "../live-model.slint";
+import { Section } from "parts.slint";
+
+// One row: a label of fixed width and the value beside it. A state is a word with its shape.
+// Long values wrap by character, so a path or a port list never widens the panel.
+component LiveRowView inherits HorizontalLayout {
+    in property <WfLiveRow> item;
+    spacing: Theme.space-2;
+
+    Text {
+        width: 96px;
+        vertical-alignment: top;
+        text: root.item.label;
+        color: Theme.text-muted;
+        font-size: Theme.text-small;
+        font-family: root.item.label-mono ? Theme.mono : Theme.sans;
+        wrap: char-wrap;
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 2px;
+        alignment: start;
+
+        if root.item.tone != "": HorizontalLayout {
+            alignment: start;
+            StatusMark {
+                alignment: start;
+                tone: root.item.tone;
+                text: root.item.value;
+            }
+        }
+
+        if root.item.tone == "": Text {
+            text: root.item.value;
+            color: Theme.text;
+            font-size: Theme.text-small;
+            font-weight: Theme.weight-medium;
+            font-family: root.item.mono ? Theme.mono : Theme.sans;
+            wrap: char-wrap;
+        }
+
+        if root.item.detail != "": Text {
+            text: root.item.detail;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            wrap: char-wrap;
+        }
+    }
+}
+
+component RuleRowView inherits HorizontalLayout {
+    in property <string> a;
+    in property <string> b;
+    in property <string> c;
+    in property <bool> head;
+    spacing: Theme.space-2;
+
+    for cell in [root.a, root.b, root.c]: Text {
+        horizontal-stretch: 1;
+        text: cell;
+        color: root.head ? Theme.text-muted : Theme.text;
+        font-size: Theme.text-small;
+        font-weight: root.head ? Theme.weight-medium : Theme.weight-regular;
+        font-family: root.head ? Theme.sans : Theme.mono;
+        wrap: char-wrap;
+    }
+}
+
+// The blocks, when they were read, and the root-only reads.
+export component LiveBlocks inherits VerticalLayout {
+    // What the Refresh button says: a host node's section has its own Refresh above.
+    in property <string> refresh-text: "Refresh";
+    spacing: Theme.space-3;
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: WfLive.live-checked != "" ? WfLive.live-checked : WfLive.live-note;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
+
+        Button {
+            text: WfLive.live-busy ? "Checking..." : root.refresh-text;
+            kind: "ghost";
+            enabled: !WfLive.live-busy;
+            clicked => {
+                WfLive.refresh();
+            }
+        }
+    }
+
+    for block in WfLive.live-blocks: VerticalLayout {
+        spacing: Theme.space-2;
+        Text {
+            text: block.heading;
+            color: Theme.text;
+            font-size: Theme.text-small;
+            font-weight: Theme.weight-strong;
+        }
+
+        for row in block.rows: LiveRowView {
+            item: row;
+        }
+
+        if block.more != "": Hint {
+            text: block.more;
+        }
+    }
+
+    if WfLive.root-buttons.length > 0: VerticalLayout {
+        spacing: Theme.space-2;
+        for b in WfLive.root-buttons: HorizontalLayout {
+            alignment: start;
+            Button {
+                text: WfLive.root-busy == b.id ? "Reading..." : b.label;
+                enabled: WfLive.root-busy == "";
+                accessible-label: b.label;
+                clicked => {
+                    WfLive.root-show(b.id);
+                }
+            }
+        }
+
+        Hint {
+            text: "These need root, so they ask for the sudo password of this host unless it is remembered. They only read, and only when you press the button.";
+        }
+    }
+
+    if WfLive.root-error != "": Hint {
+        text: WfLive.root-error;
+        ink: Theme.danger;
+    }
+
+    if WfLive.rules-shown: VerticalLayout {
+        spacing: Theme.space-2;
+        Text {
+            text: "Firewall rules";
+            color: Theme.text;
+            font-size: Theme.text-small;
+            font-weight: Theme.weight-strong;
+        }
+
+        if WfLive.rules-note != "": Hint {
+            text: WfLive.rules-note;
+        }
+
+        if WfLive.rules.length > 0: RuleRowView {
+            head: true;
+            a: WfLive.rule-heads[0];
+            b: WfLive.rule-heads[1];
+            c: WfLive.rule-heads[2];
+        }
+
+        for rule in WfLive.rules: RuleRowView {
+            a: rule.a;
+            b: rule.b;
+            c: rule.c;
+        }
+    }
+
+    if WfLive.log-shown: VerticalLayout {
+        spacing: Theme.space-2;
+        Text {
+            text: "Recent log lines";
+            color: Theme.text;
+            font-size: Theme.text-small;
+            font-weight: Theme.weight-strong;
+        }
+
+        // Read-only: a block of text, wrapped, in the monospace face.
+        Rectangle {
+            height: log.preferred-height + 2 * Theme.space-2;
+            border-radius: Theme.radius-small;
+            background: Theme.term-ground;
+            clip: true;
+            log := Text {
+                x: Theme.space-2;
+                y: Theme.space-2;
+                width: parent.width - 2 * Theme.space-2;
+                text: WfLive.log-text;
+                color: Theme.text;
+                font-size: Theme.text-small;
+                font-family: Theme.mono;
+                wrap: char-wrap;
+                accessible-label: "Recent log lines";
+            }
+        }
+    }
+}
+
+export component LiveSection inherits Section {
+    title: "Live";
+    LiveBlocks { }
+}

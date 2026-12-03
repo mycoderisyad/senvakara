@@ -125,6 +125,8 @@ pub fn node_row(
         // node icons (WF-PROD-32)
         has_glyph: glyph.is_some(),
         glyph: glyph.unwrap_or_default(),
+        // contextual monitoring (WF-PROD-33): set by the canvas, which knows the node states
+        summary: Default::default(),
     }
 }
 

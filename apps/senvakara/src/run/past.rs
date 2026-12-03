@@ -88,7 +88,7 @@ impl RunPane {
             .as_deref()
             .map(friendly_raw)
             .unwrap_or_default();
-        Self {
+        let pane = Self {
             id,
             title: header.title,
             target: header.target,
@@ -117,7 +117,9 @@ impl RunPane {
                 loading: Cell::new(false),
                 request: Cell::new(0),
             }),
-        }
+        };
+        pane.load_outputs();
+        pane
     }
 }
 

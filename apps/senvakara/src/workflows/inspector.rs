@@ -4,10 +4,11 @@
 
 use std::rc::Rc;
 
-use senvakara_app::workflow::{Binding, EdgeKind, Node, ParamKind};
+use senvakara_app::workflow::{Binding, EdgeKind, Node, ParamKind, COPY_FILES, SOURCE_INPUT};
 use senvakara_app::{Catalog, Workflow};
 use slint::{Model, ModelRc, SharedString, VecModel};
 
+use super::copy_node::HostPick;
 use super::edit;
 use super::view::{problems_by_node, title_of};
 use crate::{App, WfField, WfLink, WfProblem};
@@ -46,7 +47,10 @@ fn machine_choices(app: &App, module: &str) -> Vec<(Binding, String)> {
     out
 }
 
-fn field_rows(catalog: &Catalog, node: &Node) -> Vec<WfField> {
+/// The settings of `node` as the inspector draws them. `hosts` are the SSH host nodes a `host_node`
+/// setting may name (WF-PROD-35) and `bound` says where a source path taken from an input comes
+/// from, "" when it holds its own value.
+fn field_rows(catalog: &Catalog, node: &Node, hosts: &HostPick, bound: &str) -> Vec<WfField> {
     let Some(m) = catalog.get(&node.module) else {
         return Vec::new();
     };
@@ -65,9 +69,20 @@ fn field_rows(catalog: &Catalog, node: &Node) -> Vec<WfField> {
                 ParamKind::Choice => "choice",
                 ParamKind::Multiline => "multiline",
                 ParamKind::Secret => "secret",
+                // A host node setting is picked among the workflow's other SSH host nodes.
+                ParamKind::HostNode => "choice",
                 _ => "text",
             };
-            let options: Vec<SharedString> = p.options.iter().map(|o| o.as_str().into()).collect();
+            let host_node = p.kind == ParamKind::HostNode;
+            let options: Vec<SharedString> = if host_node {
+                std::iter::once("Choose a host")
+                    .chain(hosts.choices.iter().map(|(_, label)| label.as_str()))
+                    .map(SharedString::from)
+                    .collect()
+            } else {
+                p.options.iter().map(|o| o.as_str().into()).collect()
+            };
+            let bindable = node.module == COPY_FILES && p.name == SOURCE_INPUT;
             // A secret shows only whether one is stored; its reference stays in Rust.
             let secret = p.kind == ParamKind::Secret;
             let stored = secret && text.starts_with("secret-");
@@ -77,20 +92,33 @@ fn field_rows(catalog: &Catalog, node: &Node) -> Vec<WfField> {
                 label: p.label.clone().into(),
                 kind: kind.into(),
                 checked: stored || value.and_then(|v| v.as_bool()).unwrap_or(false),
-                index: p
-                    .options
-                    .iter()
-                    .position(|o| *o == text)
-                    .map_or(0, |i| i as i32),
+                index: if host_node {
+                    hosts
+                        .choices
+                        .iter()
+                        .position(|(id, _)| *id == text)
+                        .map_or(0, |i| i as i32 + 1)
+                } else {
+                    p.options
+                        .iter()
+                        .position(|o| *o == text)
+                        .map_or(0, |i| i as i32)
+                },
                 options: ModelRc::new(VecModel::from(options)),
                 value: text.into(),
-                help: p.help.clone().unwrap_or_default().into(),
+                help: match (host_node, hosts.note.is_empty()) {
+                    (true, false) => hosts.note.clone(),
+                    _ => p.help.clone().unwrap_or_default(),
+                }
+                .into(),
                 browse: match (p.kind, &p.suffix) {
                     (ParamKind::Path, Some(_)) => "file",
                     (ParamKind::Path, None) => "folder",
                     _ => "",
                 }
                 .into(),
+                bindable,
+                bound: if bindable { bound } else { "" }.into(),
             }
         })
         .collect()
@@ -189,6 +217,8 @@ impl App {
         self.workflows_fill_repo(&node);
         self.workflows_fill_system(&node);
         self.workflows_fill_node_actions(&node);
+        self.workflows_fill_live(&node);
+        self.workflows_fill_io(&node);
         self.with_view(|v| {
             if let Some(row) = row {
                 v.set_sel(row);
@@ -218,7 +248,10 @@ impl App {
             .as_ref()
             .and_then(|b| choices.iter().position(|(c, _)| c == b))
             .map_or(0, |i| i as i32 + 1);
-        self.wf.fields.set_vec(field_rows(catalog, &node));
+        let (hosts, bound) = self.workflows_field_extras(&node);
+        self.wf
+            .fields
+            .set_vec(field_rows(catalog, &node, &hosts, &bound));
         let (connect_ids, connect_names) = self.connect_choices(&node.id);
         *self.wf.connect_ids.borrow_mut() = connect_ids;
         self.with_view(|v| {
@@ -366,6 +399,30 @@ impl App {
         let Some(id) = self.selected_node() else {
             return;
         };
+        // A host node setting stores the id of the picked SSH host node; the first entry clears it.
+        let node = self
+            .wf
+            .open
+            .borrow()
+            .as_ref()
+            .and_then(|o| o.graph.node(&id).cloned());
+        let is_host_node = node
+            .as_ref()
+            .and_then(|n| senvakara_app::catalog().get(&n.module))
+            .and_then(|m| m.param(name))
+            .is_some_and(|p| p.kind == ParamKind::HostNode);
+        if let (true, Some(node)) = (is_host_node, node) {
+            let (pick, _) = self.workflows_field_extras(&node);
+            let chosen = usize::try_from(index)
+                .ok()
+                .and_then(|i| i.checked_sub(1))
+                .and_then(|i| pick.choices.get(i))
+                .map(|(host_node, _)| host_node.clone())
+                .unwrap_or_default();
+            self.workflows_edit(|wf| edit::set_param(wf, &id, name, serde_json::json!(chosen)));
+            self.workflows_refresh(true);
+            return;
+        }
         let option = self
             .wf
             .fields

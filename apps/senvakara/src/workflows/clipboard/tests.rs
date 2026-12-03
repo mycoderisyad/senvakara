@@ -193,3 +193,62 @@ fn a_paste_that_would_pass_the_node_limit_changes_nothing() {
     assert!(error.contains("at most 500 nodes"), "{error}");
     assert_eq!(wf.nodes.len(), MAX_NODES);
 }
+
+/// n1 and n2 SSH host nodes, n3 a Copy files node on n2 that copies from n1.
+fn copy_graph(c: &Catalog) -> Workflow {
+    let mut wf = Workflow::default();
+    add_node(&mut wf, "host.ssh", 0.0, 0.0);
+    add_node(&mut wf, "host.ssh", 0.0, 200.0);
+    add_node(&mut wf, "automation.copy_files", 300.0, 200.0);
+    connect(&mut wf, c, "n3", "n2").unwrap();
+    wf.nodes[2]
+        .params
+        .insert("from_host".into(), serde_json::json!("n1"));
+    wf
+}
+
+#[test]
+fn a_copied_host_setting_follows_the_copy_of_the_host_node() {
+    let c = catalog();
+    let mut wf = copy_graph(&c);
+    let fragment = Fragment::copy(&wf, &c, &ids(&["n1", "n2", "n3"])).unwrap();
+    let added = fragment.paste(&mut wf, (900.0, 0.0)).unwrap();
+    let copy = wf.node(&added[2]).unwrap();
+    assert_eq!(copy.params["from_host"], serde_json::json!(added[0]));
+    // The original still names the original.
+    assert_eq!(wf.node("n3").unwrap().params["from_host"], "n1");
+}
+
+#[test]
+fn a_host_setting_is_cleared_when_its_host_node_was_not_copied() {
+    let c = catalog();
+    let mut wf = copy_graph(&c);
+    // A duplicate of the Copy node alone, as Ctrl+D does.
+    let fragment = Fragment::copy(&wf, &c, &ids(&["n3"])).unwrap();
+    let added = fragment.paste(&mut wf, (900.0, 0.0)).unwrap();
+    assert!(!wf.node(&added[0]).unwrap().params.contains_key("from_host"));
+    assert_eq!(wf.node("n3").unwrap().params["from_host"], "n1");
+    // Other settings of the node stay.
+    wf.nodes[2]
+        .params
+        .insert("dest_path".into(), serde_json::json!("/srv"));
+    let fragment = Fragment::copy(&wf, &c, &ids(&["n3"])).unwrap();
+    let added = fragment.paste(&mut wf, (900.0, 300.0)).unwrap();
+    assert_eq!(wf.node(&added[0]).unwrap().params["dest_path"], "/srv");
+}
+
+#[test]
+fn a_host_setting_naming_a_node_that_is_not_copied_never_lands_on_a_reused_id() {
+    let c = catalog();
+    let wf = copy_graph(&c);
+    let fragment = Fragment::copy(&wf, &c, &ids(&["n3"])).unwrap();
+    // Paste into a workflow where "n1" is something else entirely.
+    let mut other = Workflow::default();
+    add_node(&mut other, "automation.custom_script", 0.0, 0.0);
+    let added = fragment.paste(&mut other, (0.0, 0.0)).unwrap();
+    assert!(!other
+        .node(&added[0])
+        .unwrap()
+        .params
+        .contains_key("from_host"));
+}
