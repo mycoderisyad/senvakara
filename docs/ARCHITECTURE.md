@@ -42,7 +42,7 @@ Android uses existing ADB permission and debugging models; no custom phone-side 
 - **Connection manager:** verifies identity, maintains state and chooses secure transport; cannot equate availability with mere discovery.
 - **Host agent:** reports capabilities/metrics/ADB devices, executes strictly authorized operations on the host; not an unrestricted remotely callable root shell.
 - **Protocol adapters:** SSH/SFTP, desktop sessions, ADB/scrcpy; independent state, cancellation and errors.
-- **Workflow engine:** planned DAG/sequential execution, validated targets, statuses and cancellation.
+- **Workflow engine:** a pure planning and rules crate (`crates/workflow`) and an async run engine in `crates/app`, with validated targets, per-host lanes, statuses and cancellation; see section 12.
 - **GitHub (ADR-032):** `crates/adapters-github` is the one HTTPS client (blocking `ureq` over rustls, `api.github.com` plus the two device-flow sign-in addresses, no redirects); `crates/app` calls it on the blocking pool for the GitHub repository node (access check, newest commit and Actions run) and registers a Deploy from GitHub node's read-only deploy key from the PC. The token comes per call from the node's personal token or, else, from the GitHub account the app signed in to as a GitHub App (device flow, `crates/app/src/github/token.rs`; refreshed under one lock; references in `github_accounts`, the secrets in Credential Manager) and never reaches a host.
 
 ## 3. Host vs device vs route
@@ -130,5 +130,36 @@ Initial LAN is **Wi-Fi or Ethernet**; peers need IP-level reachability and appro
 - Rust agent protocol and secure pairing.
 - Identifier stability across Android USB and Wi-Fi.
 - Dependency licensing and distributable binary sizes.
+
+## 12. Workflows engine (ADR-035 to ADR-040, plan phase 11)
+
+The Workflows page is a canvas over a graph (version 2, ADR-040) of nodes, edges and frames. Three layers share the work, so every rule lives in one place and can be tested without a host or a window.
+
+**`crates/workflow` is pure: no I/O, no async, no UI.** It holds the bundled module catalog (`catalog`, `module`, `params`, `validate`, `plan`) and the rules the rest calls:
+
+| Module | Rule |
+|---|---|
+| `graph`, `load` | graph v2 (edge `when`, per-node time limit, retry, `continue_on_error`, inputs, frames); `load_graph` migrates v1, renames unsafe node ids and refuses a newer version |
+| `schedule`, `retry` | `Scheduler`: which step starts, which is skipped and why; one lane per host, at most `max_parallel_hosts` hosts working; `retry_allowed` and `FailureKind` |
+| `facts`, `variant` | the `facts.sh` output parser; `resolve_script`, the four-way choice of a script variant |
+| `node_state`, `detail` | `derive_state` and `actions_for` (the eight node states and the actions each allows); the `SV_DETAIL` probes and their parser |
+| `risk`, `preflight`, `review` | risk classes; the preflight script and its rules; the unreviewed-script rule |
+| `redact`, `outputs`, `copy` | masking of secrets and their derived forms; the `SV_OUT` parser and `SV_IN_` names; the rules and checksum script of Copy files |
+| `history`, `export`, `template`, `layout` | the undo/redo snapshot stack; import and export; template files read through a registry (`crates/workflow/templates/*.toml`); automatic layout |
+
+**`crates/app` runs it, headless.** `wfrun.rs` starts a run: `workflow_execute` and the older `workflow_run` and `workflow_remove` (kept for recipes, reporting `FlowEvent` through an adapter) end in the same engine.
+
+- `wfrun/engine.rs` asks the `Scheduler` what to do and runs each released step as a task through the `NodeRunner` trait (`wfrun/runner.rs`). `LiveRunner` is the real one: scripts over SSH (`remote/`, with the dry run in `remote/dry.rs`), phone steps (`device.rs`), a GitHub call (`github.rs`), Remove (`remove.rs`) and Copy files (`copy.rs`). Tests use a scripted fake, plus an in-process SSH and SFTP host for the real runner (`wfrun/tests/fake_host`).
+- One lane per host runs its steps in plan order, so apt and dnf locks never collide; different hosts run side by side, three at a time by default (`DEFAULT_PARALLEL_HOSTS`), and with a limit of 1 the order is the old serial order.
+- The engine reports typed `RunEvent`s (`event.rs`: step status, attempt, duration, exit code, `FailureKind`, dry-run verdict, log lines tied to their step, the end of the run). `record.rs` writes each step's record, the graph hash and snapshot, and prunes old runs; `outputs.rs` stores `SV_OUT` values and resolves `SV_IN_` before a step runs; `log.rs` writes `runs/<run id>/step-<ordinal>.log` through the masking.
+- Per-host and per-node calls: `facts.rs` (host facts, cached in `host_facts`, re-probed on a new connection, on Refresh and after a run changed the host), `wfrun/states.rs` and `wfrun/detail.rs` (node states with details, root-only details on demand), `wfrun/action.rs` (node actions), `wfrun/preflight.rs`, `wfrun/sudo_cache.rs` (memory-only password cache). The public methods are in `wfapi.rs` (execute, preflight, risk), `wfnode.rs` (facts, scripts of a node, sudo cache, node actions, states, root details), `wfhistory.rs` (runs, run detail and a step log in pieces; the log path is built from the stored run id and a step number, never from caller text), `wfportable.rs` (export, import, templates; the caller owns the file dialog) and `wfoutputs.rs`.
+
+**`apps/senvakara/src/workflows/` is the UI controller.** It words and arranges what the backend says and holds no rule of its own: `canvas.rs` and `view/` build the cards and edges, `pointer.rs`, `area.rs`, `selection.rs`, `snap.rs`, `hit.rs` and `commands.rs` carry the gestures and one `command(id)` entry for the shortcuts, `undo.rs` records every edit in one `History`, `groups.rs` and `frames.rs` the frames, `menu.rs` the context menu, `live.rs` and `runbar.rs` the live run state, `node_state.rs`, `node_action.rs`, `details.rs` and `live_section.rs` the node states, actions and Live section, `consent.rs` and `sudo.rs` the confirmation and the sudo prompt, `store.rs` the debounced save. The run tab is in `apps/senvakara/src/run/`.
+
+**Event flow.** The engine's `RunEvent`s reach the UI through a sink. `run/feed.rs` queues them under a lock and sets a dirty flag, so a burst of lines costs one wake-up of the UI thread; the UI thread then takes the whole batch, updates the live state of the workflow (`workflows/live.rs`, in memory per workflow, replaced by the next run) and redraws the cards and the run bar. A card shows the first of: the live run word, the dry-run verdict, "Review script" or "Needs setup", the node's state on its host, the last recorded run, the card's own state.
+
+**When something is read.** Node states, details and host facts are fetched when a workflow opens (hosts already connected), after a run or node action ends, on Refresh, when the user asks for a root-only detail, and in Watch rounds; a Watch round and a state read use one exec per host, which carries the facts probe, the health of every node and the user-level details. The only timers under `workflows/` are Watch's repeating timer and the single-shot timers of the save debounce (500 ms, `store.rs`) and of the GitHub sign-in (`repo/account/handlers.rs`); a run adds none, and there is no polling while a run goes.
+
+Not verified for this section: idle fps during a run, and CPU while dragging (see TESTING.md, WF-PROD-37).
 
 Document final selections in `DECISIONS.md`.

@@ -34,6 +34,17 @@
 - Transfer integrity and target identity checks **before** cross-host deployment.
 - VPN **after** internal routing abstractions are stable, but avoid LAN assumptions from day one.
 
+## After the Workflows production round
+
+Not scheduled; each item needs its own decision before it becomes a task. From the "Optional, not scheduled" list of Phase 11 in `TASKS.md` and the "Not built yet" parts of the pull requests.
+
+- **Run and history:** a dry run of one node ("Check this node"); next-step sentences for past runs and a typed skip reason in the run event (the UI now matches the engine's three sentences); a total cap on log size (the 512 MiB of WF-PROD-06); parallel steps inside one host and reclaiming the process group after a lost connection.
+- **Nodes:** a built-in Condition node that reads outputs; secret outputs between nodes; direct host-to-host transfer without the relay, with resume.
+- **Platforms:** the remaining modules on the RHEL family (about 40 stay Debian and Ubuntu only), and Alpine and Arch families; a real-host check of Rocky, AlmaLinux and RHEL.
+- **Canvas:** drag from the palette to the canvas, align and distribute, system clipboard, minimap, node search (Ctrl+F), script syntax highlighting.
+- **Verification:** the items of TESTING.md section 10.7, first the canvas performance record (WF-PROD-37) and the non-root sudo user on the test hosts.
+- **Outside Workflows:** a `SecretStore` for macOS and Linux and CI on those systems, a prerequisite for a cross-platform app.
+
 ## Scope control
 
 Do not include public relay servers, mandatory login, cloud database, team RBAC, own VPN implementation, custom SSH/RDP/ADB protocols or mobile Senvakara clients in MVP.

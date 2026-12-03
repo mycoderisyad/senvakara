@@ -4,13 +4,17 @@ Every folder `modules/<category>/<id>/` with a `module.toml` is one module; `bui
 embeds all of its files and `Catalog::bundled()` checks them (plan WF §2, ADR-029/030/031,
 ADR-033). The format, the scripts and the compose files are written in-house: steps follow
 the vendor's own documentation (named in `docs_url`), nothing is copied or fetched from
-other platforms, and no third-party logo or branding ships with a module.
+other platforms, and no third-party logo or branding ships with a module. Every node uses one
+of Senvakara's own drawings (see "Icons"): each brand that was read forbids a recoloured or
+modified mark, asks for permission, or published no usable terms, and the rule when in doubt
+is not to bundle. The brands, their terms and the deciding sentences are in the review table
+`apps/senvakara/resources/BRAND_GLYPHS.md`.
 
 ## Files
 
 | File | Runs as | Contract |
 |---|---|---|
-| `module.toml` | — | id `category.name`, name, summary, version (bump on every script change), `os = ["debian>=12", "ubuntu>=22.04"]`, `needs`, `timeout_secs`, `params`, `docs_url`, and `source` for a node that takes its source from another node (see below) |
+| `module.toml` | — | id `category.name`, name, summary, version (bump on every script change), `os = ["debian>=12", "ubuntu>=22.04"]`, `needs`, `timeout_secs`, `params`, `docs_url`, `icon` (see "Icons"), `[service]`, `[[outputs]]`, `min_memory_mb`, `listens` and `risk` (see the sections below), and `source` for a node that takes its source from another node (see below) |
 | `key.sh` | root when `needs` has `root` | Modules with a `source` only. Runs before `check.sh`. Creates the module's deploy key if it is missing and changes nothing else. Prints exactly one line on stdout, `SV_DEPLOY_KEY ssh-ed25519 <base64> <comment>` (comment optional, `[A-Za-z0-9._@-]`, up to 64 characters); messages go to stderr |
 | `check.sh` | root when `needs` has `root` | Read-only. Exit 0 = up to date, 10 = needs apply; any other status fails the step. Prints one short sentence saying why |
 | `apply.sh` | same | Idempotent: running it twice changes nothing the second time. Must leave `check.sh` at exit 0 |
@@ -86,6 +90,16 @@ dir = "/opt/senvakara/apps/adminer"   # exactly /opt/senvakara/apps/<name>
   systemd reports the unit failed. Both count as `stopped` everywhere `stopped` did (after an
   apply, after Remove, in Watch); node states read them as Not installed and Failed. Put the
   absent check first, right after `wait=`, in the same shape as the bundled modules.
+
+## Icons (ADR-039, WF-PROD-32)
+
+An optional `icon = "own:<name>"` picks one of Senvakara's own drawings (`apps/senvakara/ui/icons`,
+including `own/`); `icon = "brand:<slug>"` is accepted by the catalog for a brand glyph that passed the
+review, but none exists today (`BRANDS` in `apps/senvakara/src/workflows/icons.rs` is empty). The name
+after the colon is lowercase letters, digits and `-`, at most 32 characters. A module without a
+key, or with a key the app has no picture for, shows its category's icon. Do not add a third-party
+logo: a glyph needs a `BRANDS` row, a notice entry and an entry in `BRAND_GLYPHS.md`, and a test fails
+without them.
 
 ## Detail probes (ADR-038, WF-PROD-33)
 
