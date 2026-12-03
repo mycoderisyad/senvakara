@@ -183,6 +183,16 @@ pub fn curve(a: Point, b: Point, zoom: f32) -> Curve {
     Curve::cubic(controls(a, b, zoom), 0.0, None)
 }
 
+/// `segments + 1` points along the whole curve [`curve`] draws from `a` to `b`, start and end
+/// included: what a click is measured against (WF-PROD-11).
+pub fn curve_points(a: Point, b: Point, zoom: f32, segments: usize) -> Vec<Point> {
+    let p = controls(a, b, zoom);
+    let segments = segments.max(1);
+    (0..=segments)
+        .map(|i| split(p, i as f32 / segments as f32).0[3])
+        .collect()
+}
+
 /// [`curve`] reduced to the piece a canvas of `w`×`h` pixels shows; an unknown canvas size (0)
 /// keeps the whole curve. The software renderer strokes a path's whole length on every
 /// repaint that touches it, so a curve running far past the canvas edge would cost its full

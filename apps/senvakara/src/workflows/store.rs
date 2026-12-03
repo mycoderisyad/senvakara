@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use senvakara_app::workflow::Viewport;
+use senvakara_app::workflow::{History, Viewport};
 use senvakara_app::Workflow;
 use slint::{Model, SharedString};
 
@@ -46,7 +46,8 @@ impl App {
             .and_then(|id| list.iter().find(|w| w.id == id))
             .or(list.first());
         let was = self.wf.open.borrow().as_ref().map(|o| o.id.clone());
-        if pick.map(|w| &w.id) != was.as_ref() {
+        let other = pick.map(|w| &w.id) != was.as_ref();
+        if other {
             self.wf.selected.borrow_mut().clear();
             self.wf.drag.take();
             self.wf.script.set(0);
@@ -70,6 +71,7 @@ impl App {
                 graph: w.graph.clone(),
             }
         });
+        self.workflows_history_load(other);
         // History first: the cards show how their steps went in the last run.
         self.workflows_runs_reload();
         self.workflows_postures_load();
@@ -297,18 +299,30 @@ impl App {
         self.workflows_refresh(true);
     }
 
-    /// Applies `change` to the open graph and saves it soon.
+    /// Applies `change` to the open graph as one undo step and saves it soon.
     pub(super) fn workflows_edit(self: &Rc<Self>, change: impl FnOnce(&mut Workflow)) {
-        // Undo layout only puts back what Auto layout moved, never a later change.
-        self.workflows_forget_layout();
-        if let Some(open) = self.wf.open.borrow_mut().as_mut() {
-            change(&mut open.graph);
-        } else {
-            return;
+        self.workflows_edit_as(None, change);
+    }
+
+    /// The one way the open graph changes (WF-PROD-15): applies `change`, records it for Undo
+    /// and saves it soon. Edits with the same `key` right after each other undo as one step:
+    /// typing in one field, consecutive nudges of the same cards.
+    pub(super) fn workflows_edit_as(
+        self: &Rc<Self>,
+        key: Option<&str>,
+        change: impl FnOnce(&mut Workflow),
+    ) {
+        {
+            let mut open = self.wf.open.borrow_mut();
+            let Some(open) = open.as_mut() else { return };
+            let mut history = self.wf.history.borrow_mut();
+            let history = history.get_or_insert_with(|| History::new(open.graph.clone()));
+            super::undo::record_edit(&mut open.graph, history, key, change);
         }
         // A repository whose settings changed is no longer what was asked about.
         self.workflows_repo_forget_stale();
         self.workflows_schedule_save();
+        self.workflows_fill_undo();
     }
 
     pub(super) fn workflows_schedule_save(self: &Rc<Self>) {

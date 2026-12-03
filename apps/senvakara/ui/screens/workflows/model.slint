@@ -108,12 +108,31 @@ export struct WfProblem {
     text: string,
 }
 
-// A card drag (WF-PROD-10): the lifted cards follow the pointer here, without a call to Rust
-// per move for the cards. Rust sets the offset back to zero when it drops or cancels the drag.
+// Pointer state of the canvas (WF-PROD-10, WF-PROD-11). A card drag and a marquee run here
+// without a call to Rust per move: the lifted cards add the drag offset to their position, and
+// cards light up while the marquee touches them. Rust resets what a drop, a cancel or Esc ends.
 export global WfCanvas {
     // How far the lifted cards are drawn from their rows' x and y, in screen pixels.
     in-out property <length> drag-dx;
     in-out property <length> drag-dy;
+    // The gesture in progress: "" | "drag" | "pan" | "marquee" | "link". Esc cancels it.
+    in-out property <string> gesture;
+    // The marquee, in canvas pixels, drawn once the pointer moved a few pixels from the press.
+    in-out property <bool> marquee-shown;
+    in-out property <length> marquee-x;
+    in-out property <length> marquee-y;
+    in-out property <length> marquee-w;
+    in-out property <length> marquee-h;
+    // Space is held: a left drag pans (ADR-039).
+    in-out property <bool> space-held;
+    // The Hand tool (H): a left drag pans. Toggled by Rust.
+    in-out property <bool> hand;
+    // Where the pointer was over the canvas when Ctrl+V was pressed; the paste lands there.
+    in-out property <bool> pointer-in;
+    in-out property <length> pointer-x;
+    in-out property <length> pointer-y;
+    // The one-line gesture hint, shown until the first press on the canvas in this session.
+    in-out property <bool> hint-shown: true;
     // The offset changed; Rust redraws the lifted cards' connections at most 30 times a second.
     callback drag-live(dx: length, dy: length);
     // The press was taken away (the pointer left with the button down): the cards go back.
@@ -159,11 +178,18 @@ export global Workflows {
     in property <float> zoom: 1;
     // "100 %"
     in property <string> zoom-text;
-    // Auto layout can be undone: no other change was made since (WF-IMPL-12).
-    in property <bool> layout-undo;
+    // Why Undo and Redo cannot be pressed; "" when they can (WF-PROD-15).
+    in property <string> undo-reason: "Nothing to undo yet.";
+    in property <string> redo-reason: "Nothing to redo: nothing was undone since the last change.";
+    // The selected connection, drawn highlighted; empty commands when none.
+    in property <WfEdge> sel-edge;
 
-    // Inspector of the selected node ("" = the workflow itself).
+    // Inspector of the selected node ("" = none or several).
     in property <string> selected;
+    // How many nodes are selected: several show the "N nodes selected" panel.
+    in property <int> sel-count;
+    // F2 asked for the title field; the inspector takes the focus there and sets it back.
+    in-out property <bool> rename-pending;
     in property <WfNode> sel;
     in property <string> sel-summary;
     in property <string> sel-title;
@@ -258,26 +284,32 @@ export global Workflows {
     callback add-module(id: string);
 
     callback canvas-resized(width: length, height: length);
-    callback canvas-pressed();
-    callback canvas-panned(dx: length, dy: length);
+    // A pan by Space+drag, the middle button or the Hand tool; positions are canvas pixels.
+    callback pan-start(x: length, y: length);
+    callback pan-to(x: length, y: length);
+    callback pan-end();
     // Returns whether the wheel was used (Ctrl zooms, otherwise it pans).
     callback canvas-wheel(dx: length, dy: length, x: length, y: length, zoom: bool);
+    // A marquee was let go; the keys held on release add (Shift) or toggle (Ctrl).
+    callback marquee-done(x: length, y: length, w: length, h: length, shift: bool, ctrl: bool);
+    // A click on the empty canvas: selects the connection there, else clears the selection
+    // unless `keep` (Ctrl or Shift held).
+    callback canvas-clicked(x: length, y: length, keep: bool);
     callback zoom-step(by: int);
     callback zoom-reset();
-    // A card was pressed: Rust selects it and lifts the selected cards; the drag itself runs in
-    // `WfCanvas`, and the release drops them where they are drawn.
-    callback node-pressed(id: string);
-    callback node-released(id: string);
+    // A card was pressed: Rust changes the selection by the keys held and lifts the selected
+    // cards; the drag itself runs in `WfCanvas`, and the release drops them where they are
+    // drawn, on the grid unless Alt is held.
+    callback node-pressed(id: string, ctrl: bool, shift: bool);
+    callback node-released(id: string, alt: bool);
     // A connection is dragged from a node's handle; positions are canvas pixels.
     callback link-dragged(from: string, x: length, y: length);
     callback link-released(from: string, x: length, y: length);
-    callback key-move(dx: int, dy: int);
-    callback delete-selected();
-    callback auto-layout();
-    callback undo-layout();
-    // Ctrl+L and Ctrl+Z on the canvas; returns whether the key was used.
-    callback canvas-shortcut(text: string) -> bool;
+    // Every shortcut, toolbar tool and Outline command by its id (`commands.rs`, WF-PROD-12).
+    callback command(id: string);
     callback select-node(id: string);
+    // A click or Space on an Outline row, with the keys held.
+    callback pick-node(id: string, ctrl: bool, shift: bool);
 
     callback set-title(text: string);
     callback pick-machine(index: int);

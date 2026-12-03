@@ -23,26 +23,29 @@ impl App {
         wire!(on_add_module, |app, id| app.workflows_add(&id));
         wire!(on_canvas_resized, |app, wd, ht| app
             .workflows_resized(wd, ht));
-        wire!(on_canvas_pressed, |app| app.workflows_canvas_pressed());
-        wire!(on_canvas_panned, |app, dx, dy| app.workflows_panned(dx, dy));
+        wire!(on_pan_start, |app, x, y| app.workflows_pan_start(x, y));
+        wire!(on_pan_to, |app, x, y| app.workflows_pan_to(x, y));
+        wire!(on_pan_end, |app| app.workflows_pan_end());
+        wire!(on_marquee_done, |app, x, y, wd, ht, shift, ctrl| app
+            .workflows_marquee(x, y, wd, ht, shift, ctrl));
+        wire!(on_canvas_clicked, |app, x, y, keep| app
+            .workflows_canvas_click(x, y, keep));
         wire!(on_canvas_wheel, |app, dx, dy, x, y, zoom| app
             .workflows_wheel(dx, dy, x, y, zoom));
         wire!(on_zoom_step, |app, by| app.workflows_zoom_step(by));
         wire!(on_zoom_reset, |app| app.workflows_zoom_reset());
-        wire!(on_node_pressed, |app, id| app.workflows_lift(&id));
+        wire!(on_node_pressed, |app, id, ctrl, shift| app
+            .workflows_lift(&id, ctrl, shift));
         // Every lifted card is dropped, whichever one the pointer held.
-        wire!(on_node_released, |app, _id| app.workflows_drop());
+        wire!(on_node_released, |app, _id, alt| app.workflows_drop(alt));
         wire!(on_link_dragged, |app, from, x, y| app
             .workflows_link_drag(&from, x, y));
         wire!(on_link_released, |app, from, x, y| app
             .workflows_link_drop(&from, x, y));
-        wire!(on_key_move, |app, dx, dy| app.workflows_key_move(dx, dy));
-        wire!(on_delete_selected, |app| app.workflows_delete_selected());
-        wire!(on_auto_layout, |app| app.workflows_auto_layout());
-        wire!(on_undo_layout, |app| app.workflows_undo_layout());
-        wire!(on_canvas_shortcut, |app, text| app
-            .workflows_canvas_shortcut(&text));
+        wire!(on_command, |app, id| app.workflows_command(&id));
         wire!(on_select_node, |app, id| app.workflows_select(&id));
+        wire!(on_pick_node, |app, id, ctrl, shift| app
+            .workflows_pick_node(&id, ctrl, shift));
         wire!(on_set_title, |app, text| app.workflows_set_title(&text));
         wire!(on_pick_machine, |app, index| app
             .workflows_pick_machine(index));

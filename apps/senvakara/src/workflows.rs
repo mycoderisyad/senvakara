@@ -4,9 +4,14 @@
 //! shortly after it is made. Runs arrive with the run engine (WF-SPIKE-02); until then Run says
 //! why it is unavailable.
 
+mod actions;
+mod area;
 mod canvas;
+mod clipboard;
+mod commands;
 mod edit;
 mod geometry;
+mod hit;
 mod inspector;
 mod layers;
 mod layout;
@@ -17,7 +22,9 @@ mod repo;
 mod run;
 mod selection;
 mod service;
+mod snap;
 mod store;
+mod undo;
 mod upstream;
 mod view;
 mod watch;
@@ -61,8 +68,8 @@ pub struct State {
     folded: RefCell<std::collections::HashSet<String>>,
     problems: RefCell<Vec<WorkflowProblem>>,
     machines: RefCell<Machines>,
-    /// The view when the empty canvas was pressed: panning moves from there.
-    pan_from: Cell<Option<View>>,
+    /// A pan in progress: the view and the pointer when it started (WF-PROD-11).
+    pan_from: Cell<Option<(View, f32, f32)>>,
     /// The cards being dragged and how far (WF-PROD-10).
     drag: RefCell<pointer::Drag>,
     /// Nodes whose service was not running at its last check, for the dotted connections;
@@ -118,8 +125,10 @@ pub struct State {
     watch_choice: Cell<usize>,
     watch_timer: slint::Timer,
     watch_last: Cell<Option<std::time::Instant>>,
-    /// Where the cards were before the last Auto layout (WF-IMPL-12).
-    layout_undo: RefCell<Option<layout::Undo>>,
+    /// Every change to the open workflow since it was opened, for Undo and Redo (WF-PROD-15).
+    history: RefCell<Option<senvakara_app::workflow::History>>,
+    /// Nodes copied in this app (WF-PROD-13).
+    clipboard: RefCell<actions::Clipboard>,
 }
 
 /// Replaces a model's rows but keeps the row instances when the count is unchanged, so the
@@ -161,6 +170,7 @@ impl App {
         self.workflows_wire_canvas(&ui.global::<WfCanvas>());
         self.workflows_account_init(ui);
         self.workflows_watch_init();
+        self.workflows_fill_undo();
     }
 
     /// The Workflows section was opened: read the saved workflows and the machines.

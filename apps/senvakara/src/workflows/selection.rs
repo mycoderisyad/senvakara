@@ -1,6 +1,40 @@
 //! What is selected on the canvas: nodes, one connection or one group. Pure, so every rule is
-//! unit-tested without a window. Today the canvas selects one node at a time (`only`, `clear`,
-//! `single`); marquee, Ctrl-click and edge selection (WF-PROD-11) build on the rest.
+//! unit-tested without a window: what a click does with Ctrl or Shift held, a marquee, and
+//! selecting a connection (WF-PROD-11).
+
+/// What a press on a card asks of the drag that may follow.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Press {
+    /// The selected cards are lifted, so a drag moves them all.
+    pub lift: bool,
+    /// A release without a move selects the pressed card alone: it was pressed, unmodified,
+    /// inside a selection of several.
+    pub collapse: bool,
+}
+
+/// How a marquee changes the selection, from the keys held on release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sweep {
+    /// The marquee's nodes become the selection.
+    Replace,
+    /// Shift: they are added.
+    Add,
+    /// Ctrl: each one is toggled.
+    Toggle,
+}
+
+impl Sweep {
+    /// Ctrl wins over Shift, as on a click.
+    pub fn of(ctrl: bool, shift: bool) -> Sweep {
+        if ctrl {
+            Sweep::Toggle
+        } else if shift {
+            Sweep::Add
+        } else {
+            Sweep::Replace
+        }
+    }
+}
 
 /// The selection of the open workflow. Nodes keep the order they were selected in, without
 /// duplicates.
@@ -61,11 +95,77 @@ impl Selection {
             self.edge = None;
         }
     }
+
+    /// Drops the selected connection when `exists` says it is no longer in the graph (after an
+    /// undo); its ends may still be there.
+    pub fn retain_edge(&mut self, exists: impl Fn(&str, &str) -> bool) {
+        if self
+            .edge
+            .as_ref()
+            .is_some_and(|(from, to)| !exists(from, to))
+        {
+            self.edge = None;
+        }
+    }
+
+    /// A card was pressed with Ctrl (`toggle`) or Shift (`add`) held, or neither. Ctrl toggles
+    /// the card; Shift adds it; a plain press on an unselected card selects it alone, and on a
+    /// selected one keeps the selection so the drag moves every selected card. A connection or
+    /// group selected before is dropped first: nodes are selected on their own.
+    pub fn press(&mut self, id: &str, toggle: bool, add: bool) -> Press {
+        if self.edge.is_some() || self.group.is_some() {
+            self.clear();
+        }
+        if toggle {
+            self.toggle(id);
+            return Press {
+                lift: self.contains(id),
+                collapse: false,
+            };
+        }
+        if add {
+            self.add(id);
+            return Press {
+                lift: true,
+                collapse: false,
+            };
+        }
+        if !self.contains(id) {
+            self.only(id);
+        }
+        Press {
+            lift: true,
+            collapse: self.nodes.len() > 1,
+        }
+    }
+
+    /// Applies a marquee that touched `ids`.
+    pub fn sweep<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>, how: Sweep) {
+        if how != Sweep::Replace && (self.edge.is_some() || self.group.is_some()) {
+            self.clear();
+        }
+        match how {
+            Sweep::Replace => self.replace(ids),
+            Sweep::Add => ids.into_iter().for_each(|id| self.add(id)),
+            Sweep::Toggle => ids.into_iter().for_each(|id| self.toggle(id)),
+        }
+    }
 }
 
-// Used by marquee, Ctrl-click, multi-drag and edge selection (WF-PROD-11); until then only the
-// tests call these.
+// Groups arrive with frames (WF-PROD-16); until then only the tests select one.
 #[allow(dead_code)]
+impl Selection {
+    /// Selects this group and nothing else.
+    pub fn select_group(&mut self, id: &str) {
+        self.clear();
+        self.group = Some(id.to_string());
+    }
+
+    pub fn group(&self) -> Option<&str> {
+        self.group.as_deref()
+    }
+}
+
 impl Selection {
     /// Adds a node to the selection; what else is selected stays.
     pub fn add(&mut self, id: &str) {
@@ -97,166 +197,10 @@ impl Selection {
         self.edge = Some((from.to_string(), to.to_string()));
     }
 
-    /// Selects this group and nothing else.
-    pub fn select_group(&mut self, id: &str) {
-        self.clear();
-        self.group = Some(id.to_string());
-    }
-
     pub fn edge(&self) -> Option<(&str, &str)> {
         self.edge.as_ref().map(|(f, t)| (f.as_str(), t.as_str()))
-    }
-
-    pub fn group(&self) -> Option<&str> {
-        self.group.as_deref()
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn nodes(s: &Selection) -> Vec<&str> {
-        s.nodes().iter().map(String::as_str).collect()
-    }
-
-    #[test]
-    fn nothing_is_selected_at_first() {
-        let s = Selection::default();
-        assert!(s.is_empty() && nodes(&s).is_empty());
-        assert_eq!((s.single(), s.edge(), s.group()), (None, None, None));
-    }
-
-    #[test]
-    fn a_selection_is_empty_only_without_nodes_connection_or_group() {
-        let mut s = Selection::default();
-        s.only("a");
-        assert!(!s.is_empty());
-        s.select_edge("a", "b");
-        assert!(!s.is_empty());
-        s.select_group("g");
-        assert!(!s.is_empty());
-        s.clear();
-        assert!(s.is_empty());
-    }
-
-    #[test]
-    fn only_selects_one_node_and_drops_everything_else() {
-        let mut s = Selection::default();
-        s.replace(["a", "b"]);
-        s.only("c");
-        assert_eq!(nodes(&s), ["c"]);
-        s.select_edge("a", "b");
-        s.only("a");
-        assert_eq!((s.single(), s.edge()), (Some("a"), None));
-        s.select_group("g");
-        s.only("a");
-        assert_eq!(s.group(), None);
-    }
-
-    #[test]
-    fn clear_selects_nothing() {
-        let mut s = Selection::default();
-        s.only("a");
-        s.clear();
-        assert_eq!(s, Selection::default());
-        s.select_edge("a", "b");
-        s.clear();
-        assert_eq!(s, Selection::default());
-    }
-
-    #[test]
-    fn contains_answers_for_nodes_only() {
-        let mut s = Selection::default();
-        s.only("a");
-        assert!(s.contains("a") && !s.contains("b"));
-        s.select_edge("a", "b");
-        assert!(!s.contains("a"));
-    }
-
-    #[test]
-    fn single_is_only_for_one_node_with_nothing_else() {
-        let mut s = Selection::default();
-        s.only("a");
-        assert_eq!(s.single(), Some("a"));
-        s.add("b");
-        assert_eq!(s.single(), None);
-        s.select_edge("a", "b");
-        assert_eq!(s.single(), None);
-        s.select_group("g");
-        assert_eq!(s.single(), None);
-        // A node beside a selected connection is not a single node either.
-        s.select_edge("a", "b");
-        s.add("a");
-        assert_eq!(s.single(), None);
-    }
-
-    #[test]
-    fn add_keeps_the_order_and_never_doubles_a_node() {
-        let mut s = Selection::default();
-        s.add("b");
-        s.add("a");
-        s.add("b");
-        assert_eq!(nodes(&s), ["b", "a"]);
-        // What else was selected stays.
-        s.select_edge("x", "y");
-        s.add("a");
-        assert_eq!(s.edge(), Some(("x", "y")));
-    }
-
-    #[test]
-    fn toggle_adds_a_node_and_removes_it_again() {
-        let mut s = Selection::default();
-        s.only("a");
-        s.toggle("b");
-        assert_eq!(nodes(&s), ["a", "b"]);
-        s.toggle("a");
-        assert_eq!(nodes(&s), ["b"]);
-        assert_eq!(s.single(), Some("b"));
-        s.toggle("b");
-        assert!(nodes(&s).is_empty());
-    }
-
-    #[test]
-    fn replace_selects_exactly_the_given_nodes_once_each() {
-        let mut s = Selection::default();
-        s.select_edge("x", "y");
-        s.replace(["c", "a", "c"]);
-        assert_eq!(nodes(&s), ["c", "a"]);
-        assert_eq!(s.edge(), None);
-        s.replace([]);
-        assert_eq!(s, Selection::default());
-    }
-
-    #[test]
-    fn selecting_an_edge_or_a_group_drops_the_nodes() {
-        let mut s = Selection::default();
-        s.replace(["a", "b"]);
-        s.select_edge("a", "b");
-        assert!(nodes(&s).is_empty());
-        assert_eq!(s.edge(), Some(("a", "b")));
-        s.select_group("g");
-        assert_eq!((s.edge(), s.group()), (None, Some("g")));
-    }
-
-    #[test]
-    fn retain_drops_deleted_nodes_and_a_connection_that_lost_an_end() {
-        let mut s = Selection::default();
-        s.replace(["a", "b", "c"]);
-        s.retain(|id| id != "b");
-        assert_eq!(nodes(&s), ["a", "c"]);
-
-        s.select_edge("a", "b");
-        s.retain(|id| id != "b");
-        assert_eq!(s.edge(), None);
-
-        s.select_edge("a", "c");
-        s.retain(|id| id != "b");
-        assert_eq!(s.edge(), Some(("a", "c")));
-
-        // A group is not made of node ids, so a node delete keeps it.
-        s.select_group("g");
-        s.retain(|_| false);
-        assert_eq!(s.group(), Some("g"));
-    }
-}
+mod tests;

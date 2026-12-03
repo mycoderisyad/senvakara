@@ -1,23 +1,19 @@
-//! Canvas handlers: turning the open graph into rows, the selection, zoom buttons and what the
-//! keys do on the canvas. Pointer gestures are in `pointer.rs`; a drag only rewrites the lifted
-//! cards' curves (ADR-028, WF-PROD-10); everything else rebuilds the rows, which is cheap.
+//! Canvas handlers: turning the open graph into rows, the selection and the zoom buttons. Pointer
+//! gestures are in `pointer.rs` and `area.rs`, commands in `actions.rs`; a drag only rewrites the
+//! lifted cards' curves (ADR-028, WF-PROD-10); everything else rebuilds the rows, which is cheap.
 
-use std::collections::HashSet;
 use std::rc::Rc;
 
-use senvakara_app::{workflow_problems, Workflow};
+use senvakara_app::workflow_problems;
 use slint::Model;
 
 use super::edit;
-use super::geometry::{grid, node_rect, step_zoom, NODE_H, NODE_W};
+use super::geometry::{grid, node_rect, step_zoom, View, NODE_H, NODE_W};
 use super::selection::Selection;
 use super::view::{
     last_run_state, node_row, palette_rows, problems_by_node, sentence, title_of, zoom_text,
 };
 use crate::{App, WfEdge, WfProblem};
-
-/// How far an arrow key moves the selected card, in world units.
-const KEY_STEP: f32 = 16.0;
 
 impl App {
     /// Rebuilds everything the section shows from the open graph. `inspector` also refills the
@@ -29,6 +25,7 @@ impl App {
         let view = self.wf.view.get();
         let selection = self.wf.selected.borrow().clone();
         let selected = selection.single().unwrap_or_default().to_string();
+        let count = selection.nodes().len() as i32;
         let drag = self.wf.drag.borrow();
         let (problems, nodes, edges) = match open.as_ref() {
             Some(o) => {
@@ -146,11 +143,13 @@ impl App {
             v.set_run_reason(run_reason.into());
             v.set_needs_sudo(needs_sudo);
             v.set_selected(selected.into());
+            v.set_sel_count(count);
         });
+        self.workflows_fill_sel_edge(&view);
         self.workflows_fill_grid();
         self.workflows_fill_inspector(inspector);
         self.workflows_fill_watch();
-        self.workflows_fill_layout_undo();
+        self.workflows_fill_undo();
     }
 
     /// Pan or zoom changed: new positions for every card and curve, nothing else.
@@ -174,7 +173,26 @@ impl App {
             v.set_zoom(view.zoom);
             v.set_zoom_text(zoom_text(view.zoom).into());
         });
+        self.workflows_fill_sel_edge(&view);
         self.workflows_fill_grid();
+    }
+
+    /// Draws the selected connection highlighted over the others, or nothing.
+    fn workflows_fill_sel_edge(&self, view: &View) {
+        let row = {
+            let open = self.wf.open.borrow();
+            let selection = self.wf.selected.borrow();
+            match (open.as_ref(), selection.edge()) {
+                (Some(o), Some((from, to))) => o
+                    .graph
+                    .edges
+                    .iter()
+                    .position(|e| e.from == from && e.to == to)
+                    .map(|i| self.workflows_edge_row(&o.graph, i, view)),
+                _ => None,
+            }
+        };
+        self.with_view(|v| v.set_sel_edge(row.unwrap_or_default()));
     }
 
     /// Curves are cut to the canvas, so a new size lays them out again.
@@ -259,7 +277,7 @@ impl App {
     }
 
     /// Changes the selection and shows it; a newly selected node opens on its first script.
-    fn workflows_change_selection(self: &Rc<Self>, change: impl FnOnce(&mut Selection)) {
+    pub(super) fn workflows_change_selection(self: &Rc<Self>, change: impl FnOnce(&mut Selection)) {
         let changed = {
             let mut selection = self.wf.selected.borrow_mut();
             let was = selection.clone();
@@ -289,40 +307,5 @@ impl App {
         self.wf.view.set(view);
         self.workflows_relayout();
         self.workflows_schedule_save();
-    }
-
-    pub(super) fn workflows_key_move(self: &Rc<Self>, dx: i32, dy: i32) {
-        let id = self.workflows_selected();
-        if id.is_empty() {
-            return;
-        }
-        let pos = self
-            .wf
-            .open
-            .borrow()
-            .as_ref()
-            .and_then(|o| o.graph.node(&id).map(|n| (n.x, n.y)));
-        if let Some((x, y)) = pos {
-            self.workflows_edit(|wf: &mut Workflow| {
-                edit::move_node(wf, &id, x + dx as f32 * KEY_STEP, y + dy as f32 * KEY_STEP)
-            });
-            self.workflows_relayout();
-        }
-    }
-
-    pub(super) fn workflows_delete_selected(self: &Rc<Self>) {
-        let id = self.workflows_selected();
-        if id.is_empty() {
-            return;
-        }
-        self.workflows_edit(|wf| edit::delete_node(wf, &id));
-        let left: HashSet<String> = self
-            .wf
-            .open
-            .borrow()
-            .as_ref()
-            .map(|o| o.graph.nodes.iter().map(|n| n.id.clone()).collect())
-            .unwrap_or_default();
-        self.workflows_change_selection(|selection| selection.retain(|n| left.contains(n)));
     }
 }

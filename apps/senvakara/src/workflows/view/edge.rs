@@ -18,18 +18,10 @@ pub fn edge_row(
     shift: impl Fn(&str) -> (f32, f32),
 ) -> WfEdge {
     let e = &wf.edges[index];
-    let (from, to) = match e.kind {
-        EdgeKind::Target => (&e.to, &e.from),
-        _ => (&e.from, &e.to),
-    };
-    let (Some(a), Some(b)) = (wf.node(from), wf.node(to)) else {
+    let Some((start, end)) = edge_ends(wf, index, view, shift) else {
         return WfEdge::default();
     };
-    let rect = |n: &Node| {
-        let (dx, dy) = shift(&n.id);
-        node_rect(view, n.x + dx, n.y + dy)
-    };
-    let c = visible_curve(out_port(&rect(a)), in_port(&rect(b)), view.zoom, canvas);
+    let c = visible_curve(start, end, view.zoom, canvas);
     WfEdge {
         x: c.x,
         y: c.y,
@@ -46,6 +38,29 @@ pub fn edge_row(
         // Health is not part of the drawing; `App::workflows_edge_row` sets it.
         down: false,
     }
+}
+
+/// Where connection `index` starts and ends on screen, as [`edge_row`] draws it; None when an
+/// end is missing.
+pub fn edge_ends(
+    wf: &Workflow,
+    index: usize,
+    view: &View,
+    shift: impl Fn(&str) -> (f32, f32),
+) -> Option<((f32, f32), (f32, f32))> {
+    let e = wf.edges.get(index)?;
+    let (from, to) = match e.kind {
+        EdgeKind::Target => (&e.to, &e.from),
+        _ => (&e.from, &e.to),
+    };
+    let rect = |n: &Node| {
+        let (dx, dy) = shift(&n.id);
+        node_rect(view, n.x + dx, n.y + dy)
+    };
+    Some((
+        out_port(&rect(wf.node(from)?)),
+        in_port(&rect(wf.node(to)?)),
+    ))
 }
 
 #[cfg(test)]

@@ -1,10 +1,11 @@
-//! What the pointer does on the canvas: pressing, dragging and dropping cards, dragging a new
-//! connection from a card's handle, and panning or zooming the empty canvas.
+//! What the pointer does with the cards: pressing (with Ctrl or Shift), dragging and dropping
+//! them, and dragging a new connection from a card's handle. The empty canvas is in `area.rs`.
 //!
 //! A card drag runs in Slint (WF-PROD-10): the press lifts the selected cards, each move only
 //! changes `WfCanvas.drag-dx/dy`, which the lifted cards add to their position, and Rust redraws
 //! their connections at most every [`LIVE_EVERY`]. The release writes the new positions as one
-//! edit and puts the offset back to zero in the same handler, so no frame shows a jump.
+//! edit, snapped to the grid unless Alt is held (WF-PROD-11), and puts the offset back to zero in
+//! the same handler, so no frame shows a jump.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -13,7 +14,9 @@ use senvakara_app::Workflow;
 use slint::{Model, SharedString};
 
 use super::edit;
-use super::geometry::{node_rect, out_port, step_zoom, visible_curve, View};
+use super::geometry::{node_rect, out_port, visible_curve, View};
+use super::selection::Press;
+use super::snap::drop_offset;
 use crate::{App, WfEdge};
 
 /// The connections of dragged cards are redrawn at most this often (about 30 times a second);
@@ -24,6 +27,10 @@ const LIVE_EVERY: Duration = Duration::from_millis(33);
 #[derive(Debug, Default)]
 pub(super) struct Drag {
     lifted: Vec<String>,
+    /// The card that was pressed: it lands on the grid, the others keep their distance to it.
+    anchor: String,
+    /// A release without a move selects the pressed card alone (see [`Press::collapse`]).
+    collapse: bool,
     /// The offset in screen pixels, as last reported by Slint.
     offset: (f32, f32),
     /// When the lifted cards' connections were last redrawn.
@@ -71,14 +78,23 @@ impl Drag {
 }
 
 impl App {
-    /// A card was pressed: select it and lift the selected cards for a drag.
-    pub(super) fn workflows_lift(self: &Rc<Self>, id: &str) {
-        self.workflows_select(id);
-        let mut ids = self.wf.selected.borrow().nodes().to_vec();
-        if !ids.iter().any(|i| i == id) {
-            ids.push(id.to_string());
-        }
-        *self.wf.drag.borrow_mut() = Drag::lift(ids.clone());
+    /// A card was pressed, with Ctrl (`toggle`) or Shift (`add`) held or not: the selection
+    /// changes as [`Selection::press`] says and the selected cards are lifted for a drag.
+    ///
+    /// [`Selection::press`]: super::selection::Selection::press
+    pub(super) fn workflows_lift(self: &Rc<Self>, id: &str, toggle: bool, add: bool) {
+        let mut press = Press::default();
+        self.workflows_change_selection(|selection| press = selection.press(id, toggle, add));
+        let ids = if press.lift {
+            self.wf.selected.borrow().nodes().to_vec()
+        } else {
+            Vec::new()
+        };
+        *self.wf.drag.borrow_mut() = Drag {
+            anchor: id.to_string(),
+            collapse: press.collapse,
+            ..Drag::lift(ids.clone())
+        };
         self.workflows_drag_reset();
         self.workflows_redraw(&ids);
     }
@@ -96,26 +112,37 @@ impl App {
         self.workflows_redraw_edges(&o.graph, &view, |id| drag.is_lifted(id));
     }
 
-    /// The drag ended: the lifted cards stay where they are drawn, rounded to whole units, as
-    /// one change. A click that moved nothing is no change, so it keeps Undo layout.
-    pub(super) fn workflows_drop(self: &Rc<Self>) {
+    /// The drag ended: the lifted cards stay where they are drawn, as one change, the pressed
+    /// card on the 16-unit grid unless `free` (Alt held) and the others moved by as much. A
+    /// click that moved nothing changes no position; inside a selection of several it selects
+    /// the pressed card alone.
+    pub(super) fn workflows_drop(self: &Rc<Self>, free: bool) {
         let offset = self.with_canvas(|c| (c.get_drag_dx(), c.get_drag_dy()));
-        let ids = self.wf.drag.take().lifted;
+        let drag = self.wf.drag.take();
         self.workflows_drag_reset();
-        if ids.is_empty() {
+        if drag.lifted.is_empty() {
             return;
         }
         if let Some((dx, dy)) = offset.filter(|&(dx, dy)| dx != 0.0 || dy != 0.0) {
             let zoom = self.wf.view.get().zoom;
+            let anchor = self.wf.open.borrow().as_ref().and_then(|o| {
+                o.graph
+                    .node(&drag.anchor)
+                    .or_else(|| o.graph.node(&drag.lifted[0]))
+                    .map(|n| (n.x, n.y))
+            });
+            let (dx, dy) = drop_offset(anchor.unwrap_or_default(), (dx / zoom, dy / zoom), free);
             self.workflows_edit(|wf| {
-                for id in &ids {
+                for id in &drag.lifted {
                     if let Some((x, y)) = wf.node(id).map(|n| (n.x, n.y)) {
-                        edit::move_node(wf, id, x + dx / zoom, y + dy / zoom);
+                        edit::move_node(wf, id, x + dx, y + dy);
                     }
                 }
             });
+        } else if drag.collapse {
+            self.workflows_change_selection(|selection| selection.only(&drag.anchor));
         }
-        self.workflows_redraw(&ids);
+        self.workflows_redraw(&drag.lifted);
     }
 
     /// The press was taken away mid-drag: the cards go back where they were.
@@ -176,41 +203,6 @@ impl App {
                 .collect();
             self.wf.edges.set_all(rows);
         }
-    }
-
-    pub(super) fn workflows_canvas_pressed(self: &Rc<Self>) {
-        self.wf.pan_from.set(Some(self.wf.view.get()));
-        if !self.wf.selected.borrow().is_empty() {
-            self.workflows_select("");
-        }
-    }
-
-    pub(super) fn workflows_panned(self: &Rc<Self>, dx: f32, dy: f32) {
-        let Some(from) = self.wf.pan_from.get() else {
-            return;
-        };
-        let mut view = from;
-        view.pan_x += dx;
-        view.pan_y += dy;
-        self.wf.view.set(view);
-        self.workflows_relayout();
-        self.workflows_schedule_save();
-    }
-
-    pub(super) fn workflows_wheel(self: &Rc<Self>, dx: f32, dy: f32, x: f32, y: f32, zoom: bool) {
-        let mut view = self.wf.view.get();
-        if zoom {
-            if dy == 0.0 {
-                return;
-            }
-            view.zoom_at(step_zoom(view.zoom, if dy > 0.0 { 1 } else { -1 }), x, y);
-        } else {
-            view.pan_x += dx;
-            view.pan_y += dy;
-        }
-        self.wf.view.set(view);
-        self.workflows_relayout();
-        self.workflows_schedule_save();
     }
 
     /// A connection is being dragged from `from` to the pointer.

@@ -6,7 +6,7 @@ mod card;
 mod edge;
 
 pub use card::{last_run_state, node_row, target_of, title_of};
-pub use edge::edge_row;
+pub use edge::{edge_ends, edge_row};
 
 use std::collections::{HashMap, HashSet};
 
