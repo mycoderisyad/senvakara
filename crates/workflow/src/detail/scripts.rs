@@ -123,9 +123,17 @@ const DB: &str = r#"case ${SV_DETAIL_MODULE:-} in
     [ -d /usr/lib/postgresql ] && v=$(ls -1 /usr/lib/postgresql 2>/dev/null | grep -E '^[0-9]+$' | sort -n | tail -n 1)
     [ -z "$v" ] && v=$(ls -1d /usr/pgsql-* 2>/dev/null | sed 's/.*-//' | grep -E '^[0-9]+$' | sort -n | tail -n 1)
     r=unknown
-    if command -v pg_isready >/dev/null 2>&1; then
-      env -u PGPASSWORD PGPASSFILE=/dev/null timeout 5 pg_isready -q -t 3
-      case $? in 0) r=yes ;; 1) r=rejecting ;; 2) r=no ;; esac
+    # PGDG's packages for the RHEL family keep the tools out of PATH.
+    ready=$(command -v pg_isready 2>/dev/null || true)
+    if [ -z "$ready" ] && [ -n "$v" ]; then
+      for p in "/usr/pgsql-$v/bin/pg_isready" "/usr/lib/postgresql/$v/bin/pg_isready"; do
+        if [ -x "$p" ]; then ready=$p; break; fi
+      done
+    fi
+    if [ -n "$ready" ]; then
+      rc=0
+      env -u PGPASSWORD PGPASSFILE=/dev/null timeout 5 "$ready" -q -t 3 || rc=$?
+      case $rc in 0) r=yes ;; 1) r=rejecting ;; 2) r=no ;; esac
     fi
     sv_line db engine postgresql version "$v" ready "$r" ;;
   database.mariadb)
