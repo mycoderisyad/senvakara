@@ -16,7 +16,7 @@ use senvakara_app::{
 use tokio::runtime::Runtime;
 
 /// The only hosts this probe may sign in to.
-const PREFIX: &str = "vps-test-";
+pub(crate) const PREFIX: &str = "vps-test-";
 
 fn side(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(format!("{}{suffix}", path.display()))
@@ -24,7 +24,7 @@ fn side(path: &Path, suffix: &str) -> PathBuf {
 
 /// Copies the owner's app database and its WAL side files into `scratch`,
 /// where `AppPaths::in_dir` looks for it.
-fn copy_database(scratch: &Path) -> Result<()> {
+pub(crate) fn copy_database(scratch: &Path) -> Result<()> {
     let source =
         PathBuf::from(std::env::var("APPDATA")?).join("dev.senvakara.desktop/senvakara.db");
     let target = AppPaths::in_dir(scratch).db_path;

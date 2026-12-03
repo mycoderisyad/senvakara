@@ -8,27 +8,54 @@ import { Workflows } from "model.slint";
 import { Section } from "inspector/parts.slint";
 
 // A shape plus a word for the state of the last save; Retry shows only when it failed. A fixed
-// cell for the word, so the toolbar does not shift when "Saved" becomes "Saving...".
+// cell for the word, so the toolbar does not shift when "Saved" becomes "Saving...". `compact`
+// (a narrow page) keeps the shape alone; the word stays in the accessible label, and a failed
+// save is then retried by pressing the shape itself, since Retry has no room beside it.
 export component SaveChip inherits Rectangle {
+    in property <bool> compact;
     private property <bool> failed: Workflows.save-tone == "attention";
 
     horizontal-stretch: 0;
     height: Theme.row;
-    min-width: row.min-width;
-    preferred-width: row.preferred-width;
+    min-width: root.compact ? 28px : row.min-width;
+    preferred-width: root.compact ? 28px : row.preferred-width;
     accessible-role: text;
     accessible-label: Workflows.save-word;
 
+    if root.compact && root.failed: Rectangle {
+        accessible-role: button;
+        accessible-label: "Retry saving. " + Workflows.save-word;
+        accessible-action-default => {
+            Workflows.save-retry();
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Workflows.save-retry();
+            }
+        }
+    }
+
+    if root.compact: HorizontalLayout {
+        alignment: center;
+        StatusMark {
+            tone: Workflows.save-tone;
+            text: "";
+            spacing: 0px;
+        }
+    }
+
     row := HorizontalLayout {
         spacing: Theme.space-1;
-        StatusMark {
+        if !root.compact: StatusMark {
             width: 82px;
             alignment: start;
             tone: Workflows.save-tone;
             text: Workflows.save-word;
         }
 
-        if root.failed: Button {
+        if !root.compact && root.failed: Button {
             text: "Retry";
             kind: "ghost";
             clicked => {

@@ -29,6 +29,10 @@
 //! saved for that host. It exits non-zero if any check fails.
 //!
 //! Run: cargo run -p senvakara-app --example wf_prod_probe
+//! Seed: cargo run -p senvakara-app --example wf_prod_probe -- seed <folder>
+//!   copies the database into a new folder, saves one "Probe demo" workflow
+//!   and exits; nothing runs, no host is contacted, the folder is kept (start
+//!   the app on it with `SENVAKARA_DATA_DIR=<folder>`).
 
 #[path = "wf_prod_probe/dry_run.rs"]
 mod dry_run;
@@ -46,6 +50,8 @@ mod lab;
 mod preflight;
 #[path = "wf_prod_probe/redaction.rs"]
 mod redaction;
+#[path = "wf_prod_probe/seed.rs"]
+mod seed;
 
 use anyhow::{bail, Result};
 
@@ -64,6 +70,13 @@ fn scenario<T>(lab: &mut Lab, title: &str, body: impl FnOnce(&mut Lab) -> Result
 }
 
 fn main() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("seed") {
+        let Some(folder) = args.next() else {
+            bail!("usage: wf_prod_probe seed <folder>");
+        };
+        return seed::seed(std::path::Path::new(&folder));
+    }
     let scratch =
         std::env::temp_dir().join(format!("senvakara-wf-prod-probe-{}", std::process::id()));
     std::fs::create_dir_all(&scratch)?;

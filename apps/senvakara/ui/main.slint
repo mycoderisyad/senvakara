@@ -57,7 +57,10 @@ export component MainWindow inherits Window {
     background: Theme.ground;
     preferred-width: 1280px;
     preferred-height: 800px;
-    min-width: 900px;
+    // The Workflows page cannot shrink its toolbar below `Theme.workflows-room`, so while it is the
+    // section the window may not go narrower than that plus the sidebar. Slint grows the window
+    // to meet a new minimum. Bound to the section and the sidebar only, never to a layout result.
+    min-width: Nav.section == "workflows" ? Math.max(900px, Theme.workflows-room + (Nav.sidebar-collapsed ? Theme.sidebar-rail : Theme.sidebar-width)) : 900px;
     min-height: 560px;
     default-font-family: Theme.sans;
     default-font-size: Theme.text-body;
