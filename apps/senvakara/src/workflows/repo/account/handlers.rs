@@ -77,7 +77,7 @@ impl App {
     /// Fills the block again for the selected node, after the state changed.
     pub(super) fn workflows_account_show(&self) {
         let uses_token = {
-            let selected = self.wf.selected.borrow();
+            let selected = self.workflows_selected();
             let open = self.wf.open.borrow();
             open.as_ref()
                 .and_then(|o| o.graph.node(&selected))

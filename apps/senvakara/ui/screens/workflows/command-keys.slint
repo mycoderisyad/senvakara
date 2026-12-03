@@ -1,0 +1,239 @@
+// The shortcuts of the canvas and the Outline (WF-PROD-12; frames WF-PROD-16, the menu WF-PROD-14).
+// Each key combination is declared once and calls `Workflows.command(id)`; Rust turns the id into the action (`commands.rs`, whose test
+// reads this file). The bindings only reach keys while focus is inside this scope, so text fields
+// elsewhere keep their own Ctrl+C, Ctrl+V and Ctrl+Z. Space is held for a pan (`WfCanvas.space-held`);
+// it is let go on release, when focus leaves and on pointer-up.
+
+import { WfCanvas, Workflows } from "model.slint";
+
+export component CommandKeys inherits FocusScope {
+    // Where the pointer is over the canvas, read when a paste lands at the pointer.
+    in property <bool> pointer-in;
+    in property <length> pointer-x;
+    in property <length> pointer-y;
+    // False in the Outline: the arrows, the Hand tool and Space only make sense on the canvas.
+    in property <bool> canvas: true;
+    // The Menu key or Shift+F10 asked for the menu of the selection (WF-PROD-14). Not a
+    // `KeyBinding`: it opens a pop-up of the view, not a command.
+    callback menu-asked();
+
+    key-pressed(event) => {
+        if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+            root.menu-asked();
+            return accept;
+        }
+        if root.canvas && event.text == " " && !event.modifiers.control && !event.modifiers.shift {
+            WfCanvas.space-held = true;
+            return accept;
+        }
+        reject
+    }
+    key-released(event) => {
+        if event.text == " " {
+            WfCanvas.space-held = false;
+            return accept;
+        }
+        reject
+    }
+    focus-lost(reason) => {
+        WfCanvas.space-held = false;
+    }
+
+    KeyBinding {
+        keys: @keys(Control + A);
+        activated => {
+            Workflows.command("select-all");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + C);
+        activated => {
+            Workflows.command("copy");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + X);
+        activated => {
+            Workflows.command("cut");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + V);
+        activated => {
+            WfCanvas.pointer-in = root.pointer-in;
+            WfCanvas.pointer-x = root.pointer-x;
+            WfCanvas.pointer-y = root.pointer-y;
+            Workflows.command("paste");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + D);
+        activated => {
+            Workflows.command("duplicate");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + Z);
+        activated => {
+            Workflows.command("undo");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + Y);
+        activated => {
+            Workflows.command("redo");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + Shift + Z);
+        activated => {
+            Workflows.command("redo");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Delete);
+        activated => {
+            Workflows.command("delete");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Backspace);
+        activated => {
+            Workflows.command("delete");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Escape);
+        activated => {
+            Workflows.command("escape");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(F2);
+        activated => {
+            Workflows.command("rename");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(LeftArrow);
+        enabled: root.canvas;
+        activated => {
+            Workflows.command("nudge-left");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(RightArrow);
+        enabled: root.canvas;
+        activated => {
+            Workflows.command("nudge-right");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(UpArrow);
+        enabled: root.canvas;
+        activated => {
+            Workflows.command("nudge-up");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(DownArrow);
+        enabled: root.canvas;
+        activated => {
+            Workflows.command("nudge-down");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Shift + LeftArrow);
+        enabled: root.canvas;
+        activated => {
+            Workflows.command("nudge-left-far");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Shift + RightArrow);
+        enabled: root.canvas;
+        activated => {
+            Workflows.command("nudge-right-far");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Shift + UpArrow);
+        enabled: root.canvas;
+        activated => {
+            Workflows.command("nudge-up-far");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Shift + DownArrow);
+        enabled: root.canvas;
+        activated => {
+            Workflows.command("nudge-down-far");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + L);
+        activated => {
+            Workflows.command("auto-layout");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(H);
+        enabled: root.canvas;
+        activated => {
+            Workflows.command("hand");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + G);
+        activated => {
+            Workflows.command("frame-selection");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + Shift + G);
+        activated => {
+            Workflows.command("ungroup");
+        }
+    }
+
+    // Runs (WF-PROD-21): the selected node alone, or the whole workflow. Both check the hosts
+    // and ask first, as Run does.
+    KeyBinding {
+        keys: @keys(Control + Return);
+        activated => {
+            Workflows.command("run-node");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Control + Shift + Return);
+        activated => {
+            Workflows.command("run");
+        }
+    }
+
+    @children
+}

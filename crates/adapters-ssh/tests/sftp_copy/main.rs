@@ -285,3 +285,41 @@ async fn an_upload_onto_an_existing_file_is_a_conflict_before_anything_is_writte
     assert_eq!(content(&to, "/tmp/a.txt"), Some(b"old".to_vec()));
     let _ = std::fs::remove_dir_all(&local);
 }
+
+#[tokio::test]
+async fn an_overwrite_whose_final_rename_fails_keeps_the_old_file() {
+    let from = disk(&[("/home/me/a.txt", file(b"new text"))]);
+    let to = disk(&[("/tmp/a.txt", file(b"old"))]);
+    to.lock().unwrap().refuse_rename_to = Some("/tmp/a.txt".into());
+    let failed = sftp::copy_between(
+        &connect(&from).await,
+        "/home/me/a.txt",
+        &connect(&to).await,
+        "/tmp",
+        true,
+        false,
+        &never(),
+        |_, _| {},
+    )
+    .await;
+    assert!(failed.is_err());
+    // Moved aside, then put back: nothing else is left in the folder.
+    assert_eq!(paths(&to, "/tmp"), ["/tmp/a.txt"]);
+    assert_eq!(content(&to, "/tmp/a.txt"), Some(b"old".to_vec()));
+    // Without the fault the new file replaces it and the old one is gone.
+    to.lock().unwrap().refuse_rename_to = None;
+    sftp::copy_between(
+        &connect(&from).await,
+        "/home/me/a.txt",
+        &connect(&to).await,
+        "/tmp",
+        true,
+        false,
+        &never(),
+        |_, _| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(paths(&to, "/tmp"), ["/tmp/a.txt"]);
+    assert_eq!(content(&to, "/tmp/a.txt"), Some(b"new text".to_vec()));
+}

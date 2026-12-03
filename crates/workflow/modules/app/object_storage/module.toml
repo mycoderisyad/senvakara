@@ -2,7 +2,8 @@ id = "app.object_storage"
 name = "S3 object storage (SeaweedFS)"
 category = "app"
 summary = "An S3-compatible object store (SeaweedFS with its S3 gateway) run as a Docker container, for buckets used by apps and backups. Needs the Docker Engine node first. MinIO's community edition is archived, so this uses SeaweedFS."
-version = 1
+icon = "own:drive"
+version = 3
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]
@@ -37,3 +38,9 @@ label = "Secret key"
 kind = "secret"
 required = true
 help = "The S3 secret access key. Use a long random value; no single quotes. The key pair gets full admin rights on every bucket."
+
+[service]
+kind = "compose"
+project = "sv-object_storage"
+dir = "/opt/senvakara/apps/object_storage"
+details = ["service", "container", "ports", "res"]

@@ -2,12 +2,27 @@
 // the bundled script.
 
 import { Theme } from "../../../theme.slint";
-import { Button, Hint, Segmented, Select, TextArea } from "../../../components/widgets.slint";
+import { Button, Hint, Notice, Segmented, Select, TextArea } from "../../../components/widgets.slint";
 import { Workflows } from "../model.slint";
 import { Section } from "parts.slint";
 
 export component ScriptSection inherits Section {
     title: "Script";
+    // Which file of each script runs on the node's host, and whether it is bundled or edited
+    // (ADR-035).
+    if Workflows.script-note != "": Hint {
+        text: Workflows.script-note;
+    }
+    for line in Workflows.script-lines: Text {
+        text: line;
+        color: Theme.text;
+        font-size: Theme.text-small;
+        font-family: Theme.mono;
+        wrap: word-wrap;
+    }
+    for warning in Workflows.script-warnings: Notice {
+        text: warning;
+    }
     if Workflows.scripts.length > 2: Select {
         label: "Script file";
         model: Workflows.scripts;
@@ -26,6 +41,24 @@ export component ScriptSection inherits Section {
             Workflows.pick-script(id == "1" ? 1 : 0);
         }
     }
+    // Scripts that came in with an import never run before the user has read them (ADR-040):
+    // the run is refused until each one is marked here.
+    for file in Workflows.sel.review: VerticalLayout {
+        spacing: Theme.space-2;
+        Notice {
+            text: file + " came in with an imported workflow. Read it below, then mark it as reviewed; a run waits for that.";
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: "Mark as reviewed";
+                clicked => {
+                    Workflows.script-reviewed(file);
+                }
+            }
+        }
+    }
     TextArea {
         height: 220px;
         label: Workflows.scripts[Workflows.script-index];
@@ -35,7 +68,7 @@ export component ScriptSection inherits Section {
         }
     }
     Hint {
-        text: "Runs with bash in strict mode after the settings are exported as SV_<NAME>. check.sh only looks: exit 0 when nothing needs doing, 10 when apply.sh should run. rollback.sh is run by the host itself when Senvakara cannot sign in again after the change.";
+        text: "Runs with bash in strict mode after the settings are exported as SV_<NAME>. check.sh only looks: exit 0 when nothing needs doing, 10 when apply.sh should run. prepare.sh (guarded nodes) installs what the change needs before the safety net is set. rollback.sh is run by the host itself when Senvakara cannot sign in again after the change.";
     }
     if Workflows.script-custom: Button {
         text: "Restore the bundled script";

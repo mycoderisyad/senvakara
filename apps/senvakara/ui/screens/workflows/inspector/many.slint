@@ -1,0 +1,33 @@
+// The inspector while several nodes are selected (WF-PROD-11): how many, and what can be done to
+// all of them at once. A node's own settings show again once one node is selected.
+
+import { Theme } from "../../../theme.slint";
+import { Button, Hint } from "../../../components/widgets.slint";
+import { Workflows } from "../model.slint";
+import { Section } from "parts.slint";
+
+export component ManySection inherits Section {
+    title: Workflows.sel-count + " nodes selected";
+
+    Hint {
+        text: "Drag one of them to move them all. Ctrl+C copies them, Ctrl+Z undoes a change.";
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        alignment: start;
+        Button {
+            text: "Duplicate";
+            clicked => {
+                Workflows.command("duplicate");
+            }
+        }
+        Button {
+            text: "Delete";
+            kind: "danger";
+            clicked => {
+                Workflows.command("delete");
+            }
+        }
+    }
+}

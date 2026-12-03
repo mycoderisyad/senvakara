@@ -4,30 +4,50 @@
 import { Theme } from "../theme.slint";
 import { IconButton } from "../components/controls.slint";
 import { Button, EmptyState, Notice, PageToolbar, Reason, Segmented, Select, ToolButton } from "../components/widgets.slint";
-import { Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl } from "workflows/model.slint";
+import { WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl } from "workflows/model.slint";
 import { GithubAccount } from "workflows/account.slint";
 import { WorkflowCanvas } from "workflows/canvas.slint";
 import { ModulePalette } from "workflows/palette.slint";
 import { WorkflowOutline } from "workflows/outline.slint";
 import { WorkflowInspector } from "workflows/inspector.slint";
+import { SaveChip, ManageMenu, NoteBar } from "workflows/manage.slint";
+import { RenameDialog, TemplatesDialog } from "workflows/manage-dialogs.slint";
+import { RunBar } from "workflows/run-bar.slint";
+import { WfManageItem, WfTemplate } from "workflows/model.slint";
 
-export { GithubAccount, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl }
+export { GithubAccount, WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl }
+// workflow management (WF-PROD-17, -18, -19): the dialogs are drawn by the main window.
+export { WfManageItem, WfTemplate, RenameDialog, TemplatesDialog }
 
 export component WorkflowsPage inherits VerticalLayout {
     // The width the page has, given by the screen (see `HomeScreen.window-width`).
     in property <length> room;
-    // Three steps of a narrow page: the long labels go, then the zoom steps, then one more word,
-    // so the row still fits beside the open sidebar in the smallest window.
-    private property <bool> snug: root.room < 1040px;
-    private property <bool> tight: root.room < 900px;
-    private property <bool> cramped: root.room < 760px;
+    // The toolbar is one row that must fit `room`, whatever the window. Only the workflow picker
+    // stretches (260 px down to its 120 px minimum); every other control keeps its size, so when
+    // that is used up the row gives up, in this order, each at the width where the sum of the
+    // minimums (padding 48, gaps 8, picker 120, menu 36, panel toggles 76, zoom - and + 84,
+    // "Check only" 110, "Run" 112) would no longer fit. The figures are minimums of the markup
+    // plus 6 px, so a step is taken a little early rather than late:
+    //   full row                                              1124 px
+    //   1. the save chip keeps its shape only (-54)           1070 px
+    //   2. the zoom percent goes, "-" and "+" stay (-80)       990 px
+    //   3. the view tabs narrow (-24)                          966 px
+    //   4. "New workflow" keeps its icon (-112)                854 px
+    // `Theme.workflows-room` (868 px) is the floor the window's minimum width keeps.
+    private property <bool> chip-short: root.room < 1130px;
+    private property <bool> percent-hidden: root.room < 1076px;
+    private property <bool> tabs-short: root.room < 996px;
+    private property <bool> new-short: root.room < 972px;
+    // The page never asks its parent for more width than it was given: a toolbar that cannot fit
+    // is cut at the window's edge, it does not widen the page and push the panels off it.
+    min-width: 0px;
 
     PageToolbar {
         spread: true;
 
         ToolButton {
             icon: @image-url("../icons/plus.svg");
-            text: root.snug ? "" : "New workflow";
+            text: root.new-short ? "" : "New workflow";
             label: "New workflow";
             filled: true;
             clicked => {
@@ -35,10 +55,12 @@ export component WorkflowsPage inherits VerticalLayout {
             }
         }
 
+        // The one control that gives way first: its name is cut with an ellipsis.
         if Workflows.names.length > 0: Select {
+            min-width: 120px;
             preferred-width: 260px;
             max-width: 260px;
-            horizontal-stretch: 0;
+            horizontal-stretch: 1;
             label: "Workflow";
             model: Workflows.names;
             index: Workflows.current;
@@ -47,8 +69,12 @@ export component WorkflowsPage inherits VerticalLayout {
             }
         }
 
+        if Workflows.open: SaveChip {
+            compact: root.chip-short;
+        }
+
         if Workflows.open: Segmented {
-            width: root.tight ? 140px : root.snug ? 164px : 190px;
+            width: root.tabs-short ? 136px : 160px;
             items: [{ id: "canvas", label: "Canvas" }, { id: "outline", label: "Outline" }];
             current: Workflows.view-mode;
             picked(id) => {
@@ -56,13 +82,10 @@ export component WorkflowsPage inherits VerticalLayout {
             }
         }
 
-        if Workflows.open: Button {
-            text: root.cramped ? "Baseline" : root.snug ? "VPS baseline" : "Add VPS baseline";
-            kind: "ghost";
-            clicked => {
-                Workflows.add-template("vps_baseline");
-            }
-        }
+        // Rename, duplicate, templates, import, export and delete; Templates holds the VPS
+        // baseline that used to have a button here. Always there: Import and Templates work
+        // before the first workflow exists, and the others say why they cannot.
+        ManageMenu { }
 
         Rectangle {
             horizontal-stretch: 1;
@@ -92,24 +115,27 @@ export component WorkflowsPage inherits VerticalLayout {
             }
         }
 
-        // Tight, only the zoom itself stays (a click resets it; Ctrl and the wheel still zoom).
+        // Narrow, the percent goes first: "-" and "+" stay, and a click on the percent resets the
+        // zoom (Ctrl and the wheel still zoom).
         if Workflows.open && Workflows.view-mode == "canvas": HorizontalLayout {
             spacing: Theme.space-1;
-            if !root.tight: Button {
+            Button {
                 text: "-";
                 kind: "ghost";
                 clicked => {
                     Workflows.zoom-step(-1);
                 }
             }
-            Button {
+            // A fixed width for "100 %", so the row does not move as the zoom changes.
+            if !root.percent-hidden: Button {
+                min-width: 76px;
                 text: Workflows.zoom-text;
                 kind: "ghost";
                 clicked => {
                     Workflows.zoom-reset();
                 }
             }
-            if !root.tight: Button {
+            Button {
                 text: "+";
                 kind: "ghost";
                 clicked => {
@@ -118,11 +144,25 @@ export component WorkflowsPage inherits VerticalLayout {
             }
         }
 
+        // Check only (WF-PROD-21): the read-only checks; Run stays the one accent action. Both
+        // check the hosts first and wait while that preflight runs (WF-PROD-23).
+        // Both keep room for "Checking…", so the row does not widen while the hosts are checked.
         if Workflows.open: Button {
-            text: "Run";
+            min-width: 110px;
+            text: Workflows.checking == "check" ? "Checking…" : "Check only";
+            enabled: Workflows.check-reason == "" && Workflows.checking == "";
+            reason: Workflows.checking != "" ? "The hosts are being checked before the run." : Workflows.check-reason;
+            clicked => {
+                Workflows.check();
+            }
+        }
+
+        if Workflows.open: Button {
+            min-width: 112px;
+            text: Workflows.checking == "run" ? "Checking…" : "Run";
             kind: "primary";
-            enabled: Workflows.run-reason == "";
-            reason: Workflows.run-reason;
+            enabled: Workflows.run-reason == "" && Workflows.checking == "";
+            reason: Workflows.checking != "" ? "The hosts are being checked before the run." : Workflows.run-reason;
             clicked => {
                 Workflows.run();
             }
@@ -152,6 +192,13 @@ export component WorkflowsPage inherits VerticalLayout {
         }
     }
 
+    if Workflows.note != "": HorizontalLayout {
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        padding-bottom: Theme.space-2;
+        NoteBar { }
+    }
+
     if !Workflows.open: VerticalLayout {
         vertical-stretch: 1;
         alignment: center;
@@ -166,12 +213,22 @@ export component WorkflowsPage inherits VerticalLayout {
     if Workflows.open: HorizontalLayout {
         vertical-stretch: 1;
         if Workflows.palette-shown: ModulePalette { }
-        if Workflows.view-mode == "canvas": WorkflowCanvas {
+        // Whatever the canvas or the outline holds, this column takes what the panels leave.
+        VerticalLayout {
             horizontal-stretch: 1;
-        }
-        if Workflows.view-mode == "outline": WorkflowOutline {
-            horizontal-stretch: 1;
+            min-width: 0px;
+            if Workflows.view-mode == "canvas": WorkflowCanvas {
+                vertical-stretch: 1;
+            }
+            if Workflows.view-mode == "outline": WorkflowOutline {
+                vertical-stretch: 1;
+            }
         }
         if Workflows.inspector-shown: WorkflowInspector { }
     }
+
+    // The run of this workflow, while it goes and after (WF-PROD-22). Under the panels as well as
+    // the canvas: beside the canvas alone, with both panels open at 1280 px, it was shorter than
+    // its own buttons and pushed the page past the window.
+    if Workflows.open && Workflows.bar-shown: RunBar { }
 }

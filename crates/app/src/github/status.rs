@@ -9,7 +9,7 @@ use crate::workflows::catalog;
 use crate::App;
 use senvakara_adapters_github::{Error as GhError, Run, RunState};
 use senvakara_core::{CoreError, ErrorCode};
-use senvakara_workflow::{check_params, Executor, Health, HealthState, Workflow};
+use senvakara_workflow::{check_params, load_graph, Executor, Health, HealthState};
 use std::sync::Arc;
 
 /// Shown when a personal access token may read the repository but not its
@@ -100,6 +100,7 @@ pub fn repo_health(status: &RepoStatus) -> Health {
     Health {
         state,
         detail: format!("{} at {} · {ci}", status.branch, short_sha(&status.sha)),
+        reason: None,
     }
 }
 
@@ -123,7 +124,7 @@ pub(crate) async fn workflow_repo_status(
         .unwrap()
         .get_workflow(&workflow_id)
         .map_err(|e| db_err("workflow", e))?;
-    let graph: Workflow = serde_json::from_value(record.graph)
+    let graph = load_graph(record.graph)
         .map_err(|e| invalid(format!("this workflow could not be read: {e}")))?;
     let node = graph
         .node(&node_id)

@@ -2,7 +2,7 @@ id = "networking.tailscale"
 name = "Tailscale"
 category = "networking"
 summary = "Installs Tailscale from Tailscale's own apt repository and keeps tailscaled running. With an auth key it signs the machine in to your tailnet; without one it stops after the install and tells you to run sudo tailscale up by hand. It never turns on an exit node and changes no firewall rule of yours. Guarded: if Senvakara cannot sign in again afterwards, the host undoes the Tailscale settings by itself."
-version = 1
+version = 4
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install", "network"]
@@ -10,7 +10,8 @@ timeout_secs = 900
 docs_url = "https://pkgs.tailscale.com/stable/"
 
 [guard]
-rollback_secs = 180
+rollback_secs = 240
+apply_secs = 180
 
 [[params]]
 name = "auth_key"
@@ -38,3 +39,8 @@ label = "Tailscale SSH"
 kind = "bool"
 default = false
 help = "Lets tailnet members sign in over SSH through Tailscale as the access policy allows, without SSH keys. It only takes connections that arrive over Tailscale; the normal sshd keeps serving everything else. Turning it on or off cuts SSH sessions that run over Tailscale, so the node refuses that change while such a session is open."
+
+[service]
+kind = "systemd"
+unit = "tailscaled"
+details = ["service", "journal"]

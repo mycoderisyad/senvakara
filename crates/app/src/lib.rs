@@ -22,6 +22,7 @@ pub mod android_tools;
 pub mod crosshost;
 pub mod desktop;
 pub mod events;
+mod facts;
 pub mod files;
 pub mod flow;
 pub mod github;
@@ -40,6 +41,11 @@ pub mod shells;
 pub mod sink;
 pub mod state;
 pub mod terminal;
+mod wfapi;
+mod wfhistory;
+mod wfnode;
+mod wfoutputs;
+mod wfportable;
 pub mod wfrun;
 pub mod workflows;
 pub mod workspaces;
@@ -47,6 +53,7 @@ pub mod workspaces;
 pub use android::{AdbStatus, DeviceInfo, DeviceView, ShellResult, WatchStatus};
 pub use desktop::{DesktopInfo, VncTarget};
 pub use events::{AppEvent, LogcatEvent, MirrorEvent, TermEvent};
+pub use facts::HostFactsView;
 pub use files::{TransferEvent, TransferState};
 pub use flow::{FlowEvent, FlowSpec, FlutterInfo};
 pub use github::{
@@ -63,7 +70,15 @@ pub use shells::LocalShell;
 pub use sink::Sink;
 pub use state::{ActivePath, AppState, CmdResult};
 pub use terminal::ShellRequest;
-pub use wfrun::{WorkflowRemoveRequest, WorkflowRunRequest};
+pub use wfhistory::{LogChunk, RunDetailView, RunStepView, RunSummary, MAX_LOG_CHUNK};
+pub use wfnode::ResolvedScriptView;
+pub use wfoutputs::{OutputSpec, StepOutputView};
+pub use wfportable::{ExportedWorkflow, ImportedWorkflow, TemplateAdded};
+pub use wfrun::{
+    DryVerdict, NodeActionRequest, NodeDetailRequest, NodeDetailView, NodeStateView,
+    PreflightRequest, RunEvent, RunMode, RunRequest, RunStatus, StepStatus, WorkflowRemoveRequest,
+    WorkflowRunRequest,
+};
 pub use workflows::{catalog, workflow_problems, WorkflowView};
 
 // Types of the lower layers that appear in this crate's API.
@@ -82,7 +97,11 @@ pub use senvakara_storage::{
 };
 /// The workflow graph model, for front ends that edit graphs.
 pub use senvakara_workflow as workflow;
-pub use senvakara_workflow::{Catalog, Problem as WorkflowProblem, Workflow};
+pub use senvakara_workflow::{
+    ActionSpec, Catalog, DetailKind, HostFacts, Level as PreflightLevel, NodeAction, NodeDetail,
+    NodeRisk, NodeState, PreflightItem, PreflightReport, Problem as WorkflowProblem, Risk,
+    RiskNote, ScriptSource, Variant, Workflow,
+};
 
 use anyhow::Context;
 use std::future::Future;

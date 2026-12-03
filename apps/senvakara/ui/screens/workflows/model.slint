@@ -2,6 +2,9 @@
 // palette and the inspector. Rust computes every screen position (the software renderer cannot
 // scale), wording and state; the views only draw and forward.
 
+// node actions (WF-PROD-26, -27, -28, -29)
+import { WfPill, WfNodeAction, WfActionLine, WfSudoHost, WfFact } from "node-actions-model.slint";
+
 export struct WfNode {
     id: string,
     title: string,
@@ -18,14 +21,26 @@ export struct WfNode {
     w: length,
     h: length,
     selected: bool,
+    // Being dragged: drawn `WfCanvas.drag-dx/dy` away from x and y until the drop.
+    lifted: bool,
     // "live" | "idle" | "busy" | "attention", with its word.
     tone: string,
     state-text: string,
     // The node runs a script the user edited.
     custom: bool,
+    // workflow management (WF-PROD-17): script files that came in through an import and have
+    // not been marked reviewed; empty for most nodes.
+    review: [string],
+    // node icons (WF-PROD-32): the module's picture, drawn tinted; `has-glyph` is false for a
+    // module the catalog does not know, which keeps the icon chosen by `icon`.
+    glyph: image,
+    has-glyph: bool,
+    // contextual monitoring (WF-PROD-33): one muted line ("listening on 80, 443") while the node
+    // is Running or Degraded and no run is going; "" otherwise.
+    summary: string,
 }
 
-// One connection, drawn by a Path sized to its own box: the piece of the curve inside the
+// One connection, drawn by a Path placed on its own box: the piece of the curve inside the
 // canvas, which starts `dash` along the whole curve.
 export struct WfEdge {
     x: length,
@@ -50,13 +65,15 @@ export struct WfModule {
     folded: bool,
     // A heading: how many modules it has, or how many of them match the search.
     count: int,
+    // node icons (WF-PROD-32): the module's picture; empty on a heading.
+    glyph: image,
 }
 
 // One setting of the selected node, drawn by kind.
 export struct WfField {
     name: string,
     label: string,
-    // "text" | "multiline" | "bool" | "choice" | "secret"
+    // "text" | "multiline" | "bool" | "choice" | "secret" (a host node setting is a "choice")
     kind: string,
     value: string,
     checked: bool,
@@ -65,6 +82,13 @@ export struct WfField {
     help: string,
     // "file" | "folder": a path on this PC with a Browse button; "" otherwise.
     browse: string,
+    // The setting can take its value from an input (Copy files: Source path), and where it
+    // does ("Build image, value path"); "" when it holds its own value.
+    bindable: bool,
+    bound: string,
+    // The value came from an imported file and runs as a command: it waits for "Mark as
+    // reviewed" (ADR-040, amended 2026-12-04).
+    review: bool,
 }
 
 // A connection of the selected node, worded from its side.
@@ -85,6 +109,22 @@ export struct WfRun {
     tone: string,
     state-text: string,
     result: string,
+    // "Run" | "Check only" | "Node" | "From here" | "Retry" | "Action"
+    mode: string,
+    // "4.2 s"; "" while it runs.
+    duration: string,
+}
+
+// A preflight finding that stops a run (WF-PROD-23), in "Before this can run".
+export struct WfCheck {
+    // "attention" | "idle", with its word ("Blocks the run").
+    tone: string,
+    word: string,
+    // The node or host it is about, or "This workflow".
+    place: string,
+    text: string,
+    // The node it is about: picking the row selects it. "" when none.
+    node: string,
 }
 
 // One control of a host's security posture (plan WF §5), with the evidence it was judged on.
@@ -104,6 +144,107 @@ export struct WfProblem {
     // Node id, or "" for the whole workflow.
     node: string,
     text: string,
+}
+
+// workflow management (WF-PROD-17, -18, -19): rows of the toolbar menu and the template gallery.
+export struct WfManageItem {
+    id: string,
+    label: string,
+    // Why the entry cannot be used right now; "" when it can.
+    reason: string,
+    danger: bool,
+}
+
+export struct WfTemplate {
+    id: string,
+    name: string,
+    summary: string,
+    category: string,
+    // "6 nodes"
+    size: string,
+}
+// ---- canvas menu and frames (WF-PROD-14, WF-PROD-16, WF-PROD-20)
+
+// One frame, in screen pixels like a card. Drawn behind the connections and cards; only its title
+// bar takes the pointer.
+export struct WfFrame {
+    id: string,
+    // Never empty: "Untitled frame" when the user cleared it.
+    title: string,
+    // Palette index into `Theme.frame-hues`, and its word ("Teal").
+    color: int,
+    color-name: string,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    selected: bool,
+    // Being dragged by its title bar: drawn `WfCanvas.drag-dx/dy` away, like a lifted card.
+    lifted: bool,
+    // "3 nodes" | "1 node" | "No nodes"
+    count-text: string,
+}
+
+// One row of the canvas and Outline menu (`menu.rs`).
+export struct WfMenuItem {
+    id: string,
+    label: string,
+    enabled: bool,
+    // Why it cannot be used; "" when it can.
+    reason: string,
+    // The current choice of a set (a frame's colour).
+    checked: bool,
+    // A line is drawn above it.
+    divider: bool,
+    danger: bool,
+}
+
+// One Outline row: a frame's heading, or a node by its index in `Workflows.nodes`.
+export struct WfOutlineItem {
+    heading: bool,
+    // The frame's id for a heading.
+    id: string,
+    title: string,
+    color: int,
+    color-name: string,
+    count-text: string,
+    selected: bool,
+    index: int,
+    // A node under a heading, drawn indented.
+    framed: bool,
+}
+// ---- end of canvas menu and frames
+
+
+// Pointer state of the canvas (WF-PROD-10, WF-PROD-11). A card drag and a marquee run here
+// without a call to Rust per move: the lifted cards add the drag offset to their position, and
+// cards light up while the marquee touches them. Rust resets what a drop, a cancel or Esc ends.
+export global WfCanvas {
+    // How far the lifted cards are drawn from their rows' x and y, in screen pixels.
+    in-out property <length> drag-dx;
+    in-out property <length> drag-dy;
+    // The gesture in progress: "" | "drag" | "pan" | "marquee" | "link". Esc cancels it.
+    in-out property <string> gesture;
+    // The marquee, in canvas pixels, drawn once the pointer moved a few pixels from the press.
+    in-out property <bool> marquee-shown;
+    in-out property <length> marquee-x;
+    in-out property <length> marquee-y;
+    in-out property <length> marquee-w;
+    in-out property <length> marquee-h;
+    // Space is held: a left drag pans (ADR-039).
+    in-out property <bool> space-held;
+    // The Hand tool (H): a left drag pans. Toggled by Rust.
+    in-out property <bool> hand;
+    // Where the pointer was over the canvas when Ctrl+V was pressed; the paste lands there.
+    in-out property <bool> pointer-in;
+    in-out property <length> pointer-x;
+    in-out property <length> pointer-y;
+    // The one-line gesture hint, shown until the first press on the canvas in this session.
+    in-out property <bool> hint-shown: true;
+    // The offset changed; Rust redraws the lifted cards' connections at most 30 times a second.
+    callback drag-live(dx: length, dy: length);
+    // The press was taken away (the pointer left with the button down): the cards go back.
+    callback drag-cancelled();
 }
 
 export global Workflows {
@@ -131,7 +272,12 @@ export global Workflows {
 
     // Canvas.
     in property <[WfNode]> nodes;
-    in property <[WfEdge]> edges;
+    // Connections by how they are drawn (a Path's dash pattern is fixed in the markup), each
+    // list in graph order: "runs on" links, order links, and links from a service that was
+    // not running at its last check.
+    in property <[WfEdge]> run-on-edges;
+    in property <[WfEdge]> order-edges;
+    in property <[WfEdge]> down-edges;
     // Grid lines: x of the vertical ones, y of the horizontal ones.
     in property <[length]> grid-x;
     in property <[length]> grid-y;
@@ -140,11 +286,18 @@ export global Workflows {
     in property <float> zoom: 1;
     // "100 %"
     in property <string> zoom-text;
-    // Auto layout can be undone: no other change was made since (WF-IMPL-12).
-    in property <bool> layout-undo;
+    // Why Undo and Redo cannot be pressed; "" when they can (WF-PROD-15).
+    in property <string> undo-reason: "Nothing to undo yet.";
+    in property <string> redo-reason: "Nothing to redo: nothing was undone since the last change.";
+    // The selected connection, drawn highlighted; empty commands when none.
+    in property <WfEdge> sel-edge;
 
-    // Inspector of the selected node ("" = the workflow itself).
+    // Inspector of the selected node ("" = none or several).
     in property <string> selected;
+    // How many nodes are selected: several show the "N nodes selected" panel.
+    in property <int> sel-count;
+    // F2 asked for the title field; the inspector takes the focus there and sets it back.
+    in-out property <bool> rename-pending;
     in property <WfNode> sel;
     in property <string> sel-summary;
     in property <string> sel-title;
@@ -194,8 +347,6 @@ export global Workflows {
     in property <bool> service-removable;
     // Why Remove cannot be pressed ("" when it can).
     in property <string> service-remove-reason;
-    // Removing runs as root: the sudo password field is shown in the Service section too.
-    in property <bool> service-needs-sudo;
 
     // The selected GitHub repository node (WF-IMPL-17): its newest commit and CI result, asked
     // from this PC only when the section opens, after a run, on Refresh and in Watch rounds.
@@ -224,10 +375,29 @@ export global Workflows {
     in property <[WfRun]> runs;
     // Why Run cannot be pressed ("" when it can).
     in property <string> run-reason;
-    // Some steps run as root: the sudo password field is shown.
-    in property <bool> needs-sudo;
-    // What is typed in that field; cleared when a run starts.
-    in-out property <string> sudo-text;
+    // Why Check only cannot be pressed ("" when it can).
+    in property <string> check-reason;
+    // The preflight that is going: "" | "run" | "check". That button reads "Checking…"; both wait.
+    in property <string> checking;
+    // What stops the run that was asked for, from its preflight.
+    in property <[WfCheck]> blockers;
+
+    // The run bar under the canvas (WF-PROD-22), while a run of this workflow is going or after.
+    in property <bool> bar-shown;
+    // "Run" | "Check only" | "Node" | "From here" | "Retry"
+    in property <string> bar-mode;
+    in property <string> bar-tone;
+    // "Running" | "Done in 4.2 s" | "Failed" | "Checked in 3.1 s" | "Outdated check" ...
+    in property <string> bar-state;
+    // "3 of 5 steps"
+    in property <string> bar-count;
+    // A dry run's findings ("3 would change · 5 up to date"), or why the run did not start.
+    in property <string> bar-summary;
+    // Going: Cancel is shown; cancelling: it reads "Cancelling…" until the engine confirms.
+    in property <bool> bar-active;
+    in property <bool> bar-cancelling;
+    in property <bool> bar-can-retry;
+    in property <bool> bar-can-run-changes;
 
     callback pick(index: int);
     callback create();
@@ -239,25 +409,32 @@ export global Workflows {
     callback add-module(id: string);
 
     callback canvas-resized(width: length, height: length);
-    callback canvas-pressed();
-    callback canvas-panned(dx: length, dy: length);
+    // A pan by Space+drag, the middle button or the Hand tool; positions are canvas pixels.
+    callback pan-start(x: length, y: length);
+    callback pan-to(x: length, y: length);
+    callback pan-end();
     // Returns whether the wheel was used (Ctrl zooms, otherwise it pans).
     callback canvas-wheel(dx: length, dy: length, x: length, y: length, zoom: bool);
+    // A marquee was let go; the keys held on release add (Shift) or toggle (Ctrl).
+    callback marquee-done(x: length, y: length, w: length, h: length, shift: bool, ctrl: bool);
+    // A click on the empty canvas: selects the connection there, else clears the selection
+    // unless `keep` (Ctrl or Shift held).
+    callback canvas-clicked(x: length, y: length, keep: bool);
     callback zoom-step(by: int);
     callback zoom-reset();
-    callback node-pressed(id: string);
-    callback node-dragged(id: string, dx: length, dy: length);
-    callback node-released(id: string);
+    // A card was pressed: Rust changes the selection by the keys held and lifts the selected
+    // cards; the drag itself runs in `WfCanvas`, and the release drops them where they are
+    // drawn, on the grid unless Alt is held.
+    callback node-pressed(id: string, ctrl: bool, shift: bool);
+    callback node-released(id: string, alt: bool);
     // A connection is dragged from a node's handle; positions are canvas pixels.
     callback link-dragged(from: string, x: length, y: length);
     callback link-released(from: string, x: length, y: length);
-    callback key-move(dx: int, dy: int);
-    callback delete-selected();
-    callback auto-layout();
-    callback undo-layout();
-    // Ctrl+L and Ctrl+Z on the canvas; returns whether the key was used.
-    callback canvas-shortcut(text: string) -> bool;
+    // Every shortcut, toolbar tool and Outline command by its id (`commands.rs`, WF-PROD-12).
+    callback command(id: string);
     callback select-node(id: string);
+    // A click or Space on an Outline row, with the keys held.
+    callback pick-node(id: string, ctrl: bool, shift: bool);
 
     callback set-title(text: string);
     callback pick-machine(index: int);
@@ -273,7 +450,18 @@ export global Workflows {
     callback link-service(from: string, to: string, on: bool);
     callback set-permission(which: string, on: bool);
     callback run();
-    callback sudo-edited(text: string);
+    // Check only: the read-only checks of every step (a dry run).
+    callback check();
+    // The run bar's buttons.
+    callback bar-cancel();
+    callback bar-open-log();
+    callback bar-retry();
+    callback bar-run-changes();
+    callback bar-dismiss();
+    // A row of Recent runs: that run in a tab, read-only when it is over.
+    callback open-run(index: int);
+    // A row of "Before this can run" about a node: that node is selected.
+    callback check-picked(node: string);
     // Runs the read-only security check on the selected host now.
     callback posture-refresh();
     // Adds the module that sets this control right, connected to the selected host.
@@ -291,4 +479,116 @@ export global Workflows {
     callback watch-picked(index: int);
     // Adds a ready-made workflow ("vps_baseline") to the open one.
     callback add-template(id: string);
+
+    // workflow management (WF-PROD-17, -18, -19)
+    // The save chip beside the picker: a tone ("live" | "busy" | "attention") and its word
+    // ("Saved" | "Saving..." | "Not saved"). Retry shows while the tone is "attention".
+    in property <string> save-tone: "live";
+    in property <string> save-word: "Saved";
+    // The toolbar menu, filled when it opens.
+    in property <[WfManageItem]> manage-items;
+    // The dialog open over the page: "" | "rename" | "templates".
+    in property <string> dialog;
+    in-out property <string> rename-text;
+    // A plain sentence about the dialog's last action, in danger colour; "" when there is none.
+    in property <string> dialog-error;
+    // A template is being added; its buttons wait.
+    in property <bool> dialog-busy;
+    in property <[WfTemplate]> templates;
+    // The row the arrow keys are on.
+    in-out property <int> template-index;
+    // "Joins the selected host Fedora." | "Adds its own machine to the right of the nodes."
+    in property <string> template-target;
+    // A finished action in words ("Exported to ..."); dismissed by the user.
+    in property <string> note;
+    // What to do before the first run of an imported workflow, one sentence each.
+    in property <[string]> import-notes;
+
+    // The menu is about to open: Rust fills `manage-items` with each entry's reason.
+    callback manage-open();
+    callback manage(id: string);
+    callback save-retry();
+    callback rename-apply(text: string);
+    callback dialog-close();
+    // Adds a template to the open workflow / to a new workflow named after it.
+    callback template-add(id: string);
+    callback template-new(id: string);
+    callback note-dismiss();
+    callback import-note-dismiss(index: int);
+    // The user read this imported script file of the selected node.
+    callback script-reviewed(file: string);
+    callback param-reviewed(name: string);
+    // ---- canvas menu and frames (WF-PROD-14, WF-PROD-16, WF-PROD-20)
+    // Frames in drawing order (larger first), and the Outline rows: loose nodes, then each frame's
+    // heading with its nodes.
+    in property <[WfFrame]> frames;
+    in property <[WfOutlineItem]> outline;
+    // The selected frame for the inspector; empty id when none. Its title field shows
+    // `sel-frame-title`, set only when the selection changes, so typing keeps the cursor.
+    in property <WfFrame> sel-frame;
+    in property <string> sel-frame-title;
+    // The menu Rust built on the last `menu-open`, where to show it (pixels of the view that
+    // asked) and what it is for, for a screen reader ("Menu of Install Docker").
+    in property <[WfMenuItem]> menu-items;
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <string> menu-label;
+    // Builds the menu for a right click or the Menu key: `target` is "node", "frame" (with its
+    // id), "canvas" (the pointer at x, y; a connection there is the target) or "selection"
+    // (keyboard; x < 0 lets Rust place it beside the selection). A node not yet selected is
+    // selected first. Returns whether there is a menu to show.
+    callback menu-open(target: string, id: string, x: length, y: length) -> bool;
+    callback menu-run(id: string);
+    // A frame's title bar was pressed: Rust selects the frame and lifts it with what it holds;
+    // the drag runs in `WfCanvas` like a card drag and ends with `node-released`.
+    callback frame-pressed(id: string);
+    // A resize from handle (hx, hy) (-1 left/top, 1 right/bottom, 0 that axis stays) by
+    // (dx, dy) screen pixels, on the grid unless `free` (Alt held).
+    callback frame-resized(id: string, hx: int, hy: int, dx: length, dy: length, free: bool);
+    // A frame's title: `typing` in the inspector's field (one undo step per title), or set at
+    // once by a rename on the canvas.
+    callback frame-title(id: string, text: string, typing: bool);
+    callback frame-color(id: string, color: int);
+    // An Outline heading was clicked or got Enter or Space: its frame is selected.
+    callback pick-frame(id: string);
+    // ---- end of canvas menu and frames
+    // ---- node actions (WF-PROD-26, -27, -28, -29)
+    // Each card's action pill, in the order of `nodes`.
+    in property <[WfPill]> pills;
+    // The selected node's Actions section: its state as a word and a shape, why, and its
+    // actions packed into lines with a sentence for each that cannot be used.
+    in property <bool> actions-shown;
+    in property <string> action-state-tone;
+    in property <string> action-state;
+    in property <string> action-detail;
+    in property <[WfActionLine]> action-lines;
+    in property <[string]> action-reasons;
+    // Runs one action ("install" | "start" | "stop" | "restart" | "test") of a node; Rust asks
+    // first where the action needs it.
+    callback node-action(node: string, action: string);
+    // The sudo prompt (`Workflows.dialog == "sudo"`): the host it asks for, "Host 1 of 2" when
+    // several are asked in a row, and the line about how long it is kept. The typed text is
+    // handed over on submit and the field is emptied; no property holds it.
+    in property <string> sudo-host;
+    in property <string> sudo-step;
+    in property <string> sudo-note;
+    callback sudo-submit(text: string);
+    callback sudo-cancel();
+    // The hosts whose sudo password is remembered, in the workflow panel.
+    in property <[WfSudoHost]> sudo-hosts;
+    callback sudo-forget(host: string);
+    callback sudo-forget-all();
+    // The System section of a selected SSH host node (ADR-035).
+    in property <bool> system-shown;
+    in property <bool> system-busy;
+    in property <[WfFact]> system-rows;
+    // "Checked 2026-12-03 14:05. Read-only, as the signed-in user." | "Not checked yet. ..."
+    in property <string> system-state;
+    callback system-refresh();
+    // The Script section: one line per file that runs on the node's host ("apply.dnf.sh · dnf ·
+    // Bundled"), the warnings about edits passed over there, and a sentence about the host.
+    in property <[string]> script-lines;
+    in property <[string]> script-warnings;
+    in property <string> script-note;
+    // ---- end of node actions
 }

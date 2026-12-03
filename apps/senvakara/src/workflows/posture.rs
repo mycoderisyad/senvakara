@@ -128,7 +128,7 @@ impl App {
     pub(super) fn workflows_posture_refresh(self: &Rc<Self>) {
         let host = {
             let open = self.wf.open.borrow();
-            let selected = self.wf.selected.borrow();
+            let selected = self.workflows_selected();
             open.as_ref()
                 .and_then(|o| o.graph.node(&selected))
                 .and_then(host_of)
@@ -209,7 +209,7 @@ impl App {
         let Some(module) = control_info(control).and_then(|c| c.fix) else {
             return;
         };
-        let host_node = self.wf.selected.borrow().clone();
+        let host_node = self.workflows_selected();
         let existing = self.wf.open.borrow().as_ref().and_then(|o| {
             o.graph
                 .edges
@@ -238,6 +238,7 @@ impl App {
                 from: id.clone(),
                 to: host_node.clone(),
                 kind: EdgeKind::Target,
+                when: Default::default(),
             });
             added = id;
         });
@@ -255,14 +256,14 @@ impl App {
         let target = {
             let open = self.wf.open.borrow();
             let Some(o) = open.as_ref() else { return };
-            let selected = self.wf.selected.borrow();
+            let selected = self.workflows_selected();
             let hosts: Vec<&Node> = o
                 .graph
                 .nodes
                 .iter()
                 .filter(|n| n.module == "host.ssh")
                 .collect();
-            match hosts.iter().find(|n| n.id == *selected) {
+            match hosts.iter().find(|n| n.id == selected) {
                 Some(n) => Some(n.id.clone()),
                 None if hosts.len() == 1 => Some(hosts[0].id.clone()),
                 None => None,

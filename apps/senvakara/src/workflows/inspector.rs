@@ -4,10 +4,11 @@
 
 use std::rc::Rc;
 
-use senvakara_app::workflow::{Binding, EdgeKind, Executor, Node, ParamKind, SCRIPT_FILES};
+use senvakara_app::workflow::{Binding, EdgeKind, Node, ParamKind, COPY_FILES, SOURCE_INPUT};
 use senvakara_app::{Catalog, Workflow};
 use slint::{Model, ModelRc, SharedString, VecModel};
 
+use super::copy_node::HostPick;
 use super::edit;
 use super::view::{problems_by_node, title_of};
 use crate::{App, WfField, WfLink, WfProblem};
@@ -46,24 +47,10 @@ fn machine_choices(app: &App, module: &str) -> Vec<(Binding, String)> {
     out
 }
 
-/// Script files the inspector offers for a node.
-fn script_files(catalog: &Catalog, node: &Node) -> Vec<&'static str> {
-    let Some(m) = catalog.get(&node.module) else {
-        return Vec::new();
-    };
-    if m.manifest.executor != Executor::SshScript {
-        return Vec::new();
-    }
-    if m.manifest.user_scripts {
-        return vec!["apply.sh", "check.sh"];
-    }
-    SCRIPT_FILES
-        .into_iter()
-        .filter(|f| m.files.contains_key(*f))
-        .collect()
-}
-
-fn field_rows(catalog: &Catalog, node: &Node) -> Vec<WfField> {
+/// The settings of `node` as the inspector draws them. `hosts` are the SSH host nodes a `host_node`
+/// setting may name (WF-PROD-35) and `bound` says where a source path taken from an input comes
+/// from, "" when it holds its own value.
+fn field_rows(catalog: &Catalog, node: &Node, hosts: &HostPick, bound: &str) -> Vec<WfField> {
     let Some(m) = catalog.get(&node.module) else {
         return Vec::new();
     };
@@ -82,9 +69,20 @@ fn field_rows(catalog: &Catalog, node: &Node) -> Vec<WfField> {
                 ParamKind::Choice => "choice",
                 ParamKind::Multiline => "multiline",
                 ParamKind::Secret => "secret",
+                // A host node setting is picked among the workflow's other SSH host nodes.
+                ParamKind::HostNode => "choice",
                 _ => "text",
             };
-            let options: Vec<SharedString> = p.options.iter().map(|o| o.as_str().into()).collect();
+            let host_node = p.kind == ParamKind::HostNode;
+            let options: Vec<SharedString> = if host_node {
+                std::iter::once("Choose a host")
+                    .chain(hosts.choices.iter().map(|(_, label)| label.as_str()))
+                    .map(SharedString::from)
+                    .collect()
+            } else {
+                p.options.iter().map(|o| o.as_str().into()).collect()
+            };
+            let bindable = node.module == COPY_FILES && p.name == SOURCE_INPUT;
             // A secret shows only whether one is stored; its reference stays in Rust.
             let secret = p.kind == ParamKind::Secret;
             let stored = secret && text.starts_with("secret-");
@@ -94,20 +92,35 @@ fn field_rows(catalog: &Catalog, node: &Node) -> Vec<WfField> {
                 label: p.label.clone().into(),
                 kind: kind.into(),
                 checked: stored || value.and_then(|v| v.as_bool()).unwrap_or(false),
-                index: p
-                    .options
-                    .iter()
-                    .position(|o| *o == text)
-                    .map_or(0, |i| i as i32),
+                index: if host_node {
+                    hosts
+                        .choices
+                        .iter()
+                        .position(|(id, _)| *id == text)
+                        .map_or(0, |i| i as i32 + 1)
+                } else {
+                    p.options
+                        .iter()
+                        .position(|o| *o == text)
+                        .map_or(0, |i| i as i32)
+                },
                 options: ModelRc::new(VecModel::from(options)),
                 value: text.into(),
-                help: p.help.clone().unwrap_or_default().into(),
+                help: match (host_node, hosts.note.is_empty()) {
+                    (true, false) => hosts.note.clone(),
+                    _ => p.help.clone().unwrap_or_default(),
+                }
+                .into(),
                 browse: match (p.kind, &p.suffix) {
                     (ParamKind::Path, Some(_)) => "file",
                     (ParamKind::Path, None) => "folder",
                     _ => "",
                 }
                 .into(),
+                bindable,
+                bound: if bindable { bound } else { "" }.into(),
+                // An imported command waits for the user (ADR-040, amended 2026-12-04).
+                review: p.executes && super::review::param_pending(node, &p.name),
             }
         })
         .collect()
@@ -148,7 +161,7 @@ impl App {
     /// they do not hold (problems, connections, the card at the top).
     pub(super) fn workflows_fill_inspector(self: &Rc<Self>, fields: bool) {
         let catalog = senvakara_app::catalog();
-        let selected = self.wf.selected.borrow().clone();
+        let selected = self.workflows_selected();
         let open = self.wf.open.borrow();
         let Some(o) = open.as_ref() else { return };
         let perms = o.graph.permissions;
@@ -197,12 +210,17 @@ impl App {
                 v.set_allow_install(perms.install);
                 v.set_allow_network(perms.network);
             });
+            self.workflows_fill_sudo_hosts();
             return;
         };
         let module = catalog.get(&node.module);
         self.workflows_fill_security(&node);
         self.workflows_fill_service(&node);
         self.workflows_fill_repo(&node);
+        self.workflows_fill_system(&node);
+        self.workflows_fill_node_actions(&node);
+        self.workflows_fill_live(&node);
+        self.workflows_fill_io(&node);
         self.with_view(|v| {
             if let Some(row) = row {
                 v.set_sel(row);
@@ -232,23 +250,10 @@ impl App {
             .as_ref()
             .and_then(|b| choices.iter().position(|(c, _)| c == b))
             .map_or(0, |i| i as i32 + 1);
-        self.wf.fields.set_vec(field_rows(catalog, &node));
-        let files = script_files(catalog, &node);
-        let shown = self.wf.script.get().min(files.len().saturating_sub(1));
-        let (text, custom) = match files.get(shown) {
-            Some(f) => {
-                let edited = node.scripts.get(*f);
-                let bundled = module.and_then(|m| m.files.get(*f));
-                let user = module.is_some_and(|m| m.manifest.user_scripts);
-                (
-                    edited.or(bundled).cloned().unwrap_or_default(),
-                    edited.is_some() && !user,
-                )
-            }
-            None => (String::new(), false),
-        };
-        let script_names: Vec<SharedString> =
-            files.iter().map(|f| SharedString::from(*f)).collect();
+        let (hosts, bound) = self.workflows_field_extras(&node);
+        self.wf
+            .fields
+            .set_vec(field_rows(catalog, &node, &hosts, &bound));
         let (connect_ids, connect_names) = self.connect_choices(&node.id);
         *self.wf.connect_ids.borrow_mut() = connect_ids;
         self.with_view(|v| {
@@ -257,12 +262,9 @@ impl App {
             v.set_machine_label(label.into());
             v.set_machines(ModelRc::new(VecModel::from(names)));
             v.set_machine_index(index);
-            v.set_scripts(ModelRc::new(VecModel::from(script_names)));
-            v.set_script_index(shown as i32);
-            v.set_script_text(text.into());
-            v.set_script_custom(custom);
             v.set_connect_options(ModelRc::new(VecModel::from(connect_names)));
         });
+        self.workflows_fill_script(&node);
     }
 
     /// Other nodes, by title, for the "Connect to" picker: (ids, names after a first
@@ -325,7 +327,7 @@ impl App {
     }
 
     fn selected_node(&self) -> Option<String> {
-        let id = self.wf.selected.borrow().clone();
+        let id = self.workflows_selected();
         (!id.is_empty()).then_some(id)
     }
 
@@ -333,7 +335,10 @@ impl App {
         let Some(id) = self.selected_node() else {
             return;
         };
-        self.workflows_edit(|wf| edit::set_title(wf, &id, text));
+        // Typing in one field undoes as one step (WF-PROD-15).
+        self.workflows_edit_as(Some(&format!("title:{id}")), |wf| {
+            edit::set_title(wf, &id, text)
+        });
         self.workflows_refresh(false);
     }
 
@@ -353,7 +358,11 @@ impl App {
             .then(|| choices.get(index as usize - 1).map(|(b, _)| b.clone()))
             .flatten();
         self.workflows_edit(|wf| edit::set_binding(wf, &id, binding));
+        // A new host brings its system and its nodes' states (ADR-035, ADR-038).
+        self.workflows_facts_load();
+        self.workflows_palette();
         self.workflows_refresh(true);
+        self.workflows_health_auto(false);
     }
 
     pub(super) fn workflows_field_text(self: &Rc<Self>, name: &str, text: &str) {
@@ -374,7 +383,9 @@ impl App {
             Ok(n) if numeric => serde_json::json!(n),
             _ => serde_json::json!(text),
         };
-        self.workflows_edit(|wf| edit::set_param(wf, &id, name, value));
+        self.workflows_edit_as(Some(&format!("field:{id}:{name}")), |wf| {
+            edit::set_param(wf, &id, name, value)
+        });
         self.workflows_refresh(false);
     }
 
@@ -390,6 +401,30 @@ impl App {
         let Some(id) = self.selected_node() else {
             return;
         };
+        // A host node setting stores the id of the picked SSH host node; the first entry clears it.
+        let node = self
+            .wf
+            .open
+            .borrow()
+            .as_ref()
+            .and_then(|o| o.graph.node(&id).cloned());
+        let is_host_node = node
+            .as_ref()
+            .and_then(|n| senvakara_app::catalog().get(&n.module))
+            .and_then(|m| m.param(name))
+            .is_some_and(|p| p.kind == ParamKind::HostNode);
+        if let (true, Some(node)) = (is_host_node, node) {
+            let (pick, _) = self.workflows_field_extras(&node);
+            let chosen = usize::try_from(index)
+                .ok()
+                .and_then(|i| i.checked_sub(1))
+                .and_then(|i| pick.choices.get(i))
+                .map(|(host_node, _)| host_node.clone())
+                .unwrap_or_default();
+            self.workflows_edit(|wf| edit::set_param(wf, &id, name, serde_json::json!(chosen)));
+            self.workflows_refresh(true);
+            return;
+        }
         let option = self
             .wf
             .fields
@@ -445,56 +480,6 @@ impl App {
                 self.pick_folder(dialog, store);
             }
         }
-    }
-
-    pub(super) fn workflows_pick_script(self: &Rc<Self>, index: i32) {
-        self.wf.script.set(index.max(0) as usize);
-        self.workflows_fill_inspector(true);
-    }
-
-    fn shown_script(&self, id: &str) -> Option<&'static str> {
-        let open = self.wf.open.borrow();
-        let node = open.as_ref()?.graph.node(id)?;
-        let files = script_files(senvakara_app::catalog(), node);
-        files.get(self.wf.script.get()).copied()
-    }
-
-    pub(super) fn workflows_script_edited(self: &Rc<Self>, text: &str) {
-        let Some(id) = self.selected_node() else {
-            return;
-        };
-        let Some(file) = self.shown_script(&id) else {
-            return;
-        };
-        self.workflows_edit(|wf| edit::set_script(wf, senvakara_app::catalog(), &id, file, text));
-        let custom = {
-            let open = self.wf.open.borrow();
-            open.as_ref()
-                .and_then(|o| o.graph.node(&id))
-                .is_some_and(|n| {
-                    n.scripts.contains_key(file)
-                        && senvakara_app::catalog()
-                            .get(&n.module)
-                            .is_some_and(|m| !m.manifest.user_scripts)
-                })
-        };
-        self.with_view(|v| v.set_script_custom(custom));
-        self.workflows_refresh(false);
-    }
-
-    pub(super) fn workflows_script_reset(self: &Rc<Self>) {
-        let Some(id) = self.selected_node() else {
-            return;
-        };
-        let Some(file) = self.shown_script(&id) else {
-            return;
-        };
-        self.workflows_edit(|wf| {
-            if let Some(n) = wf.nodes.iter_mut().find(|n| n.id == id) {
-                n.scripts.remove(file);
-            }
-        });
-        self.workflows_refresh(true);
     }
 
     pub(super) fn workflows_link_remove(self: &Rc<Self>, from: &str, to: &str) {

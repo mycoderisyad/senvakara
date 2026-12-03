@@ -37,6 +37,7 @@ help = "Path inside the repository, for example compose.yaml or deploy/compose.y
 name = "command"
 label = "Build command"
 kind = "multiline"
+executes = true
 help = "Run with bash in the repository folder as root, only in command mode."
 
 [[params]]

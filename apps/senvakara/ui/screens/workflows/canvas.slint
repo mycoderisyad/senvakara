@@ -1,13 +1,34 @@
-// The workflow canvas (ADR-028). Every position and size arrives in screen pixels from Rust,
-// already multiplied by the zoom, because the software renderer cannot scale elements. Drag a
-// card to move it; drag from the handle on its right edge onto another card to connect them.
+// The workflow canvas (ADR-028, ADR-039). Every position and size arrives in screen pixels from
+// Rust, already multiplied by the zoom, because the software renderer cannot scale elements.
+// Drag a card to move it (with every selected card); drag on empty canvas to draw a marquee;
+// Space+drag, the middle button or the Hand tool pan; drag from the handle on a card's right
+// edge onto another card to connect them. Frames are drawn behind the connections and cards
+// (`frame.slint`). A right press, the Menu key or Shift+F10 opens the menu of what is under the
+// pointer or selected (`menu.slint`). Shortcuts are in `command-keys.slint`.
 
 import { Theme } from "../../theme.slint";
 import { Button } from "../../components/widgets.slint";
-import { Workflows } from "model.slint";
+import { WfCanvas, Workflows } from "model.slint";
 import { NodeCard } from "node-card.slint";
+import { CommandKeys } from "command-keys.slint";
+import { FrameBox } from "frame.slint";
+import { MenuPanel } from "menu.slint";
 
 export component WorkflowCanvas inherits Rectangle {
+    // Where the marquee started, in canvas pixels.
+    private property <length> start-x;
+    private property <length> start-y;
+    // A pan starts with a middle press, or a left press while Space is held or the Hand tool on.
+    private property <bool> panning-tool: WfCanvas.space-held || WfCanvas.hand;
+
+    // Rust builds the menu for what was pressed and says where; x < 0 places it beside the
+    // selection (Menu key, Shift+F10).
+    function open-menu(target: string, id: string, x: length, y: length) {
+        if Workflows.menu-open(target, id, x, y) {
+            menu.show();
+        }
+    }
+
     background: Theme.shell;
     clip: true;
 
@@ -21,47 +42,74 @@ export component WorkflowCanvas inherits Rectangle {
         Workflows.canvas-resized(self.width, self.height);
     }
 
-    keys := FocusScope {
-        key-pressed(event) => {
-            if event.modifiers.control {
-                return Workflows.canvas-shortcut(event.text) ? accept : reject;
-            }
-            if event.text == Key.Delete || event.text == Key.Backspace {
-                Workflows.delete-selected();
-                return accept;
-            }
-            if event.text == Key.LeftArrow {
-                Workflows.key-move(-1, 0);
-                return accept;
-            }
-            if event.text == Key.RightArrow {
-                Workflows.key-move(1, 0);
-                return accept;
-            }
-            if event.text == Key.UpArrow {
-                Workflows.key-move(0, -1);
-                return accept;
-            }
-            if event.text == Key.DownArrow {
-                Workflows.key-move(0, 1);
-                return accept;
-            }
-            reject
+    keys := CommandKeys {
+        pointer-in: area.has-hover;
+        pointer-x: area.mouse-x;
+        pointer-y: area.mouse-y;
+        menu-asked => {
+            root.open-menu("selection", "", -1px, -1px);
         }
     }
 
-    // Empty canvas: click clears the selection, drag pans, the wheel pans or (with Ctrl) zooms.
-    TouchArea {
-        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.default;
+    // Empty canvas: a left drag draws a marquee (Rust hit-tests it once, on release), a click
+    // selects the connection under the pointer or clears the selection, a pan follows the
+    // pointer, and the wheel pans or (with Ctrl) zooms.
+    area := TouchArea {
+        mouse-cursor: WfCanvas.gesture == "pan" ? MouseCursor.grabbing : root.panning-tool ? MouseCursor.grab : MouseCursor.default;
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {
                 keys.focus();
-                Workflows.canvas-pressed();
+                WfCanvas.hint-shown = false;
+                if event.button == PointerEventButton.middle || (event.button == PointerEventButton.left && root.panning-tool) {
+                    WfCanvas.gesture = "pan";
+                    Workflows.pan-start(self.mouse-x, self.mouse-y);
+                } else if event.button == PointerEventButton.left {
+                    WfCanvas.gesture = "marquee";
+                    WfCanvas.marquee-shown = false;
+                    root.start-x = self.mouse-x;
+                    root.start-y = self.mouse-y;
+                    WfCanvas.marquee-x = self.mouse-x;
+                    WfCanvas.marquee-y = self.mouse-y;
+                    WfCanvas.marquee-w = 0;
+                    WfCanvas.marquee-h = 0;
+                } else if event.button == PointerEventButton.right {
+                    root.open-menu("canvas", "", self.mouse-x, self.mouse-y);
+                }
+            } else if event.kind == PointerEventKind.up {
+                if WfCanvas.gesture == "marquee" && event.button == PointerEventButton.left {
+                    if WfCanvas.marquee-shown {
+                        Workflows.marquee-done(WfCanvas.marquee-x, WfCanvas.marquee-y, WfCanvas.marquee-w, WfCanvas.marquee-h, event.modifiers.shift, event.modifiers.control);
+                    } else {
+                        Workflows.canvas-clicked(self.mouse-x, self.mouse-y, event.modifiers.shift || event.modifiers.control);
+                    }
+                    WfCanvas.marquee-shown = false;
+                    WfCanvas.gesture = "";
+                } else if WfCanvas.gesture == "pan" {
+                    WfCanvas.gesture = "";
+                    Workflows.pan-end();
+                }
+                // A Space released while the pointer was busy elsewhere is never missed for long.
+                WfCanvas.space-held = false;
+            } else if event.kind == PointerEventKind.cancel {
+                if WfCanvas.gesture == "pan" {
+                    Workflows.pan-end();
+                }
+                WfCanvas.marquee-shown = false;
+                WfCanvas.gesture = "";
             }
         }
         moved => {
-            if self.pressed {
-                Workflows.canvas-panned(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+            if WfCanvas.gesture == "pan" {
+                Workflows.pan-to(self.mouse-x, self.mouse-y);
+            } else if WfCanvas.gesture == "marquee" {
+                WfCanvas.marquee-x = min(root.start-x, self.mouse-x);
+                WfCanvas.marquee-y = min(root.start-y, self.mouse-y);
+                WfCanvas.marquee-w = abs(self.mouse-x - root.start-x);
+                WfCanvas.marquee-h = abs(self.mouse-y - root.start-y);
+                // A few pixels of wobble are still a click.
+                if WfCanvas.marquee-w > 4px || WfCanvas.marquee-h > 4px {
+                    WfCanvas.marquee-shown = true;
+                }
             }
         }
         scroll-event(event) => {
@@ -88,52 +136,75 @@ export component WorkflowCanvas inherits Rectangle {
         background: Theme.ground;
     }
 
-    // Each connection's box holds the piece of its curve inside the canvas, cut by Rust.
-    for edge in Workflows.edges: Rectangle {
+    // Frames, larger first, behind the connections and cards; only their title bars take the
+    // pointer (WF-PROD-16).
+    for frame in Workflows.frames: FrameBox {
+        frame: frame;
+        zoom: Workflows.zoom;
+        grabbed => {
+            keys.focus();
+        }
+        menu-asked(x, y) => {
+            root.open-menu("frame", frame.id, x, y);
+        }
+    }
+
+    // Each connection is one Path placed on the box that holds the piece of its curve inside
+    // the canvas (cut by Rust), with no wrapper item, so a moved curve touches one item
+    // (WF-PROD-10). Slint fixes a Path's dash pattern at compile time, so each pattern has its
+    // own list: "runs on" links dashed, so they read as placement, not order; order links
+    // solid; and over them a service that was not running at its last check, dotted as well as
+    // coloured so it never rests on colour alone (WF-IMPL-09). Every Path takes Rust's
+    // coordinates as they are (`fit: preserve`): the default (contain) shrinks a thin box's
+    // curve to fit the stroke inside it, so a straight link fell short of its ports.
+    for edge in Workflows.run-on-edges: Path {
         x: edge.x;
         y: edge.y;
         width: edge.w;
         height: edge.h;
+        fit: ImageFit.preserve;
+        commands: edge.commands;
+        stroke: Theme.hairline-strong;
+        stroke-width: 1.5px;
+        stroke-dash-array: [6px, 4px];
+        stroke-dash-offset: edge.dash;
+    }
 
-        // "Runs on" links are dashed so they read as placement, not order.
-        if edge.kind == "target": Path {
-            width: 100%;
-            height: 100%;
-            // Rust's coordinates as they are: the default (contain) shrinks a thin box's
-            // curve to fit the stroke inside it, so a straight link fell short of its ports.
-            fit: ImageFit.preserve;
-            commands: edge.commands;
-            stroke: Theme.hairline-strong;
-            stroke-width: 1.5px;
-            stroke-dash-array: [6px, 4px];
-            stroke-dash-offset: edge.dash;
-        }
+    for edge in Workflows.order-edges: Path {
+        x: edge.x;
+        y: edge.y;
+        width: edge.w;
+        height: edge.h;
+        fit: ImageFit.preserve;
+        commands: edge.commands;
+        stroke: edge.kind == "depends_on" ? Theme.info : Theme.text-faint;
+        stroke-width: 2px;
+    }
 
-        if edge.kind != "target" && !edge.down: Path {
-            width: 100%;
-            height: 100%;
-            // Rust's coordinates as they are: the default (contain) shrinks a thin box's
-            // curve to fit the stroke inside it, so a straight link fell short of its ports.
-            fit: ImageFit.preserve;
-            commands: edge.commands;
-            stroke: edge.kind == "depends_on" ? Theme.info : Theme.text-faint;
-            stroke-width: 2px;
-        }
+    for edge in Workflows.down-edges: Path {
+        x: edge.x;
+        y: edge.y;
+        width: edge.w;
+        height: edge.h;
+        fit: ImageFit.preserve;
+        commands: edge.commands;
+        stroke: Theme.warning;
+        stroke-width: 2px;
+        stroke-dash-array: [2px, 4px];
+        stroke-dash-offset: edge.dash;
+    }
 
-        // A service that was not running at its last check: dotted as well as coloured, so
-        // it never rests on colour alone (WF-IMPL-09).
-        if edge.down: Path {
-            width: 100%;
-            height: 100%;
-            // Rust's coordinates as they are: the default (contain) shrinks a thin box's
-            // curve to fit the stroke inside it, so a straight link fell short of its ports.
-            fit: ImageFit.preserve;
-            commands: edge.commands;
-            stroke: Theme.warning;
-            stroke-width: 2px;
-            stroke-dash-array: [2px, 4px];
-            stroke-dash-offset: edge.dash;
-        }
+    // The selected connection: drawn again over the others, wider as well as in the accent, so
+    // the selection does not rest on colour alone. Delete removes it.
+    if Workflows.sel-edge.commands != "": Path {
+        x: Workflows.sel-edge.x;
+        y: Workflows.sel-edge.y;
+        width: Workflows.sel-edge.w;
+        height: Workflows.sel-edge.h;
+        fit: ImageFit.preserve;
+        commands: Workflows.sel-edge.commands;
+        stroke: Theme.accent;
+        stroke-width: 4px;
     }
 
     if Workflows.preview.commands != "": Path {
@@ -147,18 +218,44 @@ export component WorkflowCanvas inherits Rectangle {
         stroke-width: 2px;
     }
 
-    for node in Workflows.nodes: NodeCard {
+    for node[index] in Workflows.nodes: NodeCard {
         node: node;
         zoom: Workflows.zoom;
+        // node actions: the card's pill, kept beside the nodes in the same order.
+        pill: Workflows.pills[index];
         grabbed => {
             keys.focus();
         }
+        menu-asked(x, y) => {
+            root.open-menu("node", node.id, x, y);
+        }
+    }
+
+    // The marquee: a thin accent outline over a faint wash, over the cards it touches.
+    if WfCanvas.marquee-shown: Rectangle {
+        x: WfCanvas.marquee-x;
+        y: WfCanvas.marquee-y;
+        width: WfCanvas.marquee-w;
+        height: WfCanvas.marquee-h;
+        background: Theme.accent.with-alpha(0.08);
+        border-width: 1px;
+        border-color: Theme.accent;
+    }
+
+    // How to select and pan since drag-to-pan became the marquee (ADR-039), until the first
+    // press on the canvas in this session.
+    if WfCanvas.hint-shown: Text {
+        x: Theme.space-3;
+        y: parent.height - self.height - Theme.space-3;
+        text: "Drag to select · Space+drag or middle button to pan";
+        color: Theme.text-muted;
+        font-size: Theme.text-small;
     }
 
     // Canvas tools, over the cards in the top-right corner (the page toolbar is full at 1280 px).
-    // Auto layout arranges the cards by run order, one lane per machine (Ctrl+L); Undo layout
-    // puts them back until another change is made (Ctrl+Z) (WF-IMPL-12).
-    if !Workflows.empty: Rectangle {
+    // The Hand tool (H) makes a left drag pan; Undo (Ctrl+Z) and Redo (Ctrl+Y) step through
+    // every change; Auto layout (Ctrl+L) arranges the cards by run order, one lane per machine.
+    Rectangle {
         x: parent.width - self.width - Theme.space-3;
         y: Theme.space-3;
         width: tools.preferred-width;
@@ -171,21 +268,65 @@ export component WorkflowCanvas inherits Rectangle {
         tools := HorizontalLayout {
             padding: Theme.space-1;
             spacing: Theme.space-1;
+            // On: filled and named "Hand tool on", so the state is a word as well as a shape.
             Button {
-                text: "Auto layout";
-                kind: "ghost";
+                text: WfCanvas.hand ? "Hand tool on" : "Hand tool";
+                kind: WfCanvas.hand ? "secondary" : "ghost";
                 clicked => {
-                    Workflows.auto-layout();
+                    Workflows.command("hand");
                     keys.focus();
                 }
             }
-            if Workflows.layout-undo: Button {
-                text: "Undo layout";
+            Button {
+                text: "Undo";
                 kind: "ghost";
+                enabled: Workflows.undo-reason == "";
+                reason: Workflows.undo-reason;
                 clicked => {
-                    Workflows.undo-layout();
+                    Workflows.command("undo");
                     keys.focus();
                 }
+            }
+            Button {
+                text: "Redo";
+                kind: "ghost";
+                enabled: Workflows.redo-reason == "";
+                reason: Workflows.redo-reason;
+                clicked => {
+                    Workflows.command("redo");
+                    keys.focus();
+                }
+            }
+            if !Workflows.empty: Button {
+                text: "Auto layout";
+                kind: "ghost";
+                clicked => {
+                    Workflows.command("auto-layout");
+                    keys.focus();
+                }
+            }
+        }
+    }
+
+    // The menu (WF-PROD-14), kept inside the canvas.
+    menu := PopupWindow {
+        x: Math.max(0px, Math.min(Workflows.menu-x, root.width - panel.width - Theme.space-2));
+        y: Math.max(0px, Math.min(Workflows.menu-y, root.height - panel.height - Theme.space-2));
+        width: panel.width;
+        height: panel.height;
+        close-policy: close-on-click-outside;
+
+        // The canvas takes the focus back before the pop-up closes (closing destroys this
+        // panel and drops whatever its handler does after that).
+        panel := MenuPanel {
+            run(id) => {
+                Workflows.menu-run(id);
+                keys.focus();
+                menu.close();
+            }
+            dismissed => {
+                keys.focus();
+                menu.close();
             }
         }
     }

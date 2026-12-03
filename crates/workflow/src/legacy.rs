@@ -59,6 +59,7 @@ pub fn from_recipe(
             route_id: r.to_string(),
         }),
         scripts: BTreeMap::new(),
+        ..Default::default()
     });
     for (i, step) in steps.iter().enumerate() {
         let module =
@@ -78,17 +79,20 @@ pub fn from_recipe(
             params,
             binding: None,
             scripts: BTreeMap::new(),
+            ..Default::default()
         });
         wf.edges.push(Edge {
             from: id.clone(),
             to: "device".into(),
             kind: EdgeKind::Target,
+            when: Default::default(),
         });
         if i > 0 {
             wf.edges.push(Edge {
                 from: format!("step-{i}"),
                 to: id,
                 kind: EdgeKind::After,
+                when: Default::default(),
             });
         }
     }

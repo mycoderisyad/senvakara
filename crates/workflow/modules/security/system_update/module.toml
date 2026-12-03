@@ -1,10 +1,11 @@
 id = "security.system_update"
 name = "System update"
 category = "security"
-summary = "Refreshes the package lists and installs every pending update with apt, keeping your edited config files. Never moves to a new release."
-version = 1
+icon = "own:update"
+summary = "Refreshes the package lists and installs every pending update with apt (dnf on Fedora and the RHEL family), keeping your edited config files. Never moves to a new release."
+version = 2
 executor = "ssh_script"
-os = ["debian>=12", "ubuntu>=22.04"]
+os = ["debian>=12", "ubuntu>=22.04", "fedora>=41", "rocky>=9", "almalinux>=9", "rhel>=9"]
 needs = ["root", "install"]
 timeout_secs = 3600
 docs_url = "https://manpages.debian.org/bookworm/apt/apt-get.8.en.html"
@@ -14,4 +15,4 @@ name = "full_upgrade"
 label = "Allow updates that add or remove packages (full upgrade)"
 kind = "bool"
 default = true
-help = "On: apt-get dist-upgrade, which also installs new dependencies such as a new kernel package. Off: apt-get upgrade, which holds those updates back."
+help = "On: apt-get dist-upgrade, which also installs new dependencies such as a new kernel package. Off: apt-get upgrade, which holds those updates back. Has no effect with dnf, which always installs the new dependencies an update needs."

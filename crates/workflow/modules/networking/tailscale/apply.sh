@@ -1,18 +1,14 @@
-# Add Tailscale's apt repository (key checked against its fingerprint), install tailscale
-# and keep tailscaled running. Signed out with an auth key: `tailscale up` reads the key
-# from a root-only temporary file (`--auth-key=file:`), so it never appears in argv.
-# Signed out without a key: stop there and say how to sign in by hand. Signed in: bring
-# the machine name, subnet routes and Tailscale SSH in line with `tailscale set`.
-# Never sets an exit node, advertises nothing and adds no firewall rule of its own.
+# The guarded part (ADR-031, amended 2026-12-04): prepare.sh already installed tailscale
+# and started tailscaled. Signed out with an auth key: `tailscale up` reads the key from a
+# root-only temporary file (`--auth-key=file:`), so it never appears in argv. Signed out
+# without a key: stop there and say how to sign in by hand. Signed in: bring the machine
+# name, subnet routes and Tailscale SSH in line with `tailscale set`. Never sets an exit
+# node, advertises nothing and adds no firewall rule of its own.
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 authkey="${SV_AUTH_KEY:-}"
 name="${SV_HOSTNAME:-}"
 routes=false; [ "${SV_ACCEPT_ROUTES:-0}" = 1 ] && routes=true
 tsssh=false; [ "${SV_SSH:-0}" = 1 ] && tsssh=true
-lock=(-o DPkg::Lock::Timeout=300)
-fpr=2596A99EAAB33821893C0A79458CA832957F5868
-key=/etc/apt/keyrings/tailscale.gpg
-src=/etc/apt/sources.list.d/tailscale.sources
 . /etc/os-release
 
 case "$ID" in
@@ -61,52 +57,11 @@ if [ "$(pref LoggedOut)" != false ]; then
   done
 fi
 
-apt-get -q "${lock[@]}" update
-apt-get -y -q "${lock[@]}" install ca-certificates curl gpg
-
-install -m 0755 -d /etc/apt/keyrings
-if [ ! -s "$key" ]; then
-  tmp=$(mktemp)
-  curl -fsSL "https://pkgs.tailscale.com/stable/$ID/$VERSION_CODENAME.noarmor.gpg" -o "$tmp"
-  fprs=$(gpg --show-keys --with-colons "$tmp" 2>/dev/null || true)
-  if ! grep -q "^fpr:::::::::$fpr:" <<<"$fprs"; then
-    rm -f "$tmp"
-    echo "The downloaded Tailscale key does not have the expected fingerprint."
-    exit 1
-  fi
-  install -m 0644 "$tmp" "$key"
-  rm -f "$tmp"
+# prepare.sh installed tailscale and started tailscaled before the guard.
+if ! command -v tailscale >/dev/null 2>&1 || ! systemctl is-active --quiet tailscaled; then
+  echo "tailscale is not installed or tailscaled does not run; prepare.sh did not finish, so nothing was changed."
+  exit 1
 fi
-
-tmp=$(mktemp)
-{
-  echo "Types: deb"
-  echo "URIs: https://pkgs.tailscale.com/stable/$ID"
-  echo "Suites: $VERSION_CODENAME"
-  echo "Components: main"
-  echo "Signed-By: $key"
-} >"$tmp"
-if [ "$(cat "$src" 2>/dev/null)" != "$(cat "$tmp")" ]; then
-  install -m 0644 "$tmp" "$src"
-fi
-rm -f "$tmp"
-
-# The one-line tailscale.list from Tailscale's own instructions lists the same repository.
-legacy=/etc/apt/sources.list.d/tailscale.list
-if [ -f "$legacy" ]; then
-  lines=$(grep -vE '^[[:space:]]*(#|$)' "$legacy" || true)
-  others=$(printf '%s\n' "$lines" | grep -v 'pkgs\.tailscale\.com' | grep -c . || true)
-  if [ "$others" = 0 ]; then
-    mv -f "$legacy" "$legacy.senvakara-replaced"
-    echo "Moved the older $legacy (same repository) to $legacy.senvakara-replaced; $src replaces it."
-  else
-    echo "$legacy also lists other repositories, so it was left as it is."
-  fi
-fi
-
-apt-get -q "${lock[@]}" update
-apt-get -y -q "${lock[@]}" install tailscale
-systemctl enable --now tailscaled
 
 prefs=""
 for _ in $(seq 1 15); do

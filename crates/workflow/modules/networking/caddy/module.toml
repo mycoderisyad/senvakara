@@ -2,7 +2,7 @@ id = "networking.caddy"
 name = "Caddy web server"
 category = "networking"
 summary = "Installs Caddy from its official apt repository and keeps it running. Optionally reverse-proxies one domain to a local app with automatic HTTPS. Allow ports 80/tcp and 443/tcp in the firewall node yourself."
-version = 1
+version = 3
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install", "network"]
@@ -21,3 +21,8 @@ label = "Proxy to (host:port)"
 kind = "text"
 max_len = 80
 help = "For example 127.0.0.1:3001. Used only when a domain is set."
+
+[service]
+kind = "systemd"
+unit = "caddy"
+details = ["service", "journal", "res"]

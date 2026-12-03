@@ -14,7 +14,10 @@ import { RunView, Run, RunStep } from "components/run-view.slint";
 import { PaletteOverlay, Palette, PaletteItem } from "components/palette.slint";
 import { Launcher, LaunchItem } from "components/new-tab.slint";
 import { Settings } from "screens/settings.slint";
-import { GithubAccount, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl } from "screens/workflows.slint";
+import { GithubAccount, WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl } from "screens/workflows.slint";
+import { WfManageItem, WfTemplate, RenameDialog, TemplatesDialog } from "screens/workflows.slint";
+import { SudoDialog } from "screens/workflows/sudo-dialog.slint";
+import { WfLive } from "screens/workflows/live-model.slint";
 import { HomeScreen, Nav } from "screens/home.slint";
 import { Confirm, ConfirmDialog } from "components/dialogs.slint";
 import { DeviceTools } from "components/device-panel.slint";
@@ -24,7 +27,12 @@ import { ChipItem, ChipRow } from "components/widgets.slint";
 import { Jobs, JobItem } from "components/jobs.slint";
 import { Inventory, HostItem, HostGroup, DeviceItem, Action, KeyValue, Meter, PathItem, VpnHint } from "data.slint";
 
-export { Mirror, MirrorData, Logcat, LogLine, LogcatData, Confirm, Theme, Term, TermRun, TermRow, TermData, TabInfo, Nav, Inventory, HostItem, DeviceItem, Action, KeyValue, Meter, DeviceTools, Jobs, JobItem, Wireless, WirelessService, WirelessNote, HostForm, NetPaths, PathItem, VpnHint, Files, FileRow, FileSide, FileCrumb, FilePlace, FilesData, Desktop, DesktopData, PanelView, Workspaces, WorkspaceItem, SlotView, Run, RunStep, Palette, PaletteItem, Settings, HostGroup, KeyChoice, Keychain, KeyItem, ChipItem, ChipRow, Launcher, LaunchItem, GithubAccount, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl }
+export { Mirror, MirrorData, Logcat, LogLine, LogcatData, Confirm, Theme, Term, TermRun, TermRow, TermData, TabInfo, Nav, Inventory, HostItem, DeviceItem, Action, KeyValue, Meter, DeviceTools, Jobs, JobItem, Wireless, WirelessService, WirelessNote, HostForm, NetPaths, PathItem, VpnHint, Files, FileRow, FileSide, FileCrumb, FilePlace, FilesData, Desktop, DesktopData, PanelView, Workspaces, WorkspaceItem, SlotView, Run, RunStep, Palette, PaletteItem, Settings, HostGroup, KeyChoice, Keychain, KeyItem, ChipItem, ChipRow, Launcher, LaunchItem, GithubAccount, WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl }
+
+// workflow management (WF-PROD-17, -18, -19)
+export { WfManageItem, WfTemplate }
+// contextual monitoring and values between nodes (WF-PROD-33, -34)
+export { WfLive }
 
 export global Shell {
     in property <[TabInfo]> tabs;
@@ -53,7 +61,10 @@ export component MainWindow inherits Window {
     background: Theme.ground;
     preferred-width: 1280px;
     preferred-height: 800px;
-    min-width: 900px;
+    // The Workflows page cannot shrink its toolbar below `Theme.workflows-room`, so while it is the
+    // section the window may not go narrower than that plus the sidebar. Slint grows the window
+    // to meet a new minimum. Bound to the section and the sidebar only, never to a layout result.
+    min-width: Nav.section == "workflows" ? Math.max(900px, Theme.workflows-room + (Nav.sidebar-collapsed ? Theme.sidebar-rail : Theme.sidebar-width)) : 900px;
     min-height: 560px;
     default-font-family: Theme.sans;
     default-font-size: Theme.text-body;
@@ -69,7 +80,7 @@ export component MainWindow inherits Window {
 
     // An overlay that closes, or a session view that goes away, leaves nothing focused; the
     // window shortcuts would then stop working. The shell takes the keyboard back.
-    private property <bool> overlay: Confirm.open || Palette.open || Wireless.open;
+    private property <bool> overlay: Confirm.open || Palette.open || Wireless.open || Workflows.dialog != "";
     private property <string> shown: Shell.active-tab + Shell.active-kind;
     forward-focus: keys;
 
@@ -131,6 +142,13 @@ export component MainWindow inherits Window {
         }
 
         if Wireless.open: WirelessDialog { }
+
+        if Workflows.dialog == "rename": RenameDialog { }
+
+        if Workflows.dialog == "templates": TemplatesDialog { }
+
+        // node actions: the sudo password prompt (ADR-037).
+        if Workflows.dialog == "sudo": SudoDialog { }
 
         if Palette.open: PaletteOverlay { }
 

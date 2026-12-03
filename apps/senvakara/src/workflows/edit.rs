@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use senvakara_app::workflow::{Binding, Edge, EdgeKind, Node};
+use senvakara_app::workflow::{param_mark, Binding, Edge, EdgeKind, Node};
 use senvakara_app::{Catalog, Workflow};
 
 use super::repo::needs_no_machine;
@@ -33,6 +33,7 @@ pub fn add_node(wf: &mut Workflow, module: &str, x: f32, y: f32) -> String {
             None
         },
         scripts: Default::default(),
+        ..Default::default()
     });
     id
 }
@@ -116,6 +117,7 @@ pub fn connect(wf: &mut Workflow, catalog: &Catalog, from: &str, to: &str) -> Re
                 from: action.to_string(),
                 to: anchor.to_string(),
                 kind: EdgeKind::Target,
+                when: Default::default(),
             }
         }
         (false, false) => {
@@ -133,6 +135,7 @@ pub fn connect(wf: &mut Workflow, catalog: &Catalog, from: &str, to: &str) -> Re
                 from: from.to_string(),
                 to: to.to_string(),
                 kind: EdgeKind::After,
+                when: Default::default(),
             }
         }
     };
@@ -172,6 +175,8 @@ pub fn set_param(wf: &mut Workflow, id: &str, name: &str, value: serde_json::Val
     } else {
         n.params.insert(name.to_string(), value);
     }
+    // A command typed by hand is the user's own, not the imported one (ADR-040).
+    n.unreviewed.remove(&param_mark(name));
 }
 
 pub fn set_title(wf: &mut Workflow, id: &str, title: &str) {
@@ -202,8 +207,18 @@ pub fn set_script(wf: &mut Workflow, catalog: &Catalog, id: &str, file: &str, te
         .is_some_and(|m| m.manifest.user_scripts);
     if Some(text.as_str()) == bundled || (!user_scripts && text.trim().is_empty()) {
         n.scripts.remove(file);
+        // Nothing of the import is left to review in this file.
+        n.unreviewed.remove(file);
     } else {
         n.scripts.insert(file.to_string(), text);
+    }
+}
+
+/// Puts back the bundled `file` of node `id`: the node's edit and any unreviewed mark on it go.
+pub fn reset_script(wf: &mut Workflow, id: &str, file: &str) {
+    if let Some(n) = wf.nodes.iter_mut().find(|n| n.id == id) {
+        n.scripts.remove(file);
+        n.unreviewed.remove(file);
     }
 }
 
@@ -320,6 +335,25 @@ mod tests {
         assert!(wf.node("n2").unwrap().params.is_empty());
         set_title(&mut wf, "n2", "  Install tools  ");
         assert_eq!(wf.node("n2").unwrap().title, "Install tools");
+    }
+
+    #[test]
+    fn restoring_a_bundled_script_drops_its_review_mark() {
+        let c = catalog();
+        let mut wf = Workflow::default();
+        let id = add_node(&mut wf, "database.redis", 0.0, 0.0);
+        let bundled = c.get("database.redis").unwrap().files["apply.sh"].clone();
+        for file in ["apply.sh", "check.sh"] {
+            let n = wf.nodes.iter_mut().find(|n| n.id == id).unwrap();
+            n.scripts.insert(file.into(), "echo imported".into());
+            n.unreviewed.insert(file.into());
+        }
+        // Typed back to the bundled text, and reset with the button.
+        set_script(&mut wf, &c, &id, "apply.sh", &bundled);
+        reset_script(&mut wf, &id, "check.sh");
+        let n = wf.node(&id).unwrap();
+        assert!(n.scripts.is_empty());
+        assert!(n.unreviewed.is_empty(), "{:?}", n.unreviewed);
     }
 
     #[test]

@@ -22,6 +22,7 @@ component LinkRow inherits HorizontalLayout {
             wrap: word-wrap;
         }
         if link.orders: CheckBox {
+            wrap: true;
             text: "Uses its service";
             checked: link.uses-service;
             toggled(on) => {

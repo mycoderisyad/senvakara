@@ -66,6 +66,7 @@ fn node(id: &str, module: &str, params: serde_json::Value) -> Node {
         params: serde_json::from_value(params).unwrap_or_default(),
         binding: None,
         scripts: BTreeMap::new(),
+        ..Default::default()
     }
 }
 
@@ -89,12 +90,14 @@ fn graph(host_id: &str, actions: Vec<Node>) -> Workflow {
             from: a.id.clone(),
             to: "host".into(),
             kind: EdgeKind::Target,
+            when: Default::default(),
         });
         if i > 0 {
             wf.edges.push(Edge {
                 from: actions[i - 1].id.clone(),
                 to: a.id.clone(),
                 kind: EdgeKind::After,
+                when: Default::default(),
             });
         }
     }

@@ -1,0 +1,161 @@
+// Managing a workflow (WF-PROD-17, -18, -19): the save chip beside the picker, the "More" menu,
+// the line that says what an export or an import did, and the notes of an imported workflow.
+
+import { Theme } from "../../theme.slint";
+import { IconButton } from "../../components/controls.slint";
+import { Button, MenuRow, Notice, StatusMark, ToolButton } from "../../components/widgets.slint";
+import { Workflows } from "model.slint";
+import { Section } from "inspector/parts.slint";
+
+// A shape plus a word for the state of the last save; Retry shows only when it failed. A fixed
+// cell for the word, so the toolbar does not shift when "Saved" becomes "Saving...". `compact`
+// (a narrow page) keeps the shape alone; the word stays in the accessible label, and a failed
+// save is then retried by pressing the shape itself, since Retry has no room beside it.
+export component SaveChip inherits Rectangle {
+    in property <bool> compact;
+    private property <bool> failed: Workflows.save-tone == "attention";
+
+    horizontal-stretch: 0;
+    height: Theme.row;
+    min-width: root.compact ? 28px : row.min-width;
+    preferred-width: root.compact ? 28px : row.preferred-width;
+    accessible-role: text;
+    accessible-label: Workflows.save-word;
+
+    if root.compact && root.failed: Rectangle {
+        accessible-role: button;
+        accessible-label: "Retry saving. " + Workflows.save-word;
+        accessible-action-default => {
+            Workflows.save-retry();
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Workflows.save-retry();
+            }
+        }
+    }
+
+    if root.compact: HorizontalLayout {
+        alignment: center;
+        StatusMark {
+            tone: Workflows.save-tone;
+            text: "";
+            spacing: 0px;
+        }
+    }
+
+    row := HorizontalLayout {
+        spacing: Theme.space-1;
+        if !root.compact: StatusMark {
+            width: 82px;
+            alignment: start;
+            tone: Workflows.save-tone;
+            text: Workflows.save-word;
+        }
+
+        if !root.compact && root.failed: Button {
+            text: "Retry";
+            kind: "ghost";
+            clicked => {
+                Workflows.save-retry();
+            }
+        }
+    }
+}
+
+// The "More" button and the pop-up it opens. Rust fills the entries, each with the reason it
+// cannot be used, when the button is pressed.
+export component ManageMenu inherits Rectangle {
+    width: Theme.row;
+    height: Theme.row;
+    horizontal-stretch: 0;
+
+    ToolButton {
+        width: parent.width;
+        icon: @image-url("../../icons/more.svg");
+        label: "Workflow menu";
+        filled: true;
+        clicked => {
+            Workflows.manage-open();
+            menu.show();
+        }
+    }
+
+    // Closes on any click, also on its own row.
+    menu := PopupWindow {
+        x: 0;
+        y: parent.height + Theme.space-1;
+        width: 270px;
+
+        Rectangle {
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.hairline-strong;
+            background: Theme.surface;
+            drop-shadow-blur: 30px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000059;
+
+            VerticalLayout {
+                padding: Theme.space-1;
+                spacing: 2px;
+                for item in Workflows.manage-items: MenuRow {
+                    icon: item.id == "rename" ? @image-url("../../icons/edit.svg") : item.id == "duplicate" ? @image-url("../../icons/file.svg") : item.id == "templates" ? @image-url("../../icons/layout.svg") : item.id == "import" ? @image-url("../../icons/import.svg") : item.id == "export" ? @image-url("../../icons/up.svg") : @image-url("../../icons/trash.svg");
+                    title: item.label;
+                    detail: item.reason;
+                    enabled: item.reason == "";
+                    danger: item.danger;
+                    activated => {
+                        Workflows.manage(item.id);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// What an export or import did, until the user dismisses it.
+export component NoteBar inherits HorizontalLayout {
+    spacing: Theme.space-2;
+
+    Notice {
+        horizontal-stretch: 1;
+        kind: "success";
+        text: Workflows.note;
+    }
+
+    IconButton {
+        size: Theme.row;
+        icon: @image-url("../../icons/close.svg");
+        label: "Dismiss this message";
+        clicked => {
+            Workflows.note-dismiss();
+        }
+    }
+}
+
+// What to do before the first run of an imported workflow: choose a host, review scripts, grant
+// permissions. Each note goes away when the user dismisses it.
+export component ImportNotes inherits Section {
+    title: "After importing";
+
+    for note[index] in Workflows.import-notes: HorizontalLayout {
+        spacing: Theme.space-2;
+        Notice {
+            horizontal-stretch: 1;
+            kind: "info";
+            text: note;
+        }
+
+        IconButton {
+            size: Theme.control-small;
+            icon: @image-url("../../icons/close.svg");
+            label: "Dismiss note: " + note;
+            clicked => {
+                Workflows.import-note-dismiss(index);
+            }
+        }
+    }
+}

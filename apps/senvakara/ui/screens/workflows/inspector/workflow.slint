@@ -1,5 +1,6 @@
-// The sections of the workflow-level panel, shown when no node is selected: its name, the sudo
-// password for the next run, what it is allowed to do, what to fix before a run and the recent runs.
+// The sections of the workflow-level panel, shown when no node is selected: its name, what stopped
+// the last run that was asked for (its preflight), what it is allowed to do, what to fix before a
+// run and the recent runs. A sudo password is asked for in a prompt when a run starts (ADR-037).
 
 import { Theme } from "../../../theme.slint";
 import { CheckBox, Hint, Labeled, StatusMark, TextField } from "../../../components/widgets.slint";
@@ -23,27 +24,10 @@ export component WorkflowSection inherits Section {
     }
 }
 
-export component SudoSection inherits Section {
-    title: "Run as root";
-    Labeled {
-        label: "Sudo password for this run";
-        TextField {
-            label: "Sudo password for this run";
-            secret: true;
-            text <=> Workflows.sudo-text;
-            edited(text) => {
-                Workflows.sudo-edited(text);
-            }
-        }
-    }
-    Hint {
-        text: "Kept in memory for the next run only and sent to sudo on each host; never saved or shown in the log.";
-    }
-}
-
 export component PermissionsSection inherits Section {
     title: "Allowed to";
     CheckBox {
+        wrap: true;
         text: "Run as root (sudo)";
         checked: Workflows.allow-root;
         toggled(on) => {
@@ -51,6 +35,7 @@ export component PermissionsSection inherits Section {
         }
     }
     CheckBox {
+        wrap: true;
         text: "Run shell commands";
         checked: Workflows.allow-shell;
         toggled(on) => {
@@ -58,6 +43,7 @@ export component PermissionsSection inherits Section {
         }
     }
     CheckBox {
+        wrap: true;
         text: "Install or uninstall";
         checked: Workflows.allow-install;
         toggled(on) => {
@@ -65,6 +51,7 @@ export component PermissionsSection inherits Section {
         }
     }
     CheckBox {
+        wrap: true;
         text: "Change network and SSH settings";
         checked: Workflows.allow-network;
         toggled(on) => {
@@ -86,28 +73,104 @@ export component ReadySection inherits Section {
     }
 }
 
-export component RunsSection inherits Section {
-    title: "Recent runs";
-    for r in Workflows.runs: VerticalLayout {
-        spacing: 2px;
-        HorizontalLayout {
-            spacing: Theme.space-2;
-            Text {
-                horizontal-stretch: 1;
-                text: r.when;
-                color: Theme.text;
-                font-size: Theme.text-small;
-            }
-            StatusMark {
-                tone: r.tone;
-                text: r.state-text;
+// What the preflight of the last run that was asked for found that stops it (WF-PROD-23). A row
+// about a node selects that node.
+export component BeforeRunSection inherits Section {
+    title: "Before this can run";
+    for c in Workflows.blockers: Rectangle {
+        height: row.preferred-height + Theme.space-2;
+        border-radius: Theme.radius-small;
+        background: c.node != "" && pick.has-hover ? Theme.surface-hover : transparent;
+        accessible-role: list-item;
+        accessible-label: c.word + ", " + c.place + ": " + c.text;
+        accessible-action-default => {
+            if c.node != "" {
+                Workflows.check-picked(c.node);
             }
         }
-        if r.result != "": Text {
-            text: r.result;
-            color: Theme.text-muted;
-            font-size: Theme.text-small;
-            wrap: word-wrap;
+
+        pick := TouchArea {
+            enabled: c.node != "";
+            mouse-cursor: c.node != "" ? MouseCursor.pointer : MouseCursor.default;
+            clicked => {
+                Workflows.check-picked(c.node);
+            }
+        }
+
+        row := VerticalLayout {
+            padding: 2px;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                Text {
+                    horizontal-stretch: 1;
+                    text: c.place;
+                    color: Theme.text;
+                    font-size: Theme.text-small;
+                    font-weight: Theme.weight-medium;
+                    overflow: elide;
+                }
+                StatusMark {
+                    whole: true;
+                    tone: c.tone;
+                    text: c.word;
+                }
+            }
+            Text {
+                text: c.text;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// The latest runs, newest first: mode, when, how long and how it ended. A row opens that run in a
+// tab, read-only once it is over.
+export component RunsSection inherits Section {
+    title: "Recent runs";
+    for r[index] in Workflows.runs: Rectangle {
+        height: line.preferred-height + Theme.space-2;
+        border-radius: Theme.radius-small;
+        background: open.has-hover ? Theme.surface-hover : transparent;
+        accessible-role: button;
+        accessible-label: r.mode + ", " + r.when + ", " + r.state-text + (r.duration == "" ? "" : ", " + r.duration) + ". Opens the run.";
+        accessible-action-default => {
+            Workflows.open-run(index);
+        }
+
+        open := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Workflows.open-run(index);
+            }
+        }
+
+        line := VerticalLayout {
+            padding: 2px;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                Text {
+                    horizontal-stretch: 1;
+                    text: r.mode + " · " + r.when + (r.duration == "" ? "" : " · " + r.duration);
+                    color: Theme.text;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+                StatusMark {
+                    whole: true;
+                    tone: r.tone;
+                    text: r.state-text;
+                }
+            }
+            if r.result != "": Text {
+                text: r.result;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+                wrap: word-wrap;
+            }
         }
     }
 }

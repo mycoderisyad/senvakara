@@ -1,15 +1,16 @@
 //! Uploading and running one script on a host: the launchers, the exec with its timeout,
-//! cancel and kill handling, and the module's extra files.
+//! cancel and kill handling, and the module's extra files. A fixed, reviewed script with
+//! arguments (a node action) goes through the same exec without an upload.
 
 use super::super::log::NodeLog;
+use super::super::record::text_sha256;
+use super::super::runner::{Failure, StepCtx};
 use super::super::secrets::{NodeSecrets, LAUNCHER_WITH_SECRETS};
-use super::super::RunCtx;
-use super::{err, never_cancelled, password_line, HostRun, SFTP_TIMEOUT, SUDO};
-use crate::state::CmdResult;
+use super::super::ScriptFacts;
+use super::{never_cancelled, password_line, HostRun, SFTP_TIMEOUT, SUDO};
 use senvakara_adapters_ssh::sftp::{ensure_private_dir, upload_bytes};
-use senvakara_adapters_ssh::{ExecEnd, ExecEvent, ExecLimits, Secret};
-use senvakara_core::ErrorCode;
-use senvakara_workflow::{shell_quote, CheckedNode, Module};
+use senvakara_adapters_ssh::{command_was_sent, ExecEnd, ExecEvent, ExecLimits, Secret};
+use senvakara_workflow::{shell_quote, CheckedNode, FailureKind, Module, ResolvedScript};
 use std::time::Duration;
 
 /// Starts the script in a new session (its pid is the process group), writes
@@ -39,12 +40,14 @@ const MAX_CAPTURE: usize = 64 * 1024;
 
 /// Uploads the module's other files (`compose.yml`, ...) into a folder of
 /// its own in the run folder; returns the `export SV_MODULE_DIR=` line, or
-/// nothing when the module has none.
+/// nothing when the module has none. It runs before any script of the step,
+/// so a host that does not take the files refused the step.
 pub(in crate::wfrun) async fn upload_module_files(
     host: &HostRun,
     node: &CheckedNode,
     module: &Module,
-) -> CmdResult<String> {
+) -> Result<String, Failure> {
+    let refused = |message: String| Failure::new(FailureKind::Refused, message);
     let files: Vec<(&str, &str)> = module.extra_files().collect();
     if files.is_empty() {
         return Ok(String::new());
@@ -53,71 +56,79 @@ pub(in crate::wfrun) async fn upload_module_files(
     let upload = async {
         ensure_private_dir(&host.sftp, &dir, 0o700)
             .await
-            .map_err(|e| crate::state::to_core("create the module folder", e))?;
+            .map_err(|e| refused(crate::state::to_core("create the module folder", e).message))?;
         for (name, text) in &files {
             let path = format!("{dir}/{name}");
             upload_bytes(&host.sftp, &path, text.as_bytes(), 0o600)
                 .await
-                .map_err(|e| crate::state::to_core("upload a module file", e))?;
+                .map_err(|e| refused(crate::state::to_core("upload a module file", e).message))?;
         }
-        CmdResult::Ok(())
+        Ok::<_, Failure>(())
     };
     tokio::time::timeout(SFTP_TIMEOUT, upload)
         .await
         .map_err(|_| {
-            err(
-                ErrorCode::Timeout,
-                format!(
-                    "{} did not answer while receiving the module files",
-                    host.name
-                ),
-            )
+            refused(format!(
+                "{} did not answer while receiving the module files",
+                host.name
+            ))
         })??;
     Ok(format!("export SV_MODULE_DIR={}\n", shell_quote(&dir)))
 }
 
 /// Uploads and runs one script; returns its exit status. With `stdout`, its
-/// standard output is also kept there (bounded).
+/// standard output is also kept there (bounded). Its output goes to the
+/// step's log file. The uploaded file is named after the base file
+/// whichever variant runs.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::wfrun) async fn run_script(
-    ctx: &RunCtx,
+    ctx: &StepCtx<'_>,
     host: &mut HostRun,
     node: &CheckedNode,
-    file: &str,
+    script: &ResolvedScript,
     n: usize,
     head: &str,
-    body: &str,
     title: &str,
     timeout: Duration,
     secrets: &NodeSecrets,
-    mut stdout: Option<&mut Vec<u8>>,
-) -> CmdResult<u32> {
+    stdout: Option<&mut Vec<u8>>,
+) -> Result<u32, Failure> {
+    let file = script.base();
     let stem = format!("{}-{n}-{}", node.id, file.trim_end_matches(".sh"));
     let path = format!("{}/{stem}.sh", host.dir);
     let pidfile = format!("{}/{stem}.pgid", host.dir);
-    let text = format!("{head}{body}");
+    let text = format!("{head}{}", script.text);
     tokio::time::timeout(
         SFTP_TIMEOUT,
         upload_bytes(&host.sftp, &path, text.as_bytes(), 0o700),
     )
     .await
     .map_err(|_| {
-        err(
-            ErrorCode::Timeout,
+        Failure::new(
+            ctx.transport_kind(),
             format!("{} did not answer while receiving {file}", host.name),
         )
     })?
-    .map_err(|e| crate::state::to_core("upload the script", e))?;
+    .map_err(|e| {
+        Failure::new(
+            ctx.transport_kind(),
+            crate::state::to_core("upload the script", e).message,
+        )
+    })?;
+    ctx.note_script(ScriptFacts {
+        file: file.to_string(),
+        variant: script.variant,
+        source: script.source.as_str(),
+        sha256: text_sha256(&text),
+    });
 
-    let mut argv: Vec<&str> = Vec::new();
-    if node.needs_root {
-        argv.extend(SUDO);
-    }
-    let password = if node.needs_root {
-        password_line(&ctx.sudo)
+    let root = node.needs_root;
+    let password = if root {
+        password_line(&ctx.sudo_for(&host.host_id))
     } else {
         None
     };
+    let mut argv: Vec<&str> = Vec::new();
     let stdin = match &secrets.block {
         // The block follows the password line, which sudo reads first.
         Some(block) => {
@@ -143,17 +154,88 @@ pub(in crate::wfrun) async fn run_script(
         }
     };
 
-    ctx.log(format!("[{title}] {file} on {}", host.name));
+    ctx.log(format!("[{title}] {} on {}", script.file, host.name));
+    let launch = Launch {
+        root,
+        argv: &argv,
+        stdin,
+        pidfile: &pidfile,
+        timeout,
+    };
+    exec_logged(ctx, host, launch, title, &script.file, stdout).await
+}
+
+/// Runs a fixed, reviewed script that takes its values as arguments, as
+/// root: `sudo ... setsid -w bash -c <script> sv-action <pidfile> <args>`.
+/// The script writes its process group to `$1` first and reads no stdin.
+/// Nothing is uploaded; cancel and the time limit stop its group like any
+/// script's.
+pub(in crate::wfrun) async fn run_fixed(
+    ctx: &StepCtx<'_>,
+    host: &mut HostRun,
+    node: &CheckedNode,
+    label: &str,
+    script: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<u32, Failure> {
+    let n = ctx.ordinal;
+    let pidfile = format!("{}/{}-{n}-action.pgid", host.dir, node.id);
+    let mut argv: Vec<&str> = vec!["setsid", "-w", "bash", "-c", script, "sv-action", &pidfile];
+    argv.extend(args);
+    let title = ctx.title(&node.id);
+    ctx.log(format!("[{title}] {label} on {}", host.name));
+    let launch = Launch {
+        root: true,
+        argv: &argv,
+        stdin: password_line(&ctx.sudo_for(&host.host_id)),
+        pidfile: &pidfile,
+        timeout,
+    };
+    exec_logged(ctx, host, launch, &title, label, None).await
+}
+
+/// One exec of a script on a host.
+struct Launch<'a> {
+    /// Under `sudo -k -S`, with the password line first on stdin.
+    root: bool,
+    /// Everything after `sudo ... --`.
+    argv: &'a [&'a str],
+    stdin: Option<Secret>,
+    /// Where the script wrote its process group, for a kill.
+    pidfile: &'a str,
+    timeout: Duration,
+}
+
+/// Starts `launch`, logs its output to the step's log and stops its process
+/// group on cancel or timeout; returns its exit status.
+async fn exec_logged(
+    ctx: &StepCtx<'_>,
+    host: &HostRun,
+    launch: Launch<'_>,
+    title: &str,
+    file: &str,
+    mut stdout: Option<&mut Vec<u8>>,
+) -> Result<u32, Failure> {
+    let mut argv: Vec<&str> = Vec::new();
+    if launch.root {
+        argv.extend(SUDO);
+    }
+    argv.extend(launch.argv);
+    let stdin = launch.stdin;
+    let timeout = launch.timeout;
     let log_dir = ctx.app.paths.data_dir.join("runs").join(&ctx.run_id);
-    let mut log = NodeLog::new(&log_dir, &node.id, title, ctx.masks(), |line| ctx.log(line));
+    let mut log = NodeLog::new(&log_dir, ctx.ordinal, title, ctx.masks(), |line| {
+        ctx.log(line)
+    });
     let conn = host.conn.clone();
-    let kill_pw = if node.needs_root {
-        password_line(&ctx.sudo)
+    let root = launch.root;
+    let kill_pw = if root {
+        password_line(&ctx.sudo_for(&host.host_id))
     } else {
         None
     };
-    let root = node.needs_root;
-    let kill_pidfile = pidfile.clone();
+    let kill_pidfile = launch.pidfile.to_string();
     let report = host
         .conn
         .exec_stream(
@@ -169,6 +251,7 @@ pub(in crate::wfrun) async fn run_script(
                     if let Some(out) = stdout.as_deref_mut().filter(|o| o.len() < MAX_CAPTURE) {
                         out.extend_from_slice(&b);
                     }
+                    ctx.capture_stdout(&b);
                     log.push(false, &b)
                 }
                 ExecEvent::Stderr(b) => log.push(true, &b),
@@ -195,25 +278,65 @@ pub(in crate::wfrun) async fn run_script(
             },
         )
         .await
-        .map_err(|e| crate::state::to_core("start the script", e))?;
+        .map_err(|e| {
+            // Once the exec request went out the script may be running:
+            // that failure is Lost, never a Refused that is tried again
+            // (ADR-036, amended 2026-12-04).
+            if command_was_sent(&e) {
+                ctx.mark_started();
+            }
+            Failure::new(
+                ctx.transport_kind(),
+                crate::state::to_core("start the script", e).message,
+            )
+        })?;
+    ctx.mark_started();
+    ctx.capture_end();
     log.finish();
-    match report.end {
+    script_end(report.end, file, timeout, &host.name)
+}
+
+/// The exit status of a script that ended with `end`, or why it failed.
+fn script_end(end: ExecEnd, file: &str, timeout: Duration, host: &str) -> Result<u32, Failure> {
+    match end {
         ExecEnd::Exited(code) => Ok(code),
-        ExecEnd::Signalled(signal) => Err(err(
-            ErrorCode::InternalError,
+        ExecEnd::Signalled(signal) => Err(Failure::new(
+            FailureKind::Exit,
             format!("{file} was stopped by signal {signal}"),
         )),
-        ExecEnd::TimedOut => Err(err(
-            ErrorCode::Timeout,
+        ExecEnd::TimedOut => Err(Failure::new(
+            FailureKind::Timeout,
             format!("{file} took longer than {} s and was stopped", timeout.as_secs()),
         )),
-        ExecEnd::Cancelled => Err(err(ErrorCode::Cancelled, "cancelled by user")),
-        ExecEnd::Lost => Err(err(
-            ErrorCode::HostOffline,
+        ExecEnd::Cancelled => Err(Failure::new(FailureKind::Cancelled, "cancelled by user")),
+        ExecEnd::Lost => Err(Failure::new(
+            FailureKind::Lost,
             format!(
-                "the connection to {} was lost during {file}; what happened on the host is unknown, so it is not retried",
-                host.name
+                "the connection to {host} was lost during {file}; what happened on the host is unknown, so it is not retried"
             ),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn how_a_script_ended_maps_to_a_failure_kind() {
+        let end = |e| script_end(e, "apply.sh", Duration::from_secs(900), "web-1");
+        assert_eq!(end(ExecEnd::Exited(10)), Ok(10));
+        let kind = |e| end(e).unwrap_err().kind;
+        assert_eq!(kind(ExecEnd::Signalled("KILL".into())), FailureKind::Exit);
+        assert_eq!(kind(ExecEnd::TimedOut), FailureKind::Timeout);
+        assert_eq!(kind(ExecEnd::Cancelled), FailureKind::Cancelled);
+        assert_eq!(kind(ExecEnd::Lost), FailureKind::Lost);
+        let lost = end(ExecEnd::Lost).unwrap_err().message;
+        assert!(
+            lost.contains("web-1") && lost.contains("not retried"),
+            "{lost}"
+        );
+        let late = end(ExecEnd::TimedOut).unwrap_err().message;
+        assert_eq!(late, "apply.sh took longer than 900 s and was stopped");
     }
 }

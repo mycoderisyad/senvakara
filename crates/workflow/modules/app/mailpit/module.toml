@@ -2,7 +2,7 @@ id = "app.mailpit"
 name = "Mailpit"
 category = "app"
 summary = "Mailpit, a mail catcher with a web inbox for testing outgoing mail, run as a Docker container. Needs the Docker Engine node first."
-version = 1
+version = 3
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]
@@ -37,3 +37,9 @@ default = 5000
 min = 100
 max = 100000
 help = "Older messages are deleted beyond this number."
+
+[service]
+kind = "compose"
+project = "sv-mailpit"
+dir = "/opt/senvakara/apps/mailpit"
+details = ["service", "container", "ports", "res"]

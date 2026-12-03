@@ -1,30 +1,43 @@
 // One card on the workflow canvas (ADR-028): the icon tile, title, state and the two ports. Its
-// position and size arrive in screen pixels from Rust; the card only reports presses, drags and
-// link drags to the Workflows global.
+// position and size arrive in screen pixels from Rust; the card reports presses (with Ctrl and
+// Shift), releases (with Alt) and link drags to the Workflows global. While Rust has it lifted,
+// the card follows the pointer through `WfCanvas.drag-dx/dy` alone, so a move does not call Rust
+// for the card (WF-PROD-10). A middle press, or a left press with Space held or the Hand tool on,
+// pans the canvas instead (ADR-039). A right press asks for the card's menu (WF-PROD-14).
 
 import { Theme } from "../../theme.slint";
 import { Icon } from "../../components/controls.slint";
-import { Workflows, WfNode } from "model.slint";
+import { WfCanvas, Workflows, WfNode } from "model.slint";
+import { WfPill } from "node-actions-model.slint";
 
 export component NodeCard inherits Rectangle {
     in property <WfNode> node;
     in property <float> zoom;
     private property <color> ink: node.tone == "live" ? Theme.success : node.tone == "attention" ? Theme.warning : node.tone == "busy" ? Theme.info : Theme.text-faint;
     private property <length> handle: max(14px, 16px * zoom);
+    // Under the marquee being drawn: a partial overlap counts, as in Rust's hit test.
+    private property <bool> swept: WfCanvas.marquee-shown && root.x < WfCanvas.marquee-x + WfCanvas.marquee-w && root.x + root.width > WfCanvas.marquee-x && root.y < WfCanvas.marquee-y + WfCanvas.marquee-h && root.y + root.height > WfCanvas.marquee-y;
+    private property <bool> pans: WfCanvas.space-held || WfCanvas.hand;
+    // contextual monitoring (WF-PROD-33): one more muted line from zoom 100 %, never while a run
+    // of the workflow goes (the run's words own the card then). The lines below it make room.
+    private property <bool> has-summary: root.node.summary != "" && root.zoom >= 1.0 && !Workflows.bar-active;
     // Pressed: the canvas takes keyboard focus so Delete and the arrows reach it.
     callback grabbed();
+    // A right press, at canvas (x, y): Rust selects the card unless it is already selected.
+    callback menu-asked(x: length, y: length);
 
-    x: node.x;
-    y: node.y;
+    // Only a lifted card reads the drag offset, so a drag re-evaluates no other card.
+    x: node.lifted ? node.x + WfCanvas.drag-dx : node.x;
+    y: node.lifted ? node.y + WfCanvas.drag-dy : node.y;
     width: node.w;
     height: node.h;
     border-radius: Theme.radius * zoom;
-    background: body.has-hover && !node.selected ? Theme.surface-hover : Theme.surface;
-    border-width: node.selected ? 2px : 1px;
-    border-color: node.selected ? Theme.accent : Theme.hairline-strong;
+    background: (body.has-hover && !node.selected) || root.swept ? Theme.surface-hover : Theme.surface;
+    border-width: node.selected || root.swept ? 2px : 1px;
+    border-color: node.selected ? Theme.accent : root.swept ? Theme.accent-hover : Theme.hairline-strong;
 
     accessible-role: list-item;
-    accessible-label: node.title + ", " + node.kind + ", " + node.state-text;
+    accessible-label: node.title + ", " + node.kind + ", " + node.state-text + (root.has-summary ? ", " + node.summary : "");
     accessible-item-selectable: true;
     accessible-item-selected: node.selected;
     accessible-action-default => {
@@ -32,19 +45,47 @@ export component NodeCard inherits Rectangle {
     }
 
     body := TouchArea {
-        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.default;
+        mouse-cursor: WfCanvas.gesture == "pan" ? MouseCursor.grabbing : root.pans ? MouseCursor.grab : self.pressed ? MouseCursor.grabbing : MouseCursor.default;
         pointer-event(event) => {
-            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+            if event.kind == PointerEventKind.down {
                 root.grabbed();
-                Workflows.node-pressed(node.id);
-            } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
-                Workflows.node-released(node.id);
+                WfCanvas.hint-shown = false;
+                // Positions of a pan are canvas pixels: the card moves under the pointer.
+                if event.button == PointerEventButton.middle || (event.button == PointerEventButton.left && root.pans) {
+                    WfCanvas.gesture = "pan";
+                    Workflows.pan-start(root.x + self.mouse-x, root.y + self.mouse-y);
+                } else if event.button == PointerEventButton.left {
+                    WfCanvas.gesture = "drag";
+                    Workflows.node-pressed(node.id, event.modifiers.control, event.modifiers.shift);
+                } else if event.button == PointerEventButton.right {
+                    root.menu-asked(root.x + self.mouse-x, root.y + self.mouse-y);
+                }
+            } else if event.kind == PointerEventKind.up {
+                if WfCanvas.gesture == "pan" {
+                    WfCanvas.gesture = "";
+                    Workflows.pan-end();
+                } else if WfCanvas.gesture == "drag" && event.button == PointerEventButton.left {
+                    WfCanvas.gesture = "";
+                    Workflows.node-released(node.id, event.modifiers.alt);
+                }
+                WfCanvas.space-held = false;
+            } else if event.kind == PointerEventKind.cancel {
+                if WfCanvas.gesture == "pan" {
+                    Workflows.pan-end();
+                } else if WfCanvas.gesture == "drag" {
+                    WfCanvas.drag-cancelled();
+                }
+                WfCanvas.gesture = "";
             }
         }
         moved => {
-            if self.pressed {
+            if WfCanvas.gesture == "pan" {
+                Workflows.pan-to(root.x + self.mouse-x, root.y + self.mouse-y);
+            } else if self.pressed && node.lifted {
                 // The card follows each step, so the offset from the press point is the step.
-                Workflows.node-dragged(node.id, self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+                WfCanvas.drag-dx += self.mouse-x - self.pressed-x;
+                WfCanvas.drag-dy += self.mouse-y - self.pressed-y;
+                WfCanvas.drag-live(WfCanvas.drag-dx, WfCanvas.drag-dy);
             }
         }
     }
@@ -57,17 +98,18 @@ export component NodeCard inherits Rectangle {
         height: 28px * zoom;
         border-radius: Theme.radius-small * zoom;
         background: node.anchor ? Theme.host-hue(node.hue) : Theme.surface-selected;
+        // node icons (WF-PROD-32): the module's picture at 60 % of the tile.
         Icon {
-            width: 16px * zoom;
-            height: 16px * zoom;
-            source: node.icon == "host" ? @image-url("../../icons/server.svg") : node.icon == "pc" ? @image-url("../../icons/windows.svg") : node.icon == "device" ? @image-url("../../icons/phone.svg") : node.icon == "script" ? @image-url("../../icons/terminal.svg") : @image-url("../../icons/workflow.svg");
+            width: parent.width * 0.6;
+            height: parent.height * 0.6;
+            source: node.has-glyph ? node.glyph : node.icon == "host" ? @image-url("../../icons/server.svg") : node.icon == "pc" ? @image-url("../../icons/windows.svg") : node.icon == "device" ? @image-url("../../icons/phone.svg") : node.icon == "script" ? @image-url("../../icons/terminal.svg") : @image-url("../../icons/workflow.svg");
             tint: node.anchor ? Theme.tile-ink : Theme.text;
         }
     }
 
     Text {
         x: 50px * zoom;
-        y: 10px * zoom;
+        y: (root.has-summary ? 8px : 10px) * zoom;
         width: parent.width - 62px * zoom;
         text: node.title;
         color: Theme.text;
@@ -79,9 +121,20 @@ export component NodeCard inherits Rectangle {
     // Less detail when zoomed out: only the title and the state stay.
     if zoom >= 0.67: Text {
         x: 50px * zoom;
-        y: 30px * zoom;
+        y: (root.has-summary ? 26px : 30px) * zoom;
         width: parent.width - 62px * zoom;
         text: node.detail == "" ? node.kind : node.kind + " · " + node.detail;
+        color: Theme.text-muted;
+        font-size: Theme.text-small * zoom;
+        overflow: elide;
+    }
+
+    // The details' one-line summary, elided so it never widens the card.
+    if root.has-summary: Text {
+        x: 50px * zoom;
+        y: 41px * zoom;
+        width: parent.width - 62px * zoom;
+        text: node.summary;
         color: Theme.text-muted;
         font-size: Theme.text-small * zoom;
         overflow: elide;
@@ -90,7 +143,7 @@ export component NodeCard inherits Rectangle {
     // State: a shape plus a word (DESIGN.md §8), scaled with the card.
     Rectangle {
         x: 14px * zoom;
-        y: 61px * zoom;
+        y: (root.has-summary ? 67px : 61px) * zoom;
         width: 8px * zoom;
         height: 8px * zoom;
         border-radius: node.tone == "attention" ? 1px : 4px * zoom;
@@ -101,8 +154,8 @@ export component NodeCard inherits Rectangle {
 
     Text {
         x: 28px * zoom;
-        y: 56px * zoom;
-        width: parent.width - 40px * zoom;
+        y: (root.has-summary ? 62px : 56px) * zoom;
+        width: parent.width - 40px * zoom - root.pill-room;
         text: node.custom ? node.state-text + " · Custom script" : node.state-text;
         color: node.tone == "idle" ? Theme.text-muted : root.ink;
         font-size: Theme.text-small * zoom;
@@ -127,13 +180,23 @@ export component NodeCard inherits Rectangle {
         height: root.handle;
         mouse-cursor: MouseCursor.crosshair;
         moved => {
-            if self.pressed {
+            if WfCanvas.gesture == "link" {
                 Workflows.link-dragged(node.id, root.x + self.x + self.mouse-x, root.y + self.y + self.mouse-y);
             }
         }
         pointer-event(event) => {
-            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
-                Workflows.link-released(node.id, root.x + self.x + self.mouse-x, root.y + self.y + self.mouse-y);
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.grabbed();
+                WfCanvas.gesture = "link";
+            } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                // Esc may have cancelled the link already.
+                if WfCanvas.gesture == "link" {
+                    WfCanvas.gesture = "";
+                    Workflows.link-released(node.id, root.x + self.x + self.mouse-x, root.y + self.y + self.mouse-y);
+                }
+            } else if event.kind == PointerEventKind.cancel && WfCanvas.gesture == "link" {
+                WfCanvas.gesture = "";
+                Workflows.link-released(node.id, -1px, -1px);
             }
         }
 
@@ -146,4 +209,47 @@ export component NodeCard inherits Rectangle {
             border-color: link.has-hover || link.pressed ? Theme.accent : Theme.hairline-strong;
         }
     }
+
+    // ---- node actions (ADR-038): the one action that fits the node's state, as a small outlined
+    // pill (the workflow's Run stays the only accent button). Shown from 80 % zoom; Rust sends an
+    // empty pill while a run of the workflow goes. It acts on this node only, and says so to a
+    // screen reader.
+    in property <WfPill> pill;
+    private property <bool> pill-shown: root.pill.id != "" && root.zoom >= 0.8;
+    private property <length> pill-room: root.pill-shown ? 74px * root.zoom : 0px;
+
+    if root.pill-shown: Rectangle {
+        x: parent.width - 74px * root.zoom;
+        y: (root.has-summary ? 58px : 52px) * root.zoom;
+        width: 64px * root.zoom;
+        height: 22px * root.zoom;
+        border-radius: 11px * root.zoom;
+        border-width: 1px;
+        border-color: pill-touch.has-hover ? Theme.accent : Theme.hairline-strong;
+        background: pill-touch.pressed ? Theme.surface-selected : pill-touch.has-hover ? Theme.surface-hover : Theme.surface;
+        accessible-role: button;
+        accessible-label: root.pill.reader;
+        accessible-action-default => {
+            Workflows.node-action(root.node.id, root.pill.id);
+        }
+
+        pill-touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Workflows.node-action(root.node.id, root.pill.id);
+            }
+        }
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.pill.label;
+            color: Theme.text;
+            font-size: Theme.text-small * root.zoom;
+            overflow: elide;
+        }
+    }
+    // ---- end of node actions
 }

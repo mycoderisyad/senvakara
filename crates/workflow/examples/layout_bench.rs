@@ -16,11 +16,17 @@ fn node(id: String, module: &str, x: f32, y: f32) -> Node {
         params: Default::default(),
         binding: None,
         scripts: Default::default(),
+        ..Default::default()
     }
 }
 
 fn edge(from: String, to: String, kind: EdgeKind) -> Edge {
-    Edge { from, to, kind }
+    Edge {
+        from,
+        to,
+        kind,
+        when: Default::default(),
+    }
 }
 
 fn main() {

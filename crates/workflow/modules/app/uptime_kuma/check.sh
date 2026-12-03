@@ -27,4 +27,7 @@ if [ "$have" -lt "$want" ]; then
   echo "Only $have of $want containers of the sv-uptime_kuma project are running."
   exit 10
 fi
+# Outputs for later nodes (WF-PROD-34).
+echo "SV_OUT port $SV_PORT"
+echo "SV_OUT url http://$SV_BIND:$SV_PORT/"
 echo "Uptime Kuma runs as the sv-uptime_kuma project: listening on $SV_BIND:$SV_PORT."

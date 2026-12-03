@@ -2,11 +2,10 @@
 //! `health.sh`, shown on their card as a word with its mark and in the inspector's Service
 //! section; Remove, which runs the node's `remove.sh` after the user confirmed it (data stays
 //! on the host); and secret settings, kept in Credential Manager with only a reference in the
-//! graph. Health is checked when a workflow opens (connected hosts not checked yet), after a
-//! run and on Refresh; never on a timer.
+//! graph. Health now arrives with the node states (`states.rs`, ADR-038); Refresh here asks
+//! the selected node's host, connecting when needed.
 
 use std::rc::Rc;
-use std::time::Instant;
 
 use senvakara_app::workflow::{plan, Binding, Health, HealthState, Node};
 use senvakara_app::{Secret, WorkflowRemoveRequest};
@@ -15,7 +14,7 @@ use slint::SharedString;
 use super::posture::age_text;
 use super::view::{target_of, title_of};
 use crate::inventory::fact;
-use crate::run::{Job, RunPane};
+use crate::run::{Header, Job, RunPane};
 use crate::{App, Pane, Pending, Question, TabInfo};
 
 /// (tone, word) a card and the Service section show for a health result.
@@ -60,44 +59,12 @@ impl App {
         self.wf.health.borrow().get(node_id).map(|(h, _)| h.clone())
     }
 
-    /// Checks the connected hosts of the open workflow that run services: those not checked
-    /// since the workflow opened, or all of them after a run (`all`). Hosts that are not
-    /// connected are left alone: opening a workflow never opens connections.
-    pub(super) fn workflows_health_auto(self: &Rc<Self>, all: bool) {
-        let pairs: Vec<(String, String)> = match self.wf.open.borrow().as_ref() {
-            Some(o) => o
-                .graph
-                .nodes
-                .iter()
-                .filter_map(|n| service_host(&o.graph, n).map(|h| (n.id.clone(), h)))
-                .collect(),
-            None => return,
-        };
-        let mut hosts: Vec<String> = Vec::new();
-        for (node, host) in pairs {
-            let connected = self
-                .wf
-                .machines
-                .borrow()
-                .hosts
-                .get(&host)
-                .is_some_and(|m| m.reachable);
-            let checked = self.wf.health.borrow().contains_key(&node);
-            if connected && (all || !checked) && !hosts.contains(&host) {
-                hosts.push(host);
-            }
-        }
-        for host in hosts {
-            self.workflows_health_check(host, true);
-        }
-    }
-
     /// Refresh in the Service section: check the selected node's host now (connecting if
     /// needed).
     pub(super) fn workflows_service_refresh(self: &Rc<Self>) {
         let host = {
             let open = self.wf.open.borrow();
-            let selected = self.wf.selected.borrow();
+            let selected = self.workflows_selected();
             open.as_ref().and_then(|o| {
                 o.graph
                     .node(&selected)
@@ -107,75 +74,6 @@ impl App {
         if let Some(host) = host {
             self.workflows_health_check(host, true);
         }
-    }
-
-    /// Checks the open workflow's services on `host`. With `connect` (the user asked) it
-    /// connects when needed; Watch passes false and uses the open connection only.
-    pub(super) fn workflows_health_check(self: &Rc<Self>, host: String, connect: bool) {
-        let Some((id, name, graph)) = self
-            .wf
-            .open
-            .borrow()
-            .as_ref()
-            .map(|o| (o.id.clone(), o.name.clone(), o.graph.clone()))
-        else {
-            return;
-        };
-        if !self.wf.health_busy.borrow_mut().insert(host.clone()) {
-            return;
-        }
-        // The backend reads the saved workflow: write pending edits first.
-        self.wf.save_timer.stop();
-        let _ = self.backend.workflow_save(Some(id.clone()), name, &graph);
-        self.workflows_fill_inspector(false);
-        let backend = self.backend.clone();
-        let host_id = host.clone();
-        self.run(
-            async move {
-                if connect {
-                    backend.workflow_health(id, host_id).await
-                } else {
-                    backend.workflow_health_live(id, host_id).await
-                }
-            },
-            move |app, result| {
-                app.wf.health_busy.borrow_mut().remove(&host);
-                let now = Instant::now();
-                match result {
-                    Ok(list) => {
-                        let mut health = app.wf.health.borrow_mut();
-                        for (node, h) in list {
-                            health.insert(node, (h, now));
-                        }
-                    }
-                    Err(error) => {
-                        let text = crate::inventory::friendly(&error);
-                        let nodes: Vec<String> = app
-                            .wf
-                            .open
-                            .borrow()
-                            .as_ref()
-                            .map(|o| {
-                                o.graph
-                                    .nodes
-                                    .iter()
-                                    .filter(|n| {
-                                        service_host(&o.graph, n).as_deref() == Some(host.as_str())
-                                    })
-                                    .map(|n| n.id.clone())
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        let mut health = app.wf.health.borrow_mut();
-                        for node in nodes {
-                            let h = Health::unknown(format!("not checked: {text}"));
-                            health.insert(node, (h, now));
-                        }
-                    }
-                }
-                app.workflows_refresh(false);
-            },
-        );
     }
 
     /// Fills the Service section for the selected node (modules with `health.sh`).
@@ -195,6 +93,14 @@ impl App {
             .as_ref()
             .is_some_and(|h| self.wf.health_busy.borrow().contains(h));
         let cached = self.wf.health.borrow().get(&node.id).cloned();
+        // The node state says more than health alone (Not installed, Failed, Needs apply).
+        let mark = self
+            .workflows_node_state(&node.id)
+            .filter(|(v, _)| v.checked_at.is_some())
+            .map(|(v, _)| {
+                let system = self.workflows_system_of(host.as_deref());
+                super::node_state::state_mark(v.state, &system)
+            });
         let (tone, state, detail) = match (&host, cached) {
             (None, _) => (
                 "idle",
@@ -202,11 +108,17 @@ impl App {
                 "Connect this node to an SSH host to check it.".to_string(),
             ),
             (Some(_), Some((h, at))) => {
-                let (tone, word) = health_mark(h.state);
+                let (tone, word) = match &mark {
+                    Some((tone, word)) => (*tone, word.clone()),
+                    None => {
+                        let (tone, word) = health_mark(h.state);
+                        (tone, word.to_string())
+                    }
+                };
                 let age = age_text(at.elapsed().as_secs() as i64);
                 (
                     tone,
-                    word.to_string(),
+                    word,
                     format!(
                         "{} Checked {age}, read-only and without sudo.",
                         sentence_of(&h.detail)
@@ -221,7 +133,7 @@ impl App {
             ),
         };
         let removable = module.files.contains_key("remove.sh");
-        let (reason, needs_sudo) = self.workflows_remove_reason(node);
+        let reason = self.workflows_remove_reason(node);
         self.with_view(|v| {
             v.set_service_shown(true);
             v.set_service_busy(busy);
@@ -234,38 +146,32 @@ impl App {
             v.set_service_detail(detail.into());
             v.set_service_removable(removable);
             v.set_service_remove_reason(reason.into());
-            v.set_service_needs_sudo(removable && needs_sudo);
         });
     }
 
-    /// Why Remove cannot be pressed for `node` ("" when it can), and whether it needs the
-    /// sudo password.
-    fn workflows_remove_reason(&self, node: &Node) -> (String, bool) {
+    /// Why Remove cannot be pressed for `node`, "" when it can. A sudo password is asked for
+    /// after the confirmation when the host has none remembered.
+    fn workflows_remove_reason(&self, node: &Node) -> String {
         let open = self.wf.open.borrow();
         let Some(o) = open.as_ref() else {
-            return (String::new(), false);
+            return String::new();
         };
         let Ok(plan) = plan(&o.graph, senvakara_app::catalog()) else {
-            return (
-                "Fix the workflow's problems first (listed in the workflow panel).".into(),
-                false,
-            );
+            return "Fix the workflow's problems first (listed in the workflow panel).".into();
         };
-        let Some(step) = plan.steps.iter().find(|s| s.id == node.id) else {
-            return ("Connect this node to an SSH host first.".into(), false);
-        };
-        if step.needs_root && self.wf.sudo.borrow().is_none() {
-            return (
-                "Enter the sudo password above: removing runs as root.".into(),
-                true,
-            );
+        // remove.sh or a command may be imported (ADR-040): it is read before it runs.
+        if senvakara_app::workflow::awaits_review(node) {
+            return super::review::RUN_REASON.into();
         }
-        (String::new(), step.needs_root)
+        if !plan.steps.iter().any(|s| s.id == node.id) {
+            return "Connect this node to an SSH host first.".into();
+        }
+        String::new()
     }
 
     /// Remove pressed: ask, naming the host, the node and that data stays.
     pub(super) fn workflows_service_remove_ask(self: &Rc<Self>) {
-        let Some(id) = Some(self.wf.selected.borrow().clone()).filter(|s| !s.is_empty()) else {
+        let Some(id) = Some(self.workflows_selected()).filter(|s| !s.is_empty()) else {
             return;
         };
         let Some((node, graph)) = self
@@ -277,7 +183,7 @@ impl App {
         else {
             return;
         };
-        if !self.workflows_remove_reason(&node).0.is_empty() {
+        if !self.workflows_remove_reason(&node).is_empty() {
             return;
         }
         let catalog = senvakara_app::catalog();
@@ -309,8 +215,26 @@ impl App {
         );
     }
 
-    /// The user confirmed a Remove: save, then open a run tab for it.
+    /// The user confirmed a Remove: the sudo password is asked for when the host has none
+    /// remembered, then the graph is saved and a run tab opens for it.
     pub(crate) fn workflows_remove_start(self: &Rc<Self>, node_id: String) {
+        let root_host = {
+            let open = self.wf.open.borrow();
+            open.as_ref().and_then(|o| {
+                let plan = plan(&o.graph, senvakara_app::catalog()).ok()?;
+                let step = plan.steps.iter().find(|s| s.id == node_id)?;
+                match (&step.target, step.needs_root) {
+                    (Binding::Host { host_id }, true) => Some(host_id.clone()),
+                    _ => None,
+                }
+            })
+        };
+        if let Some(host) = &root_host {
+            let after = super::sudo::After::Remove(node_id.clone());
+            if self.workflows_sudo_ask(after, std::slice::from_ref(host), "") {
+                return;
+            }
+        }
         let Some((id, name, graph)) = self
             .wf
             .open
@@ -339,19 +263,23 @@ impl App {
         let request = WorkflowRemoveRequest {
             workflow_id: id,
             node_id: node_id.clone(),
-            sudo: self.wf.sudo.borrow_mut().take(),
+            sudo: root_host.and_then(|h| self.workflows_sudo_take(&h)),
         };
         // The node's health is stale once it is removed.
         self.wf.health.borrow_mut().remove(&node_id);
+        self.workflows_health_changed();
         let tab = self.take_id();
         let tab_title = format!("Remove {title}");
+        let header = Header {
+            title: tab_title.clone(),
+            target: machine_name,
+            hue,
+        };
         let pane = RunPane::start(
             tab,
             self.backend.clone(),
-            tab_title.clone(),
-            machine_name,
-            hue,
-            vec![format!("Remove {title}")],
+            header,
+            vec![(format!("Remove {title}"), node_id.clone())],
             Job::WorkflowRemove(request),
             crate::notifier(tab),
         );
@@ -364,7 +292,6 @@ impl App {
             hue,
             exited: false,
         });
-        self.with_view(|v| v.set_sudo_text("".into()));
         self.workflows_refresh(false);
         self.select(slint::Model::row_count(&*self.tabs) as i32 - 1);
     }
@@ -372,7 +299,7 @@ impl App {
     /// Save on a secret setting: the value goes to Credential Manager, the node keeps the
     /// reference, and a reference it replaces is deleted.
     pub(super) fn workflows_secret_save(self: &Rc<Self>, name: &str, value: &str) {
-        let Some(id) = Some(self.wf.selected.borrow().clone()).filter(|s| !s.is_empty()) else {
+        let Some(id) = Some(self.workflows_selected()).filter(|s| !s.is_empty()) else {
             return;
         };
         if value.is_empty() {
@@ -395,7 +322,7 @@ impl App {
 
     /// Clear on a secret setting: the node forgets the reference and the value is deleted.
     pub(super) fn workflows_secret_clear(self: &Rc<Self>, name: &str) {
-        let Some(id) = Some(self.wf.selected.borrow().clone()).filter(|s| !s.is_empty()) else {
+        let Some(id) = Some(self.workflows_selected()).filter(|s| !s.is_empty()) else {
             return;
         };
         let old = self.workflows_secret_set(&id, name, None);

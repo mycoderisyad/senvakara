@@ -10,10 +10,10 @@
 //! (checked here and again in the script) and a path are passed as arguments.
 
 use super::remote::{password_line, HostRun};
-use super::RunCtx;
-use crate::state::CmdResult;
+use super::runner::{Failure, StepCtx};
 use senvakara_adapters_ssh::{ExecEnd, ExecEvent, ExecLimits, Secret, SshConnection};
 use senvakara_core::{CoreError, ErrorCode};
+use senvakara_workflow::FailureKind;
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -55,19 +55,48 @@ fi
 rm -rf -- "$dir"
 "#;
 
-/// Undoes the change now, through the session that still works.
+/// Undoes the change now, through the session that still works. Exit 5: the
+/// timer's rollback had run already, while the change was being made.
 const UNDO: &str = r#"set -u
 unit=$1
 case $unit in sv-guard-*) ;; *) echo "bad unit name" >&2; exit 2 ;; esac
 case $unit in *[!a-z0-9-]*) echo "bad unit name" >&2; exit 2 ;; esac
 dir=/var/lib/senvakara/guard/$unit
 systemctl stop "$unit.timer" 2>/dev/null || true
-if [ ! -e "$dir.ran" ] && [ -f "$dir/run.sh" ]; then
+ran=0
+if [ -e "$dir.ran" ]; then
+  ran=1
+elif [ -f "$dir/run.sh" ]; then
   /bin/bash "$dir/run.sh"
 fi
 rm -f -- "$dir.ran"
 rm -rf -- "$dir"
+if [ "$ran" = 1 ]; then
+  echo "the rollback had already run" >&2
+  exit 5
+fi
 "#;
+
+/// How an undo through the old session went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Undo {
+    /// The previous settings are back.
+    Done,
+    /// The timer's rollback had run already, before the apply ended.
+    AlreadyRan,
+    /// It could not be told; the timer stays as the fallback.
+    Unknown,
+}
+
+/// How confirming a guarded change ended when signing in again worked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Disarmed {
+    /// The rollback is cancelled; the change stays.
+    Cancelled,
+    /// The rollback had run already: it may have started while the change
+    /// was still being made, so the host's state is not known.
+    AlreadyRan,
+}
 
 /// A scheduled rollback on one host.
 pub(super) struct Armed {
@@ -92,25 +121,23 @@ pub(super) fn guard_dir(unit: &str) -> String {
     format!("{GUARD_ROOT}/{unit}")
 }
 
-fn err(code: ErrorCode, message: impl Into<String>) -> CoreError {
-    CoreError::new(code, message)
-}
-
 fn never_cancelled() -> watch::Receiver<bool> {
     watch::channel(false).1
 }
 
 /// Runs one of the fixed scripts above as root; returns its exit status and
-/// what it printed on stderr (for the message).
+/// what it printed on stderr (for the message). A host that cannot be reached
+/// fails as `unreachable`.
 async fn root_script(
     conn: &SshConnection,
     sudo: &Option<Secret>,
     script: &str,
     args: &[&str],
-) -> CmdResult<(u32, String)> {
+    unreachable: FailureKind,
+) -> Result<(u32, String), Failure> {
     let line = password_line(sudo).ok_or_else(|| {
-        err(
-            ErrorCode::Unauthorized,
+        Failure::new(
+            FailureKind::SudoAuth,
             "enter the sudo password for this run",
         )
     })?;
@@ -137,12 +164,17 @@ async fn root_script(
             || async {},
         )
         .await
-        .map_err(|e| crate::state::to_core("run a guard step", e))?;
+        .map_err(|e| {
+            Failure::new(
+                unreachable,
+                crate::state::to_core("run a guard step", e).message,
+            )
+        })?;
     let text = String::from_utf8_lossy(&stderr).trim().to_string();
     match report.end {
         ExecEnd::Exited(code) => Ok((code, text)),
-        _ => Err(err(
-            ErrorCode::HostOffline,
+        _ => Err(Failure::new(
+            unreachable,
             "the host stopped answering during a guard step",
         )),
     }
@@ -151,12 +183,12 @@ async fn root_script(
 /// Uploads the rollback script (with the same settings as the apply) and
 /// schedules it. Nothing is applied when this fails.
 pub(super) async fn arm(
-    ctx: &RunCtx,
+    ctx: &StepCtx<'_>,
     host: &HostRun,
     unit: String,
     secs: u32,
     rollback: &str,
-) -> CmdResult<Armed> {
+) -> Result<Armed, Failure> {
     let path = format!("{}/{unit}-rollback.sh", host.dir);
     tokio::time::timeout(
         Duration::from_secs(30),
@@ -164,17 +196,31 @@ pub(super) async fn arm(
     )
     .await
     .map_err(|_| {
-        err(
-            ErrorCode::Timeout,
+        Failure::new(
+            ctx.transport_kind(),
             "the host did not answer while receiving rollback.sh",
         )
     })?
-    .map_err(|e| crate::state::to_core("upload the rollback script", e))?;
+    .map_err(|e| {
+        Failure::new(
+            ctx.transport_kind(),
+            crate::state::to_core("upload the rollback script", e).message,
+        )
+    })?;
     let secs_text = secs.to_string();
-    let (code, why) = root_script(&host.conn, &ctx.sudo, ARM, &[&unit, &secs_text, &path]).await?;
+    let args: [&str; 3] = [&unit, &secs_text, &path];
+    let (code, why) = root_script(
+        &host.conn,
+        &ctx.sudo_for(&host.host_id),
+        ARM,
+        &args,
+        ctx.transport_kind(),
+    )
+    .await?;
     if code != 0 {
-        return Err(err(
-            ErrorCode::InternalError,
+        // Nothing changed: the step must not go on without its safety net.
+        return Err(Failure::new(
+            FailureKind::Precondition,
             format!("the safety rollback could not be scheduled, so nothing was changed ({why})"),
         ));
     }
@@ -187,27 +233,54 @@ pub(super) async fn arm(
 
 /// The apply or its check failed while the old session still works: undo
 /// at once instead of waiting for the timer. Best effort; the timer is the
-/// fallback.
-pub(super) async fn undo_now(ctx: &RunCtx, host: &HostRun, armed: &Armed) {
-    match root_script(&host.conn, &ctx.sudo, UNDO, &[&armed.unit]).await {
-        Ok((0, _)) => ctx.log(format!("The previous settings on {} are back.", host.name)),
-        _ => ctx.log(format!(
-            "Could not undo the change right away; {} undoes it by itself within {} s.",
-            host.name, armed.secs
-        )),
+/// fallback. Says when the timer's rollback had run already.
+pub(super) async fn undo_now(ctx: &StepCtx<'_>, host: &HostRun, armed: &Armed) -> Undo {
+    let unreachable = ctx.transport_kind();
+    match root_script(
+        &host.conn,
+        &ctx.sudo_for(&host.host_id),
+        UNDO,
+        &[&armed.unit],
+        unreachable,
+    )
+    .await
+    {
+        Ok((0, _)) => {
+            ctx.log(format!("The previous settings on {} are back.", host.name));
+            Undo::Done
+        }
+        Ok((5, _)) => Undo::AlreadyRan,
+        _ => {
+            ctx.log(format!(
+                "Could not undo the change right away; {} undoes it by itself within {} s.",
+                host.name, armed.secs
+            ));
+            Undo::Unknown
+        }
     }
+}
+
+/// The sentence for a rollback that ran before the change was confirmed
+/// (ADR-031, amended 2026-12-04). It is never reported as a clean restore:
+/// the timer may have fired while the change was still being made.
+pub(super) fn fired_message(host: &str) -> String {
+    format!(
+        "The safety rollback on {host} ran while the change was still being applied, before Senvakara could confirm it, so the host may be left half changed: check its state before running this again."
+    )
 }
 
 /// Signs in again on a new connection (on `port` when the SSH port moved)
 /// and stops the rollback through it. Fails, leaving the rollback to run,
-/// when the new sign-in does not work.
+/// when the new sign-in does not work. After a port move the new connection
+/// becomes the app's pooled one, so the next use of the host is on the new
+/// port (finding of 2026-12-04).
 pub(super) async fn prove_and_disarm(
-    ctx: &RunCtx,
+    ctx: &StepCtx<'_>,
     host_id: &str,
     host: &HostRun,
     armed: &Armed,
     port: Option<u16>,
-) -> CmdResult<()> {
+) -> Result<Disarmed, Failure> {
     let where_ = port.map(|p| format!(" on port {p}")).unwrap_or_default();
     ctx.log(format!(
         "Signing in to {}{where_} again to confirm the change...",
@@ -218,38 +291,60 @@ pub(super) async fn prove_and_disarm(
         ctx.app.state.connect_fresh(host_id, port),
     )
     .await
-    .map_err(|_| err(ErrorCode::Timeout, "no answer"))
+    .map_err(|_| CoreError::new(ErrorCode::Timeout, "no answer"))
     .and_then(|r| r);
     let fresh = match fresh {
         Ok(conn) => conn,
         Err(e) => {
-            return Err(err(
-                ErrorCode::HostOffline,
+            // The change is on the host and its own rollback is due: what
+            // the host ends up with is not known from here.
+            return Err(Failure::new(
+                FailureKind::Lost,
                 format!(
                     "Senvakara could not sign in to {}{where_} again after the change ({}). The host restores its previous settings by itself within {} s; run Preview again after that.",
                     host.name, e.message, armed.secs
                 ),
-            ))
+            ));
         }
     };
-    let result = root_script(&fresh, &ctx.sudo, DISARM, &[&armed.unit]).await;
-    let _ = fresh.close().await;
+    // A script of the step ran already, so an unreachable host is Lost.
+    let unreachable = ctx.transport_kind();
+    let result = root_script(
+        &fresh,
+        &ctx.sudo_for(&host.host_id),
+        DISARM,
+        &[&armed.unit],
+        unreachable,
+    )
+    .await;
+    match (port, &result) {
+        (Some(port), Ok((0, _))) => ctx.app.state.replace_connection(host_id, fresh, port),
+        _ => {
+            let _ = fresh.close().await;
+        }
+    }
     let (code, why) = match result {
         Ok(done) => done,
         // Signing in worked; the old session can stop the timer as well.
-        Err(_) => root_script(&host.conn, &ctx.sudo, DISARM, &[&armed.unit]).await?,
+        Err(_) => {
+            root_script(
+                &host.conn,
+                &ctx.sudo_for(&host.host_id),
+                DISARM,
+                &[&armed.unit],
+                unreachable,
+            )
+            .await?
+        }
     };
     match code {
         0 => {
             ctx.log(format!("Signed in again; the safety rollback on {} is cancelled.", host.name));
-            Ok(())
+            Ok(Disarmed::Cancelled)
         }
-        5 => Err(err(
-            ErrorCode::Timeout,
-            format!("The safety window ran out before Senvakara signed in again, so {} restored its previous settings.", host.name),
-        )),
-        _ => Err(err(
-            ErrorCode::InternalError,
+        5 => Ok(Disarmed::AlreadyRan),
+        _ => Err(Failure::exit(
+            code,
             format!("the safety rollback could not be cancelled ({why}); {} undoes the change within {} s", host.name, armed.secs),
         )),
     }
@@ -277,5 +372,17 @@ mod tests {
         }
         // The timer marks that it ran before restoring anything.
         assert!(ARM.contains("touch %s.ran"));
+    }
+
+    #[test]
+    fn a_rollback_that_already_ran_is_told_apart_and_never_called_a_restore() {
+        // Both the disarm and the undo say so with exit 5.
+        for script in [DISARM, UNDO] {
+            assert!(script.contains("exit 5"), "{script}");
+        }
+        let text = fired_message("web-1");
+        assert!(text.contains("ran while the change was still being applied"));
+        assert!(text.contains("check its state"));
+        assert!(!text.contains("restored"));
     }
 }

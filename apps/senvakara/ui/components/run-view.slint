@@ -1,10 +1,17 @@
-// A run tab: one Flutter build-and-deploy or one recipe, step by step, with its live log.
-// The run belongs to Rust and keeps going while another tab is on screen.
+// A run tab: one workflow run step by step with its live log, or a past run read back from the
+// history (read-only). The run belongs to Rust and keeps going while another tab is on screen.
+// Picking a step shows only its log lines (WF-PROD-22).
 
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icon } from "controls.slint";
 import { Button, StatusMark, Notice, Hint } from "widgets.slint";
+
+// One value a step printed as `SV_OUT <key> <value>` (WF-PROD-34); the value is cut for display.
+export struct RunOutput {
+    key: string,
+    value: string,
+}
 
 export struct RunStep {
     // "1"
@@ -12,9 +19,16 @@ export struct RunStep {
     label: string,
     // "pending" | "running" | "succeeded" | "failed" | "cancelled" | "skipped"
     state: string,
-    // "Waiting" | "Running" | "Done" | "Failed" | "Cancelled" | "Skipped"
+    // "Waiting" | "Running" | "Done" | "Failed" | "Cancelled" | "Skipped", or what a dry run
+    // found ("Will change" | "Up to date" | "Unsupported" | "Unknown" | "Check failed").
     state-text: string,
     detail: string,
+    // "attempt 2 · 4.2 s · timed out" | "since 14:05:12" | "an earlier step failed"
+    extra: string,
+    // What to do about a failure, as a sentence; "" otherwise.
+    next: string,
+    // What the step printed for later steps, shown under it; empty for most.
+    outputs: [RunOutput],
 }
 
 // The run tab on screen.
@@ -36,8 +50,23 @@ export global Run {
     in property <int> revision;
     // Why Cancel cannot be pressed ("" while the run can be cancelled).
     in property <string> cancel-reason;
+    // A past run read back from the history: nothing can be cancelled.
+    in property <bool> past;
+    // The step whose log lines are shown, or -1 for every step, and its words.
+    in property <int> focus: -1;
+    in property <string> log-label;
+    // A past run's step log has more to read; a piece is being read.
+    in property <bool> more;
+    in property <bool> loading;
+    // A finished workflow run with failed steps: they offer Retry failed and Run from here.
+    in property <bool> actions;
 
     callback cancel();
+    // A step was picked: its log only; picked again, every step (-1: every step).
+    callback focus-step(ordinal: int);
+    callback load-more();
+    callback retry-failed();
+    callback run-from(ordinal: int);
 }
 
 // The state of a step as a shape; the word is next to it.
@@ -85,53 +114,130 @@ component StepMark inherits Rectangle {
 
 component StepRow inherits Rectangle {
     in property <RunStep> step;
+    in property <int> ordinal;
+    in property <bool> focused;
+    // Retry failed and Run from here under a failed step.
+    in property <bool> actions;
     private property <color> ink: step.state == "succeeded" ? Theme.success : step.state == "failed" ? Theme.danger : step.state == "cancelled" ? Theme.warning : step.state == "running" ? Theme.info : Theme.text-faint;
+    private property <bool> offers: root.actions && root.step.state == "failed";
 
-    height: line.height + (step.detail == "" ? 0px : detail.preferred-height + 2px) + Theme.space-2;
+    height: body.preferred-height + Theme.space-2;
+    border-radius: Theme.radius-small;
+    background: root.focused ? Theme.surface-selected : pick.has-hover ? Theme.surface-hover : transparent;
     accessible-role: list-item;
-    accessible-label: step.number + ". " + step.label + ", " + step.state-text;
+    accessible-label: root.step.number + ". " + root.step.label + ", " + root.step.state-text + (root.step.extra == "" ? "" : ", " + root.step.extra);
+    accessible-item-selectable: true;
+    accessible-item-selected: root.focused;
+    accessible-action-default => {
+        Run.focus-step(root.ordinal);
+    }
 
-    line := HorizontalLayout {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: 22px;
-        spacing: Theme.space-2;
-
-        VerticalLayout {
-            alignment: center;
-            StepMark {
-                state: root.step.state;
-            }
-        }
-
-        Text {
-            horizontal-stretch: 1;
-            vertical-alignment: center;
-            text: root.step.number + ".  " + root.step.label;
-            color: root.step.state == "pending" || root.step.state == "skipped" ? Theme.text-muted : Theme.text;
-            font-size: Theme.text-body;
-            overflow: elide;
-        }
-
-        Text {
-            width: 72px;
-            vertical-alignment: center;
-            text: root.step.state-text;
-            color: root.ink;
-            font-size: Theme.text-small;
+    pick := TouchArea {
+        clicked => {
+            Run.focus-step(root.ordinal);
         }
     }
 
-    detail := Text {
-        x: 16px + Theme.space-2;
-        y: line.height + 2px;
-        width: parent.width - self.x;
-        visible: root.step.detail != "";
-        text: root.step.detail;
-        color: Theme.text-muted;
-        font-size: Theme.text-small;
-        wrap: word-wrap;
+    body := VerticalLayout {
+        padding-left: 2px;
+        padding-right: 2px;
+        spacing: 2px;
+
+        HorizontalLayout {
+            height: 22px;
+            spacing: Theme.space-2;
+
+            VerticalLayout {
+                alignment: center;
+                StepMark {
+                    state: root.step.state;
+                }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: root.step.number + ".  " + root.step.label;
+                color: root.step.state == "pending" || root.step.state == "skipped" ? Theme.text-muted : Theme.text;
+                font-size: Theme.text-body;
+                overflow: elide;
+            }
+
+            Text {
+                width: 84px;
+                vertical-alignment: center;
+                text: root.step.state-text;
+                color: root.ink;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+        }
+
+        if root.step.extra != "": Text {
+            text: root.step.extra;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
+
+        if root.step.detail != "": Text {
+            text: root.step.detail;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
+
+        // The values this step printed for later steps (WF-PROD-34), as name and value.
+        if root.step.outputs.length > 0: VerticalLayout {
+            spacing: 1px;
+            for o in root.step.outputs: HorizontalLayout {
+                spacing: Theme.space-2;
+                Text {
+                    width: 96px;
+                    vertical-alignment: top;
+                    text: o.key;
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                    font-family: Theme.mono;
+                    wrap: char-wrap;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: o.value;
+                    color: Theme.text;
+                    font-size: Theme.text-small;
+                    font-family: Theme.mono;
+                    wrap: char-wrap;
+                }
+            }
+        }
+
+        if root.step.next != "": Text {
+            text: root.step.next;
+            color: Theme.text;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
+
+        if root.offers: HorizontalLayout {
+            alignment: start;
+            spacing: Theme.space-2;
+            Button {
+                text: "Retry failed";
+                clicked => {
+                    Run.retry-failed();
+                }
+            }
+
+            Button {
+                text: "Run from here";
+                kind: "ghost";
+                clicked => {
+                    Run.run-from(root.ordinal);
+                }
+            }
+        }
     }
 }
 
@@ -185,14 +291,14 @@ export component RunView inherits Rectangle {
                 horizontal-stretch: 1;
             }
 
-            if Run.cancel-reason != "": Text {
+            if !Run.past && Run.cancel-reason != "": Text {
                 vertical-alignment: center;
                 text: Run.cancel-reason;
                 color: Theme.text-faint;
                 font-size: Theme.text-small;
             }
 
-            VerticalLayout {
+            if !Run.past: VerticalLayout {
                 alignment: center;
                 Button {
                     text: "Cancel run";
@@ -231,8 +337,11 @@ export component RunView inherits Rectangle {
                         font-weight: Theme.weight-strong;
                     }
 
-                    for step in Run.steps: StepRow {
+                    for step[index] in Run.steps: StepRow {
                         step: step;
+                        ordinal: index;
+                        focused: Run.focus == index;
+                        actions: Run.actions;
                     }
 
                     if Run.done-kind != "": Notice {
@@ -248,9 +357,55 @@ export component RunView inherits Rectangle {
                 }
             }
 
-            // The log.
-            Rectangle {
+            // The log, of every step or of the one picked.
+            VerticalLayout {
                 horizontal-stretch: 1;
+
+                HorizontalLayout {
+                    height: 32px;
+                    padding-left: Theme.space-3;
+                    padding-right: Theme.space-3;
+                    spacing: Theme.space-2;
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: Run.log-label;
+                        color: Theme.text-muted;
+                        font-size: Theme.text-small;
+                        overflow: elide;
+                    }
+
+                    if Run.focus >= 0 && !Run.past: VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: "Every step";
+                            kind: "ghost";
+                            clicked => {
+                                Run.focus-step(-1);
+                            }
+                        }
+                    }
+
+                    if Run.past && Run.more: VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: "Load more";
+                            clicked => {
+                                Run.load-more();
+                            }
+                        }
+                    }
+
+                    if Run.past && Run.loading: Text {
+                        vertical-alignment: center;
+                        text: "Reading the log...";
+                        color: Theme.text-faint;
+                        font-size: Theme.text-small;
+                    }
+                }
+
+            Rectangle {
+                vertical-stretch: 1;
                 background: Theme.term-ground;
                 clip: true;
 
@@ -279,10 +434,11 @@ export component RunView inherits Rectangle {
                 }
 
                 if Run.log.length == 0: Text {
-                    text: Run.done-kind == "" ? "Waiting for output." : "This run wrote no log lines.";
+                    text: Run.past ? (Run.focus < 0 ? "Choose a step on the left to read its log." : Run.loading ? "Reading the log..." : "") : Run.done-kind == "" ? "Waiting for output." : Run.focus >= 0 ? "This step wrote no log lines." : "This run wrote no log lines.";
                     color: Theme.text-muted;
                     font-size: Theme.text-small;
                 }
+            }
             }
         }
     }

@@ -1,0 +1,195 @@
+// The Outputs and Inputs sections of a selected action node (WF-PROD-34): the values the node
+// prints (`SV_OUT <name> <value>`, with the last value seen and a copy button) and the values it
+// takes from earlier nodes, each read by the script as `SV_IN_<NAME>`, with the Add input form.
+// Every change goes through Rust, which stores it in the workflow (undoable, saved).
+
+import { Theme } from "../../../theme.slint";
+import { Button, Hint, Labeled, Reason, Select, TextField } from "../../../components/widgets.slint";
+import { WfLive } from "../live-model.slint";
+import { Section } from "parts.slint";
+
+export component OutputsSection inherits Section {
+    title: "Outputs";
+
+    if WfLive.outputs-note != "": Hint {
+        text: WfLive.outputs-note;
+    }
+
+    for o in WfLive.outputs: VerticalLayout {
+        spacing: 2px;
+
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: o.key;
+                color: Theme.text;
+                font-size: Theme.text-small;
+                font-weight: Theme.weight-medium;
+                font-family: Theme.mono;
+                overflow: elide;
+            }
+
+            if o.produced: Button {
+                text: WfLive.outputs-copied == o.key ? "Copied" : "Copy";
+                kind: "ghost";
+                accessible-label: "Copy the value of " + o.key;
+                clicked => {
+                    WfLive.copy-output(o.key);
+                }
+            }
+        }
+
+        if o.summary != "": Hint {
+            text: o.summary;
+        }
+
+        if o.produced: Hint {
+            text: o.value;
+            ink: Theme.text;
+            mono: true;
+        }
+
+        if !o.produced: Hint {
+            text: "not produced yet";
+            ink: Theme.text-faint;
+        }
+    }
+}
+
+export component InputsSection inherits Section {
+    // Why Add cannot be pressed yet, in words.
+    private property <string> add-reason: WfLive.form-name == "" ? "Give the input a name." : WfLive.form-node <= 0 ? "Choose the node it reads from." : WfLive.form-key <= 0 && WfLive.form-free-key == "" ? "Choose a value, or type the name a script prints." : "";
+    title: "Inputs";
+
+    Hint {
+        text: "Values this node takes from an earlier node. The script reads each one as an environment variable.";
+    }
+
+    for input in WfLive.inputs: VerticalLayout {
+        spacing: 2px;
+
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: input.name;
+                    color: Theme.text;
+                    font-size: Theme.text-small;
+                    font-weight: Theme.weight-medium;
+                    font-family: Theme.mono;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: "reads " + input.source;
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+            }
+
+            Button {
+                text: "Remove";
+                kind: "ghost";
+                accessible-label: "Remove the input " + input.name;
+                clicked => {
+                    WfLive.input-remove(input.name);
+                }
+            }
+        }
+
+        Hint {
+            text: "The script reads it as " + input.variable;
+            mono: true;
+        }
+    }
+
+    Text {
+        text: "Add input";
+        color: Theme.text;
+        font-size: Theme.text-small;
+        font-weight: Theme.weight-strong;
+    }
+
+    if WfLive.input-hint != "": Hint {
+        text: WfLive.input-hint;
+    }
+
+    if WfLive.input-nodes.length > 0: Labeled {
+        label: "Name";
+        TextField {
+            label: "Input name";
+            placeholder: "version";
+            mono: true;
+            text <=> WfLive.form-name;
+            edited(text) => {
+                WfLive.input-name-edited(text);
+            }
+        }
+    }
+
+    if WfLive.input-nodes.length > 0 && WfLive.form-variable != "": Hint {
+        text: "The script reads it as " + WfLive.form-variable;
+        mono: true;
+    }
+
+    if WfLive.input-nodes.length > 0: Labeled {
+        label: "Read from";
+        Select {
+            label: "Node to read from";
+            model: WfLive.input-nodes;
+            index: WfLive.form-node;
+            picked(index) => {
+                WfLive.form-node = index;
+                WfLive.input-node-picked(index);
+            }
+        }
+    }
+
+    if WfLive.input-nodes.length > 0 && WfLive.form-node > 0: Labeled {
+        label: "Value";
+        Select {
+            label: "Value to read";
+            model: WfLive.input-keys;
+            index: WfLive.form-key;
+            picked(index) => {
+                WfLive.form-key = index;
+            }
+        }
+    }
+
+    if WfLive.input-nodes.length > 0 && WfLive.form-node > 0: Labeled {
+        label: "Or the name of a value a script prints";
+        TextField {
+            label: "Value name";
+            placeholder: "path";
+            mono: true;
+            text <=> WfLive.form-free-key;
+        }
+    }
+
+    if WfLive.form-error != "": Hint {
+        text: WfLive.form-error;
+        ink: Theme.danger;
+    }
+
+    if WfLive.input-nodes.length > 0: HorizontalLayout {
+        alignment: start;
+        Button {
+            text: "Add input";
+            enabled: root.add-reason == "" && WfLive.form-error == "";
+            reason: root.add-reason;
+            clicked => {
+                WfLive.input-add();
+            }
+        }
+    }
+
+    if WfLive.input-nodes.length > 0 && root.add-reason != "": Reason {
+        text: root.add-reason;
+    }
+}

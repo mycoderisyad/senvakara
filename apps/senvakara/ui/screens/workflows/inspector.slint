@@ -1,5 +1,6 @@
-// The Workflows inspector: settings, machine, connections and script of the selected node, or
-// the workflow's own name, permissions and problems when no node is selected.
+// The Workflows inspector: settings, machine, connections and script of the selected node, a
+// short panel when several nodes are selected, the title, colour and members of a selected frame,
+// or the workflow's own name, permissions and problems when nothing is selected.
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../../theme.slint";
@@ -11,13 +12,26 @@ import { NodeHeader } from "inspector/node-head.slint";
 import { SecuritySection } from "inspector/posture.slint";
 import { ServiceSection } from "inspector/service.slint";
 import { NodeSection, SettingsSection } from "inspector/node-settings.slint";
+import { ManySection } from "inspector/many.slint";
+import { FrameSection } from "inspector/frame.slint";
 import { ConnectionsSection } from "inspector/links.slint";
 import { ScriptSection } from "inspector/script.slint";
-import { WorkflowSection, SudoSection, PermissionsSection, ReadySection, RunsSection } from "inspector/workflow.slint";
+import { WorkflowSection, BeforeRunSection, PermissionsSection, ReadySection, RunsSection } from "inspector/workflow.slint";
 import { WatchSection } from "inspector/watch.slint";
+import { ImportNotes } from "manage.slint";
+// node actions
+import { ActionsSection, SystemSection, SudoHostsSection } from "inspector/actions.slint";
+// contextual monitoring and values between nodes (WF-PROD-33, -34)
+import { WfLive } from "live-model.slint";
+import { LiveSection } from "inspector/live.slint";
+import { OutputsSection, InputsSection } from "inspector/io.slint";
 
 export component WorkflowInspector inherits Rectangle {
     private property <bool> node: Workflows.selected != "";
+    private property <bool> many: Workflows.sel-count > 1;
+    // A frame is selected (WF-PROD-16): it is selected on its own, never with nodes.
+    private property <bool> frame: Workflows.sel-frame.id != "";
+    private property <bool> workflow: !root.node && !root.many && !root.frame;
 
     width: Theme.inspector-width;
     background: Theme.ground;
@@ -64,6 +78,12 @@ export component WorkflowInspector inherits Rectangle {
                 text: Workflows.sel-upstream;
             }
 
+            if root.node && Workflows.system-shown: SystemSection { }
+
+            if root.node && Workflows.actions-shown: ActionsSection { }
+
+            if root.node && WfLive.live-shown && !Workflows.system-shown: LiveSection { }
+
             if root.node && Workflows.security-shown: SecuritySection { }
 
             if root.node && Workflows.service-shown: ServiceSection { }
@@ -74,6 +94,10 @@ export component WorkflowInspector inherits Rectangle {
 
             if root.node && Workflows.fields.length > 0: SettingsSection { }
 
+            if root.node && WfLive.outputs-shown: OutputsSection { }
+
+            if root.node && WfLive.inputs-shown: InputsSection { }
+
             if root.node: ConnectionsSection { }
 
             if root.node && Workflows.scripts.length > 0: ScriptSection { }
@@ -82,24 +106,34 @@ export component WorkflowInspector inherits Rectangle {
                 text: "Delete node";
                 kind: "danger";
                 clicked => {
-                    Workflows.delete-selected();
+                    Workflows.command("delete");
                 }
             }
 
+            // ---- Several nodes (WF-PROD-11).
+            if root.many: ManySection { }
+
+            // ---- A frame.
+            if root.frame: FrameSection { }
+
             // ---- The workflow itself.
-            if !root.node: WorkflowSection { }
+            if root.workflow && Workflows.import-notes.length > 0: ImportNotes { }
 
-            if !root.node && Workflows.needs-sudo: SudoSection { }
+            if root.workflow: WorkflowSection { }
 
-            if !root.node: PermissionsSection { }
+            if root.workflow && Workflows.blockers.length > 0: BeforeRunSection { }
 
-            if !root.node: ReadySection { }
+            if root.workflow && Workflows.sudo-hosts.length > 0: SudoHostsSection { }
 
-            if !root.node && Workflows.watch-shown: WatchSection { }
+            if root.workflow: PermissionsSection { }
 
-            if !root.node && Workflows.runs.length > 0: RunsSection { }
+            if root.workflow: ReadySection { }
 
-            if !root.node: Button {
+            if root.workflow && Workflows.watch-shown: WatchSection { }
+
+            if root.workflow && Workflows.runs.length > 0: RunsSection { }
+
+            if root.workflow: Button {
                 text: "Delete workflow";
                 kind: "danger";
                 clicked => {

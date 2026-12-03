@@ -1,0 +1,113 @@
+// The view model of what a selected node reports and exchanges (WF-PROD-33, -34, -35): the Live
+// blocks and the two reads that need root, the values the node prints (Outputs) and takes
+// (Inputs), and the Add input form. The `WfLive` global carries them; Rust fills them from the
+// node states and run outputs it already holds and handles every callback (`live_section.rs`,
+// `io_section.rs`).
+
+// One line of a Live block: a label and a value; `tone` is "" for a plain value, else the shape
+// of a state word ("live" | "idle" | "busy" | "attention"). `detail` is a muted second line.
+export struct WfLiveRow {
+    label: string,
+    value: string,
+    detail: string,
+    tone: string,
+    // The value is a number, a port or a path; the label alone is a port or a container name.
+    mono: bool,
+    label-mono: bool,
+}
+
+// A titled group of rows ("Ports"), and "and 3 more" when rows were left out.
+export struct WfLiveBlock {
+    heading: string,
+    rows: [WfLiveRow],
+    more: string,
+}
+
+// A button for a read that needs root ("fw" | "journal").
+export struct WfRootButton {
+    id: string,
+    label: string,
+}
+
+// One firewall rule in three columns.
+export struct WfRuleRow {
+    a: string,
+    b: string,
+    c: string,
+}
+
+// One value the selected node prints, with the last one seen; `produced` is false before any run.
+export struct WfOutput {
+    key: string,
+    summary: string,
+    value: string,
+    produced: bool,
+}
+
+// One input of the selected node: its name, what it reads ("Build image, value version") and the
+// variable the script sees ("SV_IN_VERSION").
+export struct WfInput {
+    name: string,
+    source: string,
+    variable: string,
+}
+
+export global WfLive {
+    // ---- Live
+    in property <bool> live-shown;
+    in property <[WfLiveBlock]> live-blocks;
+    // "Checked 14:05"; "" before the first read.
+    in property <string> live-checked;
+    // What to do when there is nothing to show yet.
+    in property <string> live-note;
+    in property <bool> live-busy;
+    callback refresh();
+
+    // ---- Reads that need root, on demand only
+    in property <[WfRootButton]> root-buttons;
+    // The id of the read going now; "" when none.
+    in property <string> root-busy;
+    // A sentence about the last read (why it failed), in danger colour; "" when none.
+    in property <string> root-error;
+    in property <bool> rules-shown;
+    in property <[string]> rule-heads;
+    in property <[WfRuleRow]> rules;
+    in property <string> rules-note;
+    in property <bool> log-shown;
+    in property <string> log-text;
+    callback root-show(kind: string);
+
+    // ---- Outputs of the selected node
+    in property <bool> outputs-shown;
+    in property <[WfOutput]> outputs;
+    in property <string> outputs-note;
+    // The key whose value was just copied; "" otherwise.
+    in property <string> outputs-copied;
+    callback copy-output(key: string);
+
+    // ---- Inputs of the selected node
+    in property <bool> inputs-shown;
+    in property <[WfInput]> inputs;
+    // Upstream nodes behind the picker after its "Choose a node" entry; empty when there is none.
+    in property <[string]> input-nodes;
+    // Known values of the picked node after "Choose a value".
+    in property <[string]> input-keys;
+    // "Connect this node after the one whose output it needs." when there is no upstream node.
+    in property <string> input-hint;
+    // The form's state lives here so Rust can fill and clear it.
+    in-out property <string> form-name;
+    in-out property <int> form-node;
+    in-out property <int> form-key;
+    in-out property <string> form-free-key;
+    // What is wrong with the form, in words; "" when nothing.
+    in property <string> form-error;
+    // The variable the new input would be read as ("SV_IN_VERSION"); "" until it has a name.
+    in property <string> form-variable;
+    callback input-name-edited(name: string);
+    callback input-node-picked(index: int);
+    callback input-add();
+    callback input-remove(name: string);
+    // A setting that can take its value from an input (Copy files: Source path).
+    callback field-bind(name: string);
+    callback field-unbind(name: string);
+}

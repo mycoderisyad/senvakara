@@ -14,6 +14,7 @@ fn spec(name: &str, kind: ParamKind) -> ParamSpec {
         max_len: None,
         suffix: None,
         help: None,
+        executes: false,
     }
 }
 

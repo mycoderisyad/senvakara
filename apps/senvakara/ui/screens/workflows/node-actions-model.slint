@@ -1,0 +1,37 @@
+// The view model of node actions in the Workflows section (WF-PROD-26, -27, -28, -29): card
+// pills, the inspector's Actions, System and remembered sudo password rows. The `Workflows` global
+// in `model.slint` carries them.
+
+// The action pill on a card, in node order beside `Workflows.nodes`: the one action that fits the
+// node's state ("start"), its word ("Start") and what a screen reader says ("Start nginx (this
+// node only)"). An empty id draws no pill.
+export struct WfPill {
+    id: string,
+    label: string,
+    reader: string,
+}
+
+// One action of the selected node in the inspector; `reason` says why it cannot be used.
+export struct WfNodeAction {
+    id: string,
+    label: string,
+    reason: string,
+}
+
+// Action buttons that fit one line of the inspector. Rust packs them: a wrapped layout cannot be
+// measured here.
+export struct WfActionLine {
+    items: [WfNodeAction],
+}
+
+// A host whose sudo password is remembered (ADR-037): never the password.
+export struct WfSudoHost {
+    id: string,
+    name: string,
+}
+
+// One fact of a host's system ("Package manager", "dnf").
+export struct WfFact {
+    label: string,
+    value: string,
+}

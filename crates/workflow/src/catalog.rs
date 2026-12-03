@@ -121,6 +121,12 @@ mod tests {
             docs_url: None,
             guard: None,
             source: None,
+            min_memory_mb: None,
+            listens: Vec::new(),
+            risk: None,
+            service: None,
+            icon: None,
+            outputs: Vec::new(),
         };
         let module = |executor, files: &[(&str, &str)]| Module {
             manifest: manifest(executor),
@@ -160,7 +166,16 @@ mod tests {
                 continue;
             }
             let id = &m.manifest.id;
-            assert_eq!(m.manifest.os, ["debian>=12", "ubuntu>=22.04"], "{id}");
+            // Debian and Ubuntu first; a module ported to the RHEL family (ADR-035)
+            // adds only dnf-family systems after them.
+            assert_eq!(m.manifest.os[..2], ["debian>=12", "ubuntu>=22.04"], "{id}");
+            for extra in &m.manifest.os[2..] {
+                let (os_id, _) = extra.split_once(">=").unwrap_or((extra.as_str(), ""));
+                assert!(
+                    crate::DNF_FAMILY.contains(&os_id),
+                    "{id} lists {extra}, which is not a dnf-family system"
+                );
+            }
             assert!(m.files.contains_key("check.sh"), "{id} has no check");
             assert!(
                 m.manifest.needs.contains(&crate::Permission::Root),
@@ -174,7 +189,13 @@ mod tests {
             assert!(m.files.contains_key("rollback.sh"), "{id} rolls back");
         }
         let ssh = catalog.get("security.ssh_hardening").unwrap();
-        assert_eq!(ssh.manifest.os_text(), "Debian 12+, Ubuntu 22.04+");
+        // Ported to the RHEL family (ADR-035): the Debian pair still comes first.
+        let systems = ssh.manifest.os_text();
+        assert!(
+            systems.starts_with("Debian 12+, Ubuntu 22.04+"),
+            "{systems}"
+        );
+        assert!(systems.contains("Fedora"), "{systems}");
         assert_eq!(
             ssh.manifest.guard.as_ref().unwrap().port_param.as_deref(),
             Some("port")
@@ -187,6 +208,7 @@ mod tests {
             let mut m = catalog_module("networking.example");
             m.manifest.guard = Some(crate::Guard {
                 rollback_secs: 180,
+                apply_secs: 120,
                 port_param: None,
             });
             m
@@ -211,6 +233,114 @@ mod tests {
     }
 
     #[test]
+    fn a_guarded_apply_must_end_well_inside_the_rollback_window() {
+        let guarded = |apply_secs: u32| {
+            let mut m = catalog_module("networking.window");
+            m.manifest.guard = Some(crate::Guard {
+                rollback_secs: 180,
+                apply_secs,
+                port_param: None,
+            });
+            Catalog::default().insert(m)
+        };
+        // The window keeps GUARD_CONFIRM_SECS for the check and the sign-in.
+        guarded(180 - crate::GUARD_CONFIRM_SECS).unwrap();
+        for bad in [0, 180 - crate::GUARD_CONFIRM_SECS + 1, 180, 600] {
+            let error = guarded(bad).unwrap_err();
+            assert!(error.contains("apply_secs must be 1 to 120"), "{error}");
+        }
+        // Every bundled guarded module meets the rule, with room to spare.
+        let catalog = Catalog::bundled().unwrap();
+        for id in [
+            "networking.firewall",
+            "networking.tailscale",
+            "security.ssh_hardening",
+        ] {
+            let guard = catalog.get(id).unwrap().manifest.guard.clone().unwrap();
+            assert!(guard.apply_secs <= guard.max_apply_secs(), "{id}");
+        }
+    }
+
+    #[test]
+    fn prepare_scripts_belong_to_guarded_modules_and_install_what_apply_needs() {
+        let mut plain = catalog_module("networking.plain");
+        plain.files.remove("rollback.sh");
+        plain.files.insert("prepare.sh".into(), String::new());
+        let error = Catalog::default().insert(plain).unwrap_err();
+        assert!(
+            error.contains("prepare.sh belongs to a guarded module"),
+            "{error}"
+        );
+        let catalog = Catalog::bundled().unwrap();
+        // The package installs moved out of the guarded applies (ADR-031).
+        for (id, files) in [
+            ("networking.firewall", &["prepare.sh", "prepare.dnf.sh"][..]),
+            ("networking.tailscale", &["prepare.sh"][..]),
+        ] {
+            let m = catalog.get(id).unwrap();
+            for file in files {
+                assert!(m.files.contains_key(*file), "{id} {file}");
+            }
+            for (file, text) in m.files.iter().filter(|(f, _)| f.starts_with("apply")) {
+                for install in ["apt-get", "dnf -y", "curl "] {
+                    let code = text.lines().filter(|l| !l.trim_start().starts_with('#'));
+                    let found = code.filter(|l| !l.trim_start().starts_with("echo"));
+                    assert!(
+                        !found.into_iter().any(|l| l.contains(install)),
+                        "{id} {file} still runs {install} under the guard"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_script_that_runs_a_setting_as_code_needs_the_setting_flagged() {
+        let mut m = catalog_module("networking.hook");
+        m.files.remove("rollback.sh");
+        m.files
+            .insert("apply.sh".into(), "bash -c \"$SV_HOOK\"\n".into());
+        m.manifest.params = vec![crate::ParamSpec {
+            name: "hook".into(),
+            label: "Hook".into(),
+            kind: crate::ParamKind::Text,
+            required: false,
+            default: None,
+            min: None,
+            max: None,
+            options: Vec::new(),
+            max_len: None,
+            suffix: None,
+            help: None,
+            executes: false,
+        }];
+        let error = Catalog::default().insert(m.clone()).unwrap_err();
+        assert!(error.contains("needs executes = true"), "{error}");
+        m.manifest.params[0].executes = true;
+        Catalog::default().insert(m.clone()).unwrap();
+        m.manifest.params[0].kind = crate::ParamKind::Bool;
+        assert!(Catalog::default().insert(m).is_err());
+        // The bundled settings that run as commands, and only those.
+        let catalog = Catalog::bundled().unwrap();
+        let mut flagged: Vec<String> = Vec::new();
+        for list in catalog.by_category().values() {
+            for module in list {
+                for p in module.manifest.params.iter().filter(|p| p.executes) {
+                    flagged.push(format!("{}.{}", module.manifest.id, p.name));
+                }
+            }
+        }
+        flagged.sort();
+        assert_eq!(
+            flagged,
+            [
+                "android.device_shell.command",
+                "deployment.github_deploy.command"
+            ]
+        );
+    }
+
+    #[test]
     fn engine_names_cannot_be_parameters() {
         let mut m = catalog_module("networking.example");
         m.files.remove("rollback.sh");
@@ -226,6 +356,7 @@ mod tests {
             max_len: None,
             suffix: None,
             help: None,
+            executes: false,
         }];
         assert!(Catalog::default().insert(m).is_err());
     }
@@ -280,6 +411,7 @@ mod tests {
             max_len: None,
             suffix: None,
             help: None,
+            executes: false,
         }];
         assert!(c.insert(secret).is_err(), "no secrets");
         c.insert(monitor(&["health.sh", "notes.txt"])).unwrap();
@@ -294,6 +426,56 @@ mod tests {
             Some(("ubuntu".into(), "24.04".into()))
         );
         assert_eq!(crate::parse_os_release("ID=debian\n"), None);
+    }
+
+    #[test]
+    fn dnf_family_systems_parse_with_a_minimum_version() {
+        let mut m = catalog_module("networking.example").manifest;
+        m.os = [
+            "fedora>=40",
+            "rocky>=9",
+            "almalinux>=9",
+            "rhel>=9",
+            "centos>=9",
+        ]
+        .map(String::from)
+        .to_vec();
+        for entry in &m.os {
+            assert!(crate::module::parse_os(entry).is_some(), "{entry}");
+        }
+        assert!(m.supports_os("fedora", "41"));
+        assert!(!m.supports_os("fedora", "39"));
+        assert!(m.supports_os("rocky", "9.4"));
+        assert!(m.supports_os("almalinux", "9.5"));
+        assert!(m.supports_os("rhel", "10.0"));
+        assert!(!m.supports_os("rocky", "8.10"));
+        assert!(!m.supports_os("debian", "12"));
+        assert_eq!(
+            m.os_text(),
+            "Fedora 40+, Rocky 9+, Almalinux 9+, Rhel 9+, Centos 9+"
+        );
+    }
+
+    #[test]
+    fn a_module_naming_a_dnf_system_needs_dnf_variants_of_its_debian_scripts() {
+        let catalog = Catalog::bundled().unwrap();
+        for list in catalog.by_category().values() {
+            for m in list {
+                let missing = crate::missing_dnf_variants(&m.manifest.os, &m.files);
+                assert!(missing.is_empty(), "{}: {missing:?}", m.manifest.id);
+            }
+        }
+        let mut m = catalog_module("networking.example");
+        m.files.remove("rollback.sh");
+        m.files
+            .insert("apply.sh".into(), "apt-get -y install nginx\n".into());
+        m.manifest.os = vec!["debian>=12".into(), "rocky>=9".into()];
+        let mut c = Catalog::default();
+        let error = c.insert(m.clone()).unwrap_err();
+        assert!(error.contains("there is no apply.dnf.sh"), "{error}");
+        m.files
+            .insert("apply.dnf.sh".into(), "dnf -y install nginx\n".into());
+        c.insert(m).unwrap();
     }
 
     /// A guarded ssh_script module with every file it needs.
@@ -315,6 +497,12 @@ mod tests {
             docs_url: None,
             guard: None,
             source: None,
+            min_memory_mb: None,
+            listens: Vec::new(),
+            risk: None,
+            service: None,
+            icon: None,
+            outputs: Vec::new(),
         };
         Module {
             manifest,

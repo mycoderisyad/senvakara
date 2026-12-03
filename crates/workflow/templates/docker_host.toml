@@ -1,0 +1,34 @@
+id = "docker_host"
+name = "Docker host"
+summary = "Updates the server, installs Docker Engine and turns on the firewall."
+category = "Server setup"
+
+# The machine every step runs on. Choose a host after adding the template.
+[[nodes]]
+key = "host"
+module = "host.ssh"
+
+[[nodes]]
+key = "update"
+module = "security.system_update"
+on = "host"
+
+[[nodes]]
+key = "docker"
+module = "runtime.docker"
+on = "host"
+
+[[nodes]]
+key = "firewall"
+module = "networking.firewall"
+on = "host"
+
+[[edges]]
+from = "update"
+to = "docker"
+kind = "after"
+
+[[edges]]
+from = "docker"
+to = "firewall"
+kind = "after"

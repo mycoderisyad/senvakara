@@ -1,10 +1,10 @@
 id = "runtime.docker"
 name = "Docker Engine"
 category = "runtime"
-summary = "Installs Docker Engine, the Compose plugin and Buildx from Docker's own apt repository and keeps the docker service running."
-version = 1
+summary = "Installs Docker Engine, the Compose plugin and Buildx from Docker's own apt repository (dnf repository on Fedora and the RHEL family) and keeps the docker service running."
+version = 4
 executor = "ssh_script"
-os = ["debian>=12", "ubuntu>=22.04"]
+os = ["debian>=12", "ubuntu>=22.04", "fedora>=43", "rocky>=9", "almalinux>=9", "rhel>=9"]
 needs = ["root", "install"]
 timeout_secs = 1200
 docs_url = "https://docs.docker.com/engine/install/"
@@ -15,3 +15,8 @@ label = "Add the signed-in user to the docker group"
 kind = "bool"
 default = false
 help = "Members of the docker group can start containers that mount the whole disk, which is the same as root access. Leave this off unless you need to run docker without sudo."
+
+[service]
+kind = "systemd"
+unit = "docker"
+details = ["service", "journal", "res"]

@@ -36,6 +36,10 @@ pub struct AppState {
     /// The connection each host was last prepared for (capabilities read,
     /// ADB watched), by address, so it is prepared once per connection.
     prepared: Mutex<HashMap<String, usize>>,
+    /// Sudo passwords sudo accepted, per host, in memory only (ADR-037).
+    pub(crate) sudo_cache: crate::wfrun::SudoCache,
+    /// The last health of each workflow node, per host (ADR-038).
+    pub(crate) node_health: crate::wfrun::states::NodeHealthCache,
 }
 
 type OnConnect = Box<dyn Fn(&str) + Send + Sync>;
@@ -125,6 +129,8 @@ impl AppState {
             paths: Default::default(),
             on_connect: OnceLock::new(),
             prepared: Default::default(),
+            sudo_cache: Default::default(),
+            node_health: Default::default(),
         })
     }
 
@@ -150,6 +156,13 @@ impl AppState {
             .entry(host_id.to_string())
             .or_default()
             .clone()
+    }
+
+    /// Puts `conn` in the pool as the live connection of `host_id`, as a
+    /// connect would: for tests against an in-process SSH server.
+    #[cfg(test)]
+    pub(crate) fn insert_live(&self, host_id: &str, conn: Arc<SshConnection>) {
+        self.conns.lock().unwrap().insert(host_id.to_string(), conn);
     }
 
     /// The host's connection if it is up right now. Never connects.
@@ -239,7 +252,11 @@ impl AppState {
         if let Some(c) = self.live(host_id) {
             return Ok(c);
         }
-        self.conns.lock().unwrap().remove(host_id);
+        // A pooled connection that closed is a disconnect: a cached sudo
+        // password goes with it, as on Disconnect (ADR-037).
+        if self.conns.lock().unwrap().remove(host_id).is_some() {
+            self.sudo_cache.forget(Some(host_id));
+        }
 
         let (host, base) = self.connect_setup(host_id)?;
         // Route fallback (NET-03): LAN first, then VPN addresses; every
@@ -344,12 +361,29 @@ impl AppState {
         Ok(done.conn)
     }
 
+    /// Makes `conn`, which just signed in on `port` after a guarded SSH port
+    /// move, the pooled connection of `host_id`, so the next use of the host
+    /// is on the port Hosts now names. The old connection is not closed:
+    /// whatever still holds it (the run that moved the port, a terminal)
+    /// keeps it until done. The host did not disconnect, so a cached sudo
+    /// password stays (ADR-037).
+    pub(crate) fn replace_connection(&self, host_id: &str, conn: Arc<SshConnection>, port: u16) {
+        self.conns.lock().unwrap().insert(host_id.to_string(), conn);
+        if let Some(path) = self.paths.lock().unwrap().get_mut(host_id) {
+            path.port = port;
+        }
+        // A new connection is prepared again (capabilities, ADB watch).
+        self.prepared.lock().unwrap().remove(host_id);
+    }
+
     pub async fn disconnect(&self, host_id: &str) {
         // Wait for a connect in flight, so it cannot put the connection back.
         let lock = self.host_lock(host_id);
         let _connecting = lock.lock().await;
         self.paths.lock().unwrap().remove(host_id);
         self.prepared.lock().unwrap().remove(host_id);
+        // A cached sudo password goes with the connection (ADR-037).
+        self.sudo_cache.forget(Some(host_id));
         let removed = self.conns.lock().unwrap().remove(host_id);
         if let Some(c) = removed {
             let _ = c.close().await;

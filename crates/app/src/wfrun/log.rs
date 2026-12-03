@@ -1,6 +1,9 @@
 //! Output of one node: whole lines go to the run tab (a bounded number) and
-//! everything up to a cap goes to `runs/<run id>/<node>.log` in the data
-//! folder, so a long install log never fills memory or the tab.
+//! everything up to a cap goes to `runs/<run id>/step-<ordinal>.log` in the
+//! data folder, so a long install log never fills memory or the tab. The file
+//! is named by the step's position in the run, never by the node id, so
+//! nothing a graph holds shapes a path; `workflow_steps` maps the ordinal
+//! back to its node.
 
 use std::fs::File;
 use std::io::Write;
@@ -10,6 +13,8 @@ use std::path::Path;
 pub(crate) const FILE_CAP: usize = 2 * 1024 * 1024;
 /// Lines of one node's output shown in the run tab.
 pub(crate) const TAB_LINES: usize = 2000;
+/// Bytes of a line without an end after which it is shown in pieces.
+const LONG_LINE: usize = 4096;
 
 pub(crate) struct NodeLog<F: FnMut(String)> {
     prefix: String,
@@ -25,14 +30,15 @@ pub(crate) struct NodeLog<F: FnMut(String)> {
 
 impl<F: FnMut(String)> NodeLog<F> {
     /// `emit` receives each line for the run tab, already prefixed. Each
-    /// script of the node (check, apply, check, ...) appends to the same file,
-    /// and the cap counts what earlier scripts wrote.
-    pub fn new(dir: &Path, node_id: &str, prefix: &str, masks: Vec<String>, emit: F) -> Self {
+    /// script of the step (check, apply, check, ..., and every attempt)
+    /// appends to the same file, and the cap counts what earlier scripts
+    /// wrote.
+    pub fn new(dir: &Path, ordinal: usize, prefix: &str, masks: Vec<String>, emit: F) -> Self {
         let file = std::fs::create_dir_all(dir).ok().and_then(|()| {
             std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
-                .open(dir.join(format!("{node_id}.log")))
+                .open(dir.join(file_name(ordinal)))
                 .ok()
         });
         let written = file
@@ -57,10 +63,15 @@ impl<F: FnMut(String)> NodeLog<F> {
             let line: Vec<u8> = self.partial[i].drain(..=end).collect();
             self.line(stderr, &line);
         }
-        // A line with no end for a long time is shown in pieces.
-        if self.partial[i].len() > 4096 {
-            let line = std::mem::take(&mut self.partial[i]);
-            self.line(stderr, &line);
+        // A line with no end for a long time is shown in pieces. The tail
+        // that could still be the start of a secret stays for the next
+        // chunk, so no secret is cut in two and shown half (WF-PROD-25).
+        if self.partial[i].len() > LONG_LINE {
+            let cut = senvakara_workflow::safe_cut(&self.partial[i], &self.masks);
+            let line: Vec<u8> = self.partial[i].drain(..cut).collect();
+            if !line.is_empty() {
+                self.line(stderr, &line);
+            }
         }
     }
 
@@ -104,6 +115,11 @@ impl<F: FnMut(String)> NodeLog<F> {
     }
 }
 
+/// The log file of step `ordinal` inside its run's folder.
+pub(crate) fn file_name(ordinal: usize) -> String {
+    format!("step-{ordinal}.log")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,7 +129,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("svk-log-{}", uuid::Uuid::new_v4()));
         let mut lines = Vec::new();
         let masks = vec!["hunter2-secret".to_string()];
-        let mut log = NodeLog::new(&dir, "n1", "Install", masks, |l| lines.push(l));
+        let mut log = NodeLog::new(&dir, 1, "Install", masks, |l| lines.push(l));
         log.push(false, b"hel");
         log.push(true, b"warn\n");
         log.push(false, b"lo hunter2-");
@@ -127,8 +143,31 @@ mod tests {
                 "[Install] wor"
             ]
         );
-        let text = std::fs::read_to_string(dir.join("n1.log")).unwrap();
+        let text = std::fs::read_to_string(dir.join("step-1.log")).unwrap();
         assert_eq!(text, "warn\nhello [secret]\nwor");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_secret_cut_by_a_long_line_is_still_masked_in_the_tab_and_the_file() {
+        let dir = std::env::temp_dir().join(format!("svk-log-{}", uuid::Uuid::new_v4()));
+        let mut lines = Vec::new();
+        let secret = "hunter2-very-secret";
+        let masks = crate::wfrun::secrets::mask_parts(secret);
+        let mut log = NodeLog::new(&dir, 3, "Long", masks, |l| lines.push(l));
+        let filler = "x".repeat(LONG_LINE - 3);
+        // The long line is shown in pieces while the secret is still arriving.
+        log.push(false, filler.as_bytes());
+        log.push(false, b"pw=hunter2-");
+        log.push(false, b"very-");
+        log.push(false, b"secret end\n");
+        log.finish();
+        let shown = lines.join("\n");
+        assert!(lines.len() >= 2, "{}", lines.len());
+        assert!(!shown.contains("hunter2") && !shown.contains("very-secret"));
+        assert!(shown.contains("[secret] end"));
+        let text = std::fs::read_to_string(dir.join("step-3.log")).unwrap();
+        assert!(!text.contains("hunter2") && text.contains("pw=[secret] end"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -136,7 +175,7 @@ mod tests {
     fn the_tab_and_the_file_are_both_bounded() {
         let dir = std::env::temp_dir().join(format!("svk-log-{}", uuid::Uuid::new_v4()));
         let mut count = 0;
-        let mut log = NodeLog::new(&dir, "n1", "Flood", Vec::new(), |_| count += 1);
+        let mut log = NodeLog::new(&dir, 1, "Flood", Vec::new(), |_| count += 1);
         let line = vec![b'x'; 1023];
         for _ in 0..3000 {
             log.push(false, &line);
@@ -144,13 +183,13 @@ mod tests {
         }
         log.finish();
         assert_eq!(count, TAB_LINES);
-        let size = std::fs::metadata(dir.join("n1.log")).unwrap().len() as usize;
+        let size = std::fs::metadata(dir.join("step-1.log")).unwrap().len() as usize;
         assert_eq!(size, FILE_CAP);
         // A later script of the same node adds nothing past the cap.
-        let mut log = NodeLog::new(&dir, "n1", "Flood", Vec::new(), |_| {});
+        let mut log = NodeLog::new(&dir, 1, "Flood", Vec::new(), |_| {});
         log.push(false, b"more\n");
         log.finish();
-        let size = std::fs::metadata(dir.join("n1.log")).unwrap().len() as usize;
+        let size = std::fs::metadata(dir.join("step-1.log")).unwrap().len() as usize;
         assert_eq!(size, FILE_CAP);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -163,11 +202,11 @@ mod tests {
             b"apply: done\n",
             b"check: ok\n",
         ] {
-            let mut log = NodeLog::new(&dir, "n1", "Step", Vec::new(), |_| {});
+            let mut log = NodeLog::new(&dir, 1, "Step", Vec::new(), |_| {});
             log.push(false, text);
             log.finish();
         }
-        let text = std::fs::read_to_string(dir.join("n1.log")).unwrap();
+        let text = std::fs::read_to_string(dir.join("step-1.log")).unwrap();
         assert_eq!(text, "check: needs apply\napply: done\ncheck: ok\n");
         let _ = std::fs::remove_dir_all(dir);
     }

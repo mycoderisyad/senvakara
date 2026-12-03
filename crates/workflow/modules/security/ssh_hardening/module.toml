@@ -2,15 +2,17 @@ id = "security.ssh_hardening"
 name = "SSH hardening"
 category = "security"
 summary = "Turns off SSH password sign-in, limits root sign-in and can move SSH to another port. Guarded: the host undoes it by itself unless Senvakara signs in again afterwards."
-version = 1
+icon = "own:key"
+version = 2
 executor = "ssh_script"
-os = ["debian>=12", "ubuntu>=22.04"]
+os = ["debian>=12", "ubuntu>=22.04", "fedora>=41", "rocky>=9", "almalinux>=9", "rhel>=9"]
 needs = ["root", "network"]
 timeout_secs = 300
 docs_url = "https://manpages.debian.org/bookworm/openssh-server/sshd_config.5.en.html"
 
 [guard]
 rollback_secs = 180
+apply_secs = 120
 port_param = "port"
 
 [[params]]
@@ -32,4 +34,4 @@ help = "prohibit-password: root may sign in with a key only. no: root cannot sig
 name = "port"
 label = "SSH port (empty keeps the current one)"
 kind = "port"
-help = "A new port is opened in ufw first when ufw is on. After the change Senvakara signs in on the new port, and Hosts is updated once that worked."
+help = "A new port is opened first in ufw or firewalld when one is on, and on Fedora, Rocky, AlmaLinux and RHEL labelled for sshd in SELinux (needs policycoreutils-python-utils). After the change Senvakara signs in on the new port, and Hosts is updated once that worked."

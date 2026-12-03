@@ -105,6 +105,7 @@ mod tests {
             params: BTreeMap::new(),
             binding: None,
             scripts: BTreeMap::new(),
+            ..Default::default()
         }
     }
 
@@ -113,6 +114,7 @@ mod tests {
             from: from.into(),
             to: to.into(),
             kind: EdgeKind::DependsOn,
+            when: Default::default(),
         }
     }
 

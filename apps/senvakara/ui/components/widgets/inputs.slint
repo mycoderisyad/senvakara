@@ -200,10 +200,12 @@ export component CheckBox inherits Rectangle {
     in property <bool> enabled: true;
     // Why the box cannot be changed; the caller shows it next to the box.
     in property <string> reason;
+    // A long label wraps to the width it is given instead of widening its parent.
+    in property <bool> wrap;
     callback toggled(bool);
 
-    height: Theme.row;
-    min-width: row.preferred-width;
+    height: root.wrap ? max(Theme.row, row.preferred-height) : Theme.row;
+    min-width: root.wrap ? row.min-width : row.preferred-width;
     horizontal-stretch: 0;
     border-radius: Theme.radius;
     accessible-role: checkbox;
@@ -263,6 +265,7 @@ export component CheckBox inherits Rectangle {
             text: root.text;
             color: root.enabled ? Theme.text : Theme.text-faint;
             font-size: Theme.text-body;
+            wrap: root.wrap ? word-wrap : no-wrap;
         }
     }
 }

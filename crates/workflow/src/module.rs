@@ -1,28 +1,39 @@
 //! Module manifests (`module.toml`): what a node does, what it needs and
 //! which parameters it takes. The format is Senvakara's own (plan WF §2).
 
+mod executes;
+mod guard;
+mod icon;
+mod service;
+
+pub use executes::executed_params;
+pub use guard::{Guard, GUARD_CONFIRM_SECS, GUARD_SECS};
+pub use icon::IconKey;
+pub(crate) use service::{valid_app_dir, valid_project};
+pub use service::{valid_unit, Service, ServiceKind, APPS_DIR, DETAIL_KINDS};
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
 pub const MAX_SCRIPT_LEN: usize = 64 * 1024;
 const DEFAULT_TIMEOUT_SECS: u32 = 600;
-const MAX_TIMEOUT_SECS: u32 = 3 * 60 * 60;
+pub(crate) const MAX_TIMEOUT_SECS: u32 = 3 * 60 * 60;
 
 /// Script files a module may carry, in the order a run uses them.
 /// `key.sh` belongs to modules with a [`Manifest::source`]: it makes the
-/// deploy key before `check.sh` runs (ADR-032). `rollback.sh` belongs to
-/// guarded modules: the host runs it by itself when Senvakara cannot sign in
-/// again after the change (see [`Guard`]).
-pub const SCRIPT_FILES: [&str; 6] = [
+/// deploy key before `check.sh` runs (ADR-032). `prepare.sh` and
+/// `rollback.sh` belong to guarded modules: the first does the slow, harmless
+/// part before the rollback is scheduled, the host runs the second by itself
+/// when Senvakara cannot sign in again after the change (see [`Guard`]).
+pub const SCRIPT_FILES: [&str; 7] = [
     "key.sh",
     "check.sh",
+    "prepare.sh",
     "apply.sh",
     "health.sh",
     "remove.sh",
     "rollback.sh",
 ];
-/// Allowed range of [`Guard::rollback_secs`].
-pub const GUARD_SECS: std::ops::RangeInclusive<u32> = 60..=900;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -66,26 +77,30 @@ pub struct Manifest {
     /// GitHub node names the GitHub repository module.
     #[serde(default)]
     pub source: Option<String>,
-}
-
-/// Anti-lockout for a change to SSH or the firewall (plan WF §4): before
-/// `apply.sh` the host schedules `rollback.sh`; Senvakara cancels it only
-/// after it signed in again on a new connection. If it cannot, the host
-/// undoes the change by itself.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Guard {
-    /// Seconds after which the host rolls back.
-    #[serde(default = "default_rollback_secs")]
-    pub rollback_secs: u32,
-    /// A `port` parameter holding the SSH port after the change; the new
-    /// connection uses it, and Hosts follows once it worked.
+    /// Least memory in MiB the host should have; preflight warns below it
+    /// (WF-PROD-23).
     #[serde(default)]
-    pub port_param: Option<String>,
-}
-
-fn default_rollback_secs() -> u32 {
-    180
+    pub min_memory_mb: Option<u32>,
+    /// Names of `port` or `port_list` settings holding the ports the module's
+    /// service listens on; preflight warns when one is already taken.
+    #[serde(default)]
+    pub listens: Vec<String>,
+    /// Replaces the risk class derived from `needs` and the guard; the
+    /// reasons stay (WF-PROD-24).
+    #[serde(default)]
+    pub risk: Option<crate::risk::Risk>,
+    /// The long-running service the module installs, for node actions
+    /// (ADR-038).
+    #[serde(default)]
+    pub service: Option<Service>,
+    /// The picture the node shows, `brand:<slug>` or `own:<name>`; the app
+    /// resolves it and falls back to the category's icon (WF-PROD-32).
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// Values the scripts print as `SV_OUT` lines, offered as inputs of
+    /// later nodes (WF-PROD-34).
+    #[serde(default)]
+    pub outputs: Vec<crate::outputs::OutputDecl>,
 }
 
 fn default_timeout() -> u32 {
@@ -235,6 +250,11 @@ pub struct ParamSpec {
     pub suffix: Option<String>,
     #[serde(default)]
     pub help: Option<String>,
+    /// The value is run as a command on the machine (`bash -c`, `adb
+    /// shell`): an imported value waits for the user's review (ADR-040,
+    /// amended 2026-12-04). Only `text` and `multiline` settings.
+    #[serde(default)]
+    pub executes: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -274,6 +294,8 @@ pub enum ParamKind {
     GithubRepo,
     /// A git branch name such as `main` or `release/2.0`.
     GitBranch,
+    /// The id of an SSH host node of the same workflow (WF-PROD-35).
+    HostNode,
 }
 
 /// A manifest with the files that ship next to it.
@@ -378,12 +400,14 @@ pub(crate) fn check_manifest(m: &Manifest, files: &BTreeMap<String, String>) -> 
             ));
         }
     }
-    for name in files.keys() {
-        if name.ends_with(".sh") && !SCRIPT_FILES.contains(&name.as_str()) {
-            return Err(format!("module {}: unexpected script {name}", m.id));
-        }
-    }
+    crate::variant::check_variants(&m.id, &m.os, files)?;
+    service::check(m)?;
+    icon::check(m)?;
     crate::source::check_manifest(m, files)?;
+    crate::preflight::check_manifest(m)?;
+    crate::outputs::check_decls(&m.id, &m.outputs)?;
+    guard::check_prepare(m, files)?;
+    executes::check(m, files)?;
     let runs_nothing = m.guard.is_none()
         && m.root_switch.is_none()
         && !m.user_scripts
@@ -395,7 +419,7 @@ pub(crate) fn check_manifest(m: &Manifest, files: &BTreeMap<String, String>) -> 
         ));
     }
     if let Some(guard) = &m.guard {
-        check_guard(m, guard, files)?;
+        guard::check_guard(m, guard, files)?;
     } else if files.contains_key("rollback.sh") {
         return Err(format!(
             "module {}: rollback.sh needs a [guard] section",
@@ -447,47 +471,6 @@ fn check_monitor(m: &Manifest, files: &BTreeMap<String, String>) -> Result<(), S
             "module {}: a monitoring module takes no secrets",
             m.id
         ));
-    }
-    Ok(())
-}
-
-fn check_guard(
-    m: &Manifest,
-    guard: &Guard,
-    files: &BTreeMap<String, String>,
-) -> Result<(), String> {
-    if m.executor != Executor::SshScript || m.user_scripts {
-        return Err(format!(
-            "module {}: only bundled ssh_script modules are guarded",
-            m.id
-        ));
-    }
-    if !files.contains_key("rollback.sh") || !files.contains_key("check.sh") {
-        return Err(format!(
-            "module {}: a guarded module needs check.sh and rollback.sh",
-            m.id
-        ));
-    }
-    if !m.needs.contains(&Permission::Root) || !m.needs.contains(&Permission::Network) {
-        return Err(format!(
-            "module {}: a guarded module needs root and network",
-            m.id
-        ));
-    }
-    if !GUARD_SECS.contains(&guard.rollback_secs) {
-        return Err(format!("module {}: rollback_secs out of range", m.id));
-    }
-    if let Some(port) = &guard.port_param {
-        let is_port = m
-            .params
-            .iter()
-            .any(|p| &p.name == port && p.kind == ParamKind::Port);
-        if !is_port {
-            return Err(format!(
-                "module {}: port_param must name a port parameter",
-                m.id
-            ));
-        }
     }
     Ok(())
 }

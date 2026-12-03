@@ -2,8 +2,17 @@
 // trusting a host key, pairing a phone. Details and forms live in the inspector instead.
 
 import { Theme } from "../theme.slint";
-import { Button, DetailRow, Notice } from "widgets.slint";
+import { Button, DetailRow, Notice, StatusMark } from "widgets.slint";
 import { KeyValue } from "../data.slint";
+
+// A finding shown above the facts: a word with its shape and a sentence (WF-PROD-23).
+export struct ConfirmNote {
+    // "live" | "idle" | "busy" | "attention"
+    tone: string,
+    // "Warning" | "Note"
+    word: string,
+    text: string,
+}
 
 // One question at a time. Rust opens it and receives the answer through `answered`.
 export global Confirm {
@@ -13,6 +22,12 @@ export global Confirm {
     // What exactly will be affected: target host and route, file, command.
     in property <[KeyValue]> facts;
     in property <string> warning;
+    // Findings to read before answering, listed above the facts.
+    in property <[ConfirmNote]> notes;
+    // The risk of what is confirmed, as a word with its shape ("High risk"); "" when none is
+    // given (WF-PROD-24).
+    in property <string> risk-tone;
+    in property <string> risk-text;
     in property <string> confirm-label: "Confirm";
     in property <bool> danger;
     callback answered(accepted: bool);
@@ -21,6 +36,9 @@ export global Confirm {
 export component DialogFrame inherits Rectangle {
     in property <string> title;
     in property <length> panel-width: 480px;
+    // A dialog with its own field or list to focus (rename, templates) sets this to false and
+    // focuses it itself; the frame would otherwise take the focus last.
+    in property <bool> take-focus: true;
     callback dismissed();
 
     background: #00000099;
@@ -73,7 +91,9 @@ export component DialogFrame inherits Rectangle {
     }
 
     init => {
-        scope.focus();
+        if (root.take-focus) {
+            scope.focus();
+        }
     }
 }
 
@@ -88,6 +108,36 @@ export component ConfirmDialog inherits DialogFrame {
         color: Theme.text-muted;
         font-size: Theme.text-body;
         wrap: word-wrap;
+    }
+
+    if Confirm.risk-text != "": HorizontalLayout {
+        alignment: start;
+        StatusMark {
+            alignment: start;
+            tone: Confirm.risk-tone;
+            text: Confirm.risk-text;
+        }
+    }
+
+    if Confirm.notes.length > 0: VerticalLayout {
+        spacing: Theme.space-2;
+        for note in Confirm.notes: HorizontalLayout {
+            spacing: Theme.space-2;
+            StatusMark {
+                alignment: start;
+                width: 76px;
+                tone: note.tone;
+                text: note.word;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: note.text;
+                color: Theme.text;
+                font-size: Theme.text-small;
+                wrap: word-wrap;
+            }
+        }
     }
 
     if Confirm.facts.length > 0: VerticalLayout {

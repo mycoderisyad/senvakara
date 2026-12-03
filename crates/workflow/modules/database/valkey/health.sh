@@ -1,5 +1,9 @@
 # Read-only. Reports whether valkey-server is active and answers on its TCP port.
 w=${SV_HEALTH_WAIT:-0}
+if ! systemctl cat valkey-server >/dev/null 2>&1; then
+  echo "SV_HEALTH absent valkey-server is not installed"
+  exit 0
+fi
 port=${SV_PORT:-6379}
 state=unknown
 t=0
@@ -15,7 +19,7 @@ done
 case "$state" in
   active) echo "SV_HEALTH degraded valkey-server is active but port $port does not answer" ;;
   activating) echo "SV_HEALTH degraded valkey-server is still starting" ;;
-  failed) echo "SV_HEALTH stopped valkey-server failed" ;;
+  failed) echo "SV_HEALTH failed valkey-server failed" ;;
   inactive) echo "SV_HEALTH stopped valkey-server is not running" ;;
   *) echo "SV_HEALTH unknown valkey-server state: ${state:-none}" ;;
 esac

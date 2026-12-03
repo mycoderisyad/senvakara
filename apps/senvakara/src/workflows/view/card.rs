@@ -3,11 +3,13 @@
 
 use std::collections::HashMap;
 
-use senvakara_app::workflow::{EdgeKind, Node};
+use senvakara_app::workflow::{awaits_review, EdgeKind, Node};
 use senvakara_app::{Catalog, Workflow};
 
 use super::Machines;
 use crate::workflows::geometry::{node_rect, View};
+use crate::workflows::icons;
+use crate::workflows::review::{card_state, pending, review_rows};
 use crate::WfNode;
 
 pub fn icon_of(module: &str) -> &'static str {
@@ -39,7 +41,7 @@ pub fn target_of<'a>(wf: &'a Workflow, id: &str) -> Option<&'a Node> {
         .and_then(|e| wf.node(&e.to))
 }
 
-/// One card: title, category, machine and state in words.
+/// One card: title, category, machine and state in words. It is not lifted; a drag marks that.
 pub fn node_row(
     wf: &Workflow,
     node: &Node,
@@ -47,7 +49,7 @@ pub fn node_row(
     machines: &Machines,
     problems: &HashMap<String, Vec<String>>,
     view: &View,
-    selected: &str,
+    selected: bool,
 ) -> WfNode {
     let module = catalog.get(&node.module);
     let anchor = module.is_some_and(|m| m.is_anchor());
@@ -72,7 +74,13 @@ pub fn node_row(
         },
     };
     let has_problem = problems.get(&node.id).is_some_and(|p| !p.is_empty());
-    let (tone, state) = if has_problem {
+    let review = review_rows(node);
+    let unreviewed = awaits_review(node);
+    let (tone, state) = if unreviewed {
+        // An imported script is not run before the user read it (ADR-040): said on the card.
+        let scripts = !pending(node).is_empty();
+        ("attention", card_state(has_problem, scripts).to_string())
+    } else if has_problem {
         ("attention", "Needs setup".to_string())
     } else if anchor {
         match &machine {
@@ -86,6 +94,8 @@ pub fn node_row(
         ("idle", "Not run yet".into())
     };
     let r = node_rect(view, node.x, node.y);
+    // node icons (WF-PROD-32): a module the catalog does not know keeps the old icon by kind.
+    let glyph = module.map(|m| icons::image(icons::resolve(&m.manifest)));
     WfNode {
         id: node.id.clone().into(),
         title: title_of(node, catalog).into(),
@@ -105,10 +115,19 @@ pub fn node_row(
         y: r.y,
         w: r.w,
         h: r.h,
-        selected: node.id == selected,
+        selected,
+        lifted: false,
         tone: tone.into(),
         state_text: state.into(),
-        custom: module.is_some_and(|m| !m.manifest.user_scripts) && !node.scripts.is_empty(),
+        custom: module.is_some_and(|m| !m.manifest.user_scripts)
+            && !node.scripts.is_empty()
+            && !unreviewed,
+        review,
+        // node icons (WF-PROD-32)
+        has_glyph: glyph.is_some(),
+        glyph: glyph.unwrap_or_default(),
+        // contextual monitoring (WF-PROD-33): set by the canvas, which knows the node states
+        summary: Default::default(),
     }
 }
 
@@ -137,12 +156,12 @@ mod tests {
         let (mut wf, catalog, machines) = setup();
         let none = HashMap::new();
         let view = View::default();
-        let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, "");
+        let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, false);
         assert_eq!(
             (host.detail.as_str(), host.state_text.as_str()),
             ("Not chosen", "Needs setup")
         );
-        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, "n2");
+        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, true);
         assert_eq!(action.detail, "Not connected to a machine");
         assert!(action.selected);
         assert_eq!(
@@ -154,19 +173,19 @@ mod tests {
             host_id: "h1".into(),
         });
         connect(&mut wf, &catalog, "n2", "n1").unwrap();
-        let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, "");
+        let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, false);
         assert_eq!(
             (host.tone.as_str(), host.state_text.as_str(), host.hue),
             ("live", "Connected", 3)
         );
-        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, "");
+        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, false);
         assert_eq!(
             (action.detail.as_str(), action.state_text.as_str()),
             ("Fedora", "Not run yet")
         );
         // Connected to a host node whose machine is not chosen: it says which node.
         wf.nodes[0].binding = None;
-        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, "");
+        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, false);
         assert_eq!(action.detail, "On SSH host");
         wf.nodes[0].binding = Some(Binding::Host {
             host_id: "h1".into(),
@@ -177,7 +196,15 @@ mod tests {
             "n2".to_string(),
             vec!["Write the apply script.".to_string()],
         );
-        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &problems, &view, "");
+        let action = node_row(
+            &wf,
+            &wf.nodes[1],
+            &catalog,
+            &machines,
+            &problems,
+            &view,
+            false,
+        );
         assert_eq!(
             (action.tone.as_str(), action.state_text.as_str()),
             ("attention", "Needs setup")
@@ -187,8 +214,45 @@ mod tests {
         wf.nodes[0].binding = Some(Binding::Host {
             host_id: "gone".into(),
         });
-        let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, "");
+        let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, false);
         assert_eq!(host.detail, "No longer in the inventory");
+    }
+
+    #[test]
+    fn a_card_with_an_imported_script_says_review_script_until_it_is_marked() {
+        let (mut wf, catalog, machines) = setup();
+        wf.nodes[1]
+            .scripts
+            .insert("apply.sh".into(), "echo hi".into());
+        wf.nodes[1].unreviewed.insert("apply.sh".into());
+        let none = HashMap::new();
+        let view = View::default();
+        let row = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, false);
+        assert_eq!(
+            (row.tone.as_str(), row.state_text.as_str(), row.custom),
+            ("attention", "Review script", false)
+        );
+        assert_eq!(slint::Model::row_count(&row.review), 1);
+        // A node that also needs setup says both.
+        let mut problems = HashMap::new();
+        problems.insert("n2".to_string(), vec!["Choose a host.".to_string()]);
+        let row = node_row(
+            &wf,
+            &wf.nodes[1],
+            &catalog,
+            &machines,
+            &problems,
+            &view,
+            false,
+        );
+        assert_eq!(row.state_text, "Needs setup · Review script");
+        wf.nodes[1].unreviewed.clear();
+        let row = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, false);
+        assert_eq!(
+            (row.tone.as_str(), row.state_text.as_str()),
+            ("idle", "Not run yet")
+        );
+        assert_eq!(slint::Model::row_count(&row.review), 0);
     }
 
     #[test]
@@ -199,7 +263,7 @@ mod tests {
         let view = View::default();
         let card = |wf: &Workflow| {
             let node = wf.node(&id).unwrap();
-            node_row(wf, node, &catalog, &machines, &none, &view, "")
+            node_row(wf, node, &catalog, &machines, &none, &view, false)
         };
         let row = card(&wf);
         assert_eq!(

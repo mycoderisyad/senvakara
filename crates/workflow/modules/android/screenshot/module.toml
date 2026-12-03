@@ -2,6 +2,7 @@ id = "android.screenshot"
 name = "Screenshot"
 category = "android"
 summary = "Saves a PNG of the device screen into a folder on this PC."
+icon = "own:monitor"
 version = 1
 executor = "adb"
 timeout_secs = 30

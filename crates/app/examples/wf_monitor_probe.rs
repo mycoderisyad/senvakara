@@ -61,6 +61,7 @@ fn node(id: &str, module: &str, params: Value) -> Node {
         params: serde_json::from_value(params).unwrap_or_default(),
         binding: None,
         scripts: Default::default(),
+        ..Default::default()
     }
 }
 
@@ -93,6 +94,7 @@ fn on_host(host_id: &str, nodes: Vec<Node>, uses: &[(&str, &str)]) -> Workflow {
             from: n.id.clone(),
             to: "host".into(),
             kind: EdgeKind::Target,
+            when: Default::default(),
         });
     }
     for (from, to) in uses {
@@ -100,6 +102,7 @@ fn on_host(host_id: &str, nodes: Vec<Node>, uses: &[(&str, &str)]) -> Workflow {
             from: (*from).into(),
             to: (*to).into(),
             kind: EdgeKind::DependsOn,
+            when: Default::default(),
         });
     }
     wf.nodes.push(host);

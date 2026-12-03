@@ -370,27 +370,26 @@ pub(crate) async fn connect_and_watch(app: &Arc<App>, state: &AppState, id: &str
 
 /// Read a connected host's capabilities and watch the phones attached to it
 /// (ADB through the SSH tunnel, ADR-014). Runs once per connection, whatever
-/// opened it, unless `again`; errors end up in the host's ADB status.
+/// opened it, unless `again`; errors end up in the host's ADB status. The
+/// system comes from one host facts probe (ADR-035), cached in `host_facts`;
+/// adb, the desktop, tmux and VPN interfaces are read as before.
 pub(crate) async fn prepare_host(app: &Arc<App>, id: &str, conn: Arc<SshConnection>, again: bool) {
     let state = &app.state;
     if !state.claim_prepare(id, &conn) && !again {
         return;
     }
-    let os = conn
-        .exec(&["cat", "/etc/os-release"])
-        .await
-        .map(|o| o.stdout_str())
-        .unwrap_or_default();
-    let field = |k: &str| {
-        os.lines()
-            .find_map(|l| l.strip_prefix(&format!("{k}=")))
-            .map(|v| v.trim_matches('"').to_string())
+    let facts = match crate::facts::probe(&conn).await {
+        Ok(facts) => {
+            if let Err(e) = crate::facts::save(app, id, &facts) {
+                logging::warn(&format!("host facts of {id}: {}", e.message));
+            }
+            facts
+        }
+        Err(e) => {
+            logging::warn(&format!("host facts of {id}: {}", e.message));
+            senvakara_workflow::HostFacts::default()
+        }
     };
-    let arch = conn
-        .exec(&["uname", "-m"])
-        .await
-        .map(|o| o.stdout_str().trim().to_string())
-        .unwrap_or_default();
     let adb = conn
         .exec(&["sh", "-c", FIND_ADB])
         .await
@@ -398,9 +397,9 @@ pub(crate) async fn prepare_host(app: &Arc<App>, id: &str, conn: Arc<SshConnecti
         .unwrap_or(None)
         .filter(|path| !path.is_empty());
     let caps = serde_json::json!({
-        "os_pretty_name": field("PRETTY_NAME"),
-        "os_id": field("ID"),
-        "arch": arch,
+        "os_pretty_name": facts.os_pretty,
+        "os_id": facts.os_id,
+        "arch": facts.arch.unwrap_or_default(),
         "adb_path": adb,
         "terminal": true,
         "files": true,

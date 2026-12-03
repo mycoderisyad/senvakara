@@ -1,8 +1,8 @@
 // The Service section of a selected node: the last health check of its service and, when it
-// can be removed from the host, the sudo password and the Remove button.
+// can be removed from the host, the Remove button (a sudo password is asked for after it).
 
 import { Theme } from "../../../theme.slint";
-import { Button, Hint, Labeled, StatusMark, TextField } from "../../../components/widgets.slint";
+import { Button, Hint, StatusMark } from "../../../components/widgets.slint";
 import { Workflows } from "../model.slint";
 import { Section } from "parts.slint";
 
@@ -29,17 +29,6 @@ export component ServiceSection inherits Section {
     }
     Hint {
         text: Workflows.service-detail;
-    }
-    if Workflows.service-needs-sudo: Labeled {
-        label: "Sudo password for the removal";
-        TextField {
-            label: "Sudo password for the removal";
-            secret: true;
-            text <=> Workflows.sudo-text;
-            edited(text) => {
-                Workflows.sudo-edited(text);
-            }
-        }
     }
     if Workflows.service-removable: HorizontalLayout {
         alignment: start;

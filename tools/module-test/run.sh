@@ -4,10 +4,13 @@
 #   check (10) -> apply -> check (0) -> [rollback] -> apply again (no change)
 #   -> health (as the unprivileged user) -> remove -> check/health again,
 # started the way the app starts it over SSH: password sudo on stdin, the
-# secret block after it, the app's own launcher text. See README.md.
+# secret block after it, the app's own launcher text, and the SV_HOST_* lines
+# the app adds from the host's facts. See README.md.
 #
 # Usage: tools/module-test/run.sh [options]
-#   --system S      debian:12, debian:13, ubuntu:22.04 or ubuntu:24.04 (repeat; default all)
+#   --system S      debian:12, debian:13, ubuntu:22.04, ubuntu:24.04, rocky:9 or
+#                   fedora:44 (repeat; default all). A module whose `os` list does
+#                   not name the system is skipped, not failed.
 #   --module ID     a module id such as database.redis (repeat; default all with a case)
 #   --scripts-dir D use scripts emitted earlier by the module_case example
 #                   instead of running cargo (for a host without cargo)
@@ -22,9 +25,18 @@ set -uo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-ALL_SYSTEMS=(debian:12 debian:13 ubuntu:22.04 ubuntu:24.04)
+ALL_SYSTEMS=(debian:12 debian:13 ubuntu:22.04 ubuntu:24.04 rocky:9 fedora:44)
 DOCKER=${DOCKER:-docker}
 TEST_USER=svtest
+
+# The Dockerfile and base image of a system (images/README in tools/module-test/README.md).
+image_build_args() { # system -> "<dockerfile> <base image>"
+  case $1 in
+    rocky:9) echo "Dockerfile.rhel rockylinux:9" ;;
+    fedora:*) echo "Dockerfile.rhel fedora:${1#fedora:}" ;;
+    *) echo "Dockerfile $1" ;;
+  esac
+}
 
 systems=()
 modules=()
@@ -40,7 +52,7 @@ while [ $# -gt 0 ]; do
     --out) out=$2; shift 2 ;;
     --keep) keep=1; shift ;;
     --no-build) build=0; shift ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -175,13 +187,29 @@ guard_script() { # label script args...
   log "--- [$label] exit $STEP_CODE"
 }
 
+# Like wfrun/remote/node.rs run_node: prepare.sh runs before the guard is armed
+# (ADR-031, amended 2026-12-04). Sets STEP_CODE (0 when there is none).
+prepare() { # run-number
+  STEP_CODE=0
+  has_script prepare || return 0
+  run_script prepare "$SYS_DIR/run$1/prepare.sh"
+}
+
+# apply.sh with the guarded apply's own time limit (APPLY_TIMEOUT).
+run_apply() { # label local-file
+  local saved=$TIMEOUT
+  TIMEOUT=${APPLY_TIMEOUT:-$TIMEOUT}
+  run_script "$1" "$2"
+  TIMEOUT=$saved
+}
+
 # Like wfrun/guard.rs arm: upload rollback.sh with the run's head, schedule it.
 arm() { # run-number seconds
   local unit_var="GUARD_UNIT_$1" unit path
   unit=${!unit_var}
   SCRIPT_N=$((SCRIPT_N + 1))
   path="$RUN_DIR/$unit-rollback.sh"
-  put_file "$CASE_DIR/run$1/rollback.sh" "$path" 700 || { STEP_CODE=96; return; }
+  put_file "$SYS_DIR/run$1/rollback.sh" "$path" 700 || { STEP_CODE=96; return; }
   guard_script arm "$GUARD_ARM" "$unit" "$2" "$path"
 }
 disarm() { local unit_var="GUARD_UNIT_$1"; guard_script disarm "$GUARD_DISARM" "${!unit_var}"; }
@@ -201,7 +229,7 @@ health() { # stdin-file wait-secs
   HEALTH_LINES=$(printf '%s\n' "$section" | grep -c '^[[:space:]]*SV_HEALTH ')
   local line
   line=$(printf '%s\n' "$section" | sed 's/^[[:space:]]*//' \
-    | grep -E '^SV_HEALTH (running|degraded|stopped|unknown)( |$)' | tail -n 1)
+    | grep -E '^SV_HEALTH (running|degraded|stopped|unknown|absent|failed)( |$)' | tail -n 1)
   if [ -n "$line" ]; then
     HEALTH=${line#SV_HEALTH }
   else
@@ -210,11 +238,25 @@ health() { # stdin-file wait-secs
   log "health: $HEALTH"
 }
 
+# `stopped` is what a module reports for "not running"; `absent` (not installed)
+# and `failed` (systemd says failed) count as stopped everywhere stopped does
+# (modules/README.md "Service and node actions"). Other words must match exactly.
+health_is() { # expected
+  case $1 in
+    stopped) case ${HEALTH%% *} in stopped | absent | failed) return 0 ;; esac; return 1 ;;
+    *) [ "${HEALTH%% *}" = "$1" ] ;;
+  esac
+}
+
 # What a second apply must not change: package set, enabled units and the
 # content of the configuration trees modules write to.
 snapshot() {
   as_root '
-    dpkg-query -W -f "pkg \${Package} \${Version} \${Status}\n" 2>/dev/null
+    if command -v dpkg-query >/dev/null 2>&1; then
+      dpkg-query -W -f "pkg \${Package} \${Version} \${Status}\n" 2>/dev/null
+    else
+      rpm -qa --qf "pkg %{NAME} %{VERSION}-%{RELEASE} %{ARCH}\n" 2>/dev/null
+    fi
     systemctl list-unit-files --state=enabled --no-legend 2>/dev/null | awk "{print \"unit\", \$1}"
     { find /opt/senvakara -maxdepth 3 -type f -print0 2>/dev/null
       find /etc /usr/local/bin /usr/share/keyrings -xdev -type f \
@@ -266,11 +308,15 @@ apply_need() { # module-id
       as_user /dev/null "$(argv_line mkdir -p -m 0700 "$MODULE_DIR")"
       for f in $EXTRA_FILES; do put_file "$CASE_DIR/files/$f" "$MODULE_DIR/$f" 600; done
     fi
-    run_script "need $1 check" "$CASE_DIR/run1/check.sh"
+    run_script "need $1 check" "$CASE_DIR/$SYS_SLUG/run1/check.sh"
     [ "$STEP_CODE" = 0 ] && exit 0
-    run_script "need $1 apply" "$CASE_DIR/run1/apply.sh"
+    if [ -f "$CASE_DIR/$SYS_SLUG/run1/prepare.sh" ]; then
+      run_script "need $1 prepare" "$CASE_DIR/$SYS_SLUG/run1/prepare.sh"
+      [ "$STEP_CODE" = 0 ] || exit 1
+    fi
+    run_script "need $1 apply" "$CASE_DIR/$SYS_SLUG/run1/apply.sh"
     [ "$STEP_CODE" = 0 ] || exit 1
-    run_script "need $1 check" "$CASE_DIR/run1/check.sh"
+    run_script "need $1 check" "$CASE_DIR/$SYS_SLUG/run1/check.sh"
     [ "$STEP_CODE" = 0 ]
   )
 }
@@ -289,7 +335,9 @@ run_case() { # system module
   case " $SKIP_ON " in *" $system "*) row "$system" "$module" skip "skip_on $system: $NOTES" 0; return ;; esac
   case " $SUPPORTED " in *" $system "*) ;; *) row "$system" "$module" skip "the module does not support $system" 0; return ;; esac
 
-  LOG=$out/logs/${system/:/-}/$module.log
+  SYS_SLUG=${system/:/-}
+  SYS_DIR=$CASE_DIR/$SYS_SLUG
+  LOG=$out/logs/$SYS_SLUG/$module.log
   mkdir -p "$(dirname "$LOG")"
   : >"$LOG"
   WORK=$(mktemp -d)
@@ -306,10 +354,12 @@ run_case() { # system module
     fail boot "the container did not start"
   else
     # The signed-in user: password sudo, like an account made by a cloud image.
-    as_root "useradd -m -s /bin/bash -G sudo $TEST_USER && chpasswd" <<<"$TEST_USER:$PW" >>"$LOG" 2>&1 \
+    # Debian and Ubuntu give sudo to the group sudo, the RHEL family to wheel.
+    as_root "g=sudo; getent group sudo >/dev/null || g=wheel; useradd -m -s /bin/bash -G \$g $TEST_USER && chpasswd" <<<"$TEST_USER:$PW" >>"$LOG" 2>&1 \
       || fail setup "could not create $TEST_USER"
     local os
-    os=$(as_root '. /etc/os-release; echo "$ID:$VERSION_ID"')
+    # VERSION_ID of the RHEL family carries a minor (9.5); a system is named by its major.
+    os=$(as_root '. /etc/os-release; v=$VERSION_ID; case $ID in rocky|almalinux|rhel|centos) v=${v%%.*} ;; esac; echo "$ID:$v"')
     [ "$os" = "$system" ] || fail setup "the container runs $os, not $system"
     # systemd makes / a shared mount on a real host (container mounts such as
     # node exporter's `rslave` need it); in a container it stays private, so
@@ -367,33 +417,34 @@ run_case() { # system module
 steps() {
   if [ "$MONITOR" = 1 ]; then
     # wfrun/health.rs monitor_step: one probe, no wait.
-    health "$CASE_DIR/health-0.stdin" 0
+    health "$SYS_DIR/health-0.stdin" 0
     [ "$HEALTH_LINES" = 1 ] || fail health "health.sh printed $HEALTH_LINES SV_HEALTH lines, not one"
-    [ "${HEALTH%% *}" = "$EXPECT_HEALTH" ] || fail health "expected $EXPECT_HEALTH, got: $HEALTH"
+    health_is "$EXPECT_HEALTH" || fail health "expected $EXPECT_HEALTH, got: $HEALTH"
     return
   fi
 
   if has_script key; then
-    run_script key "$CASE_DIR/run1/key.sh"
+    run_script key "$SYS_DIR/run1/key.sh"
     [ "$STEP_CODE" = 0 ] || { fail key "key.sh exited $STEP_CODE"; return; }
     [ "$(grep -c '^SV_DEPLOY_KEY ssh-ed25519 ' "$STEP_OUT")" = 1 ] \
       || { fail key "key.sh did not print exactly one SV_DEPLOY_KEY line"; return; }
   fi
 
   if has_script check && ! skipping check; then
-    run_script check "$CASE_DIR/run1/check.sh"
+    run_script check "$SYS_DIR/run1/check.sh"
     [ "$STEP_CODE" = "$EXPECT_CHECK" ] || { fail check "first check exited $STEP_CODE, expected $EXPECT_CHECK"; return; }
   fi
   skipping apply && return
 
-  # Run 1: apply (guarded: armed first, as wfrun/remote.rs run_node).
+  # Run 1: apply (guarded: prepare.sh, then armed, as wfrun/remote/node.rs run_node).
+  prepare 1; [ "$STEP_CODE" = 0 ] || { fail apply "prepare.sh exited $STEP_CODE"; return; }
   if [ "$GUARDED" = 1 ]; then
     arm 1 900; [ "$STEP_CODE" = 0 ] || { fail apply "the rollback could not be armed"; return; }
   fi
-  run_script apply "$CASE_DIR/run1/apply.sh"
+  run_apply apply "$SYS_DIR/run1/apply.sh"
   [ "$STEP_CODE" = 0 ] || { fail apply "apply.sh exited $STEP_CODE"; return; }
   if has_script check && ! skipping recheck; then
-    run_script recheck "$CASE_DIR/run1/check.sh"
+    run_script recheck "$SYS_DIR/run1/check.sh"
     [ "$STEP_CODE" = 0 ] || { fail recheck "check after apply exited $STEP_CODE"; return; }
   fi
 
@@ -412,12 +463,13 @@ steps() {
         done; exit 1" \
         || { fail rollback "run.sh did not leave the .ran marker and remove the backup within 120 s"; return; }
       as_root "journalctl -u $GUARD_UNIT_1.service --no-pager -q" 2>&1 | sed 's/^/  r /' >>"$LOG"
-      run_script rollback-check "$CASE_DIR/run1/check.sh"
+      run_script rollback-check "$SYS_DIR/run1/check.sh"
       [ "$STEP_CODE" = 10 ] || { fail rollback "check after the rollback exited $STEP_CODE, expected 10"; return; }
+      prepare 2; [ "$STEP_CODE" = 0 ] || { fail rollback "prepare.sh exited $STEP_CODE"; return; }
       arm 2 900; [ "$STEP_CODE" = 0 ] || { fail rollback "could not arm again"; return; }
-      run_script apply "$CASE_DIR/run2/apply.sh"
+      run_apply apply "$SYS_DIR/run2/apply.sh"
       [ "$STEP_CODE" = 0 ] || { fail rollback "apply after the rollback exited $STEP_CODE"; return; }
-      run_script recheck "$CASE_DIR/run2/check.sh"
+      run_script recheck "$SYS_DIR/run2/check.sh"
       [ "$STEP_CODE" = 0 ] || { fail rollback "check after the second apply exited $STEP_CODE"; return; }
       disarm 2; [ "$STEP_CODE" = 0 ] || { fail rollback "disarm exited $STEP_CODE"; return; }
       run=3
@@ -427,11 +479,12 @@ steps() {
   if ! skipping reapply; then
     local before=$WORK/before.txt after=$WORK/after.txt
     skipping idempotence || snapshot >"$before"
+    prepare "$run"; [ "$STEP_CODE" = 0 ] || { fail reapply "prepare.sh exited $STEP_CODE"; return; }
     [ "$GUARDED" = 1 ] && { arm "$run" 900; [ "$STEP_CODE" = 0 ] || { fail reapply "could not arm"; return; }; }
-    run_script reapply "$CASE_DIR/run$run/apply.sh"
+    run_apply reapply "$SYS_DIR/run$run/apply.sh"
     [ "$STEP_CODE" = 0 ] || { fail reapply "second apply.sh exited $STEP_CODE"; return; }
     if has_script check; then
-      run_script reapply-check "$CASE_DIR/run$run/check.sh"
+      run_script reapply-check "$SYS_DIR/run$run/check.sh"
       [ "$STEP_CODE" = 0 ] || { fail reapply "check after the second apply exited $STEP_CODE"; return; }
     fi
     [ "$GUARDED" = 1 ] && { disarm "$run"; [ "$STEP_CODE" = 0 ] || { fail reapply "disarm exited $STEP_CODE"; return; }; }
@@ -447,23 +500,24 @@ steps() {
   fi
 
   if has_script health && ! skipping health; then
-    health "$CASE_DIR/health-after.stdin" 90
+    health "$SYS_DIR/health-after.stdin" 90
     [ "$HEALTH_LINES" = 1 ] || { fail health "health.sh printed $HEALTH_LINES SV_HEALTH lines, not one"; return; }
-    [ "${HEALTH%% *}" = "$EXPECT_HEALTH" ] || { fail health "expected $EXPECT_HEALTH, got: $HEALTH"; return; }
+    health_is "$EXPECT_HEALTH" || { fail health "expected $EXPECT_HEALTH, got: $HEALTH"; return; }
   fi
 
   if has_script remove && ! skipping remove; then
-    run_script remove "$CASE_DIR/remove.sh"
+    run_script remove "$SYS_DIR/remove.sh"
     [ "$STEP_CODE" = 0 ] || { fail remove "remove.sh exited $STEP_CODE"; return; }
     if ! skipping after_remove; then
       if has_script check; then
-        run_script after-remove-check "$CASE_DIR/run1/check.sh"
+        run_script after-remove-check "$SYS_DIR/run1/check.sh"
         [ "$STEP_CODE" = 10 ] || { fail after_remove "check after remove exited $STEP_CODE, expected 10"; return; }
       fi
       if has_script health; then
-        health "$CASE_DIR/health-0.stdin" 0
-        # README: "stopped = not running, failed, or not installed".
-        [ "${HEALTH%% *}" = stopped ] || { fail after_remove "health after remove is not stopped: $HEALTH"; return; }
+        health "$SYS_DIR/health-0.stdin" 0
+        # README: "stopped = not running, failed, or not installed"; a removed
+        # service is `absent` when the module has a [service], else `stopped`.
+        health_is stopped || { fail after_remove "health after remove is not stopped or absent: $HEALTH"; return; }
       fi
     fi
   fi
@@ -474,7 +528,8 @@ for system in "${systems[@]}"; do
   image=senvakara-module-test:${system/:/-}
   if [ "$build" = 1 ]; then
     echo "Building $image..."
-    "$DOCKER" build -q --build-arg "BASE=$system" -t "$image" "$here/images" >/dev/null \
+    read -r dockerfile base <<<"$(image_build_args "$system")"
+    "$DOCKER" build -q -f "$here/images/$dockerfile" --build-arg "BASE=$base" -t "$image" "$here/images" >/dev/null \
       || { row "$system" image fail "docker build failed" 0; continue; }
   fi
   for module in "${modules[@]}"; do

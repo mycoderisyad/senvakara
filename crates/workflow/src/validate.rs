@@ -1,11 +1,12 @@
 //! Graph rules checked before anything runs and while the user edits:
 //! typed connections, one target per action, no cycles, valid settings,
-//! granted permissions and bounded scripts.
+//! granted permissions and bounded scripts. The version 2 rules (when,
+//! timeout, retry, inputs, groups) live in `v2`.
 
 use crate::graph::{
-    Binding, EdgeKind, Node, Workflow, MAX_EDGES, MAX_NODES, MAX_NODE_ID_LEN, MAX_TITLE_LEN,
+    valid_id, Binding, EdgeKind, Node, Retry, Workflow, MAX_EDGES, MAX_NODES, MAX_TITLE_LEN,
 };
-use crate::module::{BindKind, Executor, Module, Permission, MAX_SCRIPT_LEN, SCRIPT_FILES};
+use crate::module::{BindKind, Executor, Module, Permission, MAX_SCRIPT_LEN};
 use crate::params::{check_params, ParamValue};
 use crate::Catalog;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -47,6 +48,14 @@ pub struct CheckedNode {
     /// For a module with a source (ADR-032): the id of the node it takes
     /// its source from, which runs first through their connection.
     pub source: Option<String>,
+    /// The node's own time limit in seconds, when it set one.
+    pub timeout_secs: Option<u32>,
+    /// The node's opt-in retry.
+    pub retry: Option<Retry>,
+    /// Whether a failure of this node lets the waiting connections go on.
+    pub continue_on_error: bool,
+    /// Input name to `<node id>.<key>`, see [`Node::inputs`].
+    pub inputs: BTreeMap<String, String>,
 }
 
 /// Checks the whole workflow. Every problem is reported, not only the first,
@@ -59,10 +68,14 @@ pub fn validate(wf: &Workflow, catalog: &Catalog) -> Result<Vec<CheckedNode>, Ve
         ))]);
     }
 
+    problems.extend(v2::check(wf));
+
     let mut modules: HashMap<&str, &Module> = HashMap::new();
     for node in &wf.nodes {
-        if node.id.is_empty() || node.id.len() > MAX_NODE_ID_LEN {
-            problems.push(Problem::graph("a node has an empty or overlong id"));
+        if !valid_id(&node.id) {
+            problems.push(Problem::graph(
+                "a node id must be 1 to 64 letters, digits, - or _",
+            ));
             continue;
         }
         if modules.contains_key(node.id.as_str()) {
@@ -217,6 +230,9 @@ pub fn validate(wf: &Workflow, catalog: &Catalog) -> Result<Vec<CheckedNode>, Ve
         if let Some(message) = script_problem(node, m) {
             problems.push(Problem::on(&node.id, message));
         }
+        if let Some(message) = crate::copy::node_problem(wf, node, m, target.as_ref(), &params) {
+            problems.push(Problem::on(&node.id, message));
+        }
         let source = match &m.manifest.source {
             Some(wanted) => {
                 match crate::source::source_node(wf, &modules, catalog, &node.id, wanted) {
@@ -237,6 +253,10 @@ pub fn validate(wf: &Workflow, catalog: &Catalog) -> Result<Vec<CheckedNode>, Ve
                 params,
                 needs_root,
                 source,
+                timeout_secs: node.timeout_secs,
+                retry: node.retry,
+                continue_on_error: node.continue_on_error,
+                inputs: node.inputs.clone(),
             });
         }
     }
@@ -269,7 +289,7 @@ fn script_problem(node: &Node, m: &Module) -> Option<String> {
         return Some("this node has no scripts to edit".into());
     }
     for (name, text) in &node.scripts {
-        if !SCRIPT_FILES.contains(&name.as_str()) {
+        if !crate::variant::valid_script_name(name) {
             return Some(format!("unexpected script {name}"));
         }
         if !m.manifest.user_scripts && !m.files.contains_key(name) {
@@ -285,6 +305,8 @@ fn script_problem(node: &Node, m: &Module) -> Option<String> {
         .is_none_or(|s| s.trim().is_empty());
     (m.manifest.user_scripts && apply_empty).then(|| "write the apply script".into())
 }
+
+mod v2;
 
 #[cfg(test)]
 mod tests;

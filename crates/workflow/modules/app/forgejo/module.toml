@@ -2,7 +2,8 @@ id = "app.forgejo"
 name = "Forgejo"
 category = "app"
 summary = "Forgejo, a self-hosted Git forge (repositories, issues, pull requests) with a SQLite database, run as a Docker container. Needs the Docker Engine node first."
-version = 1
+icon = "own:folder"
+version = 3
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]
@@ -30,3 +31,9 @@ label = "Git SSH port on the host"
 kind = "port"
 default = 2222
 help = "Forgejo's own Git-over-SSH server (container port 22). Keep it different from this host's sshd port. Enter the same port on Forgejo's install page so clone URLs are right."
+
+[service]
+kind = "compose"
+project = "sv-forgejo"
+dir = "/opt/senvakara/apps/forgejo"
+details = ["service", "container", "ports", "res"]

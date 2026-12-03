@@ -2,7 +2,8 @@ id = "app.adminer"
 name = "Adminer"
 category = "app"
 summary = "Adminer, a single-page database admin tool, run as a Docker container. Needs the Docker Engine node first. It is a database admin page: keep it on 127.0.0.1 and reach it over an SSH tunnel."
-version = 1
+icon = "own:database"
+version = 3
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]
@@ -22,3 +23,9 @@ name = "port"
 label = "Port on the host"
 kind = "port"
 default = 8081
+
+[service]
+kind = "compose"
+project = "sv-adminer"
+dir = "/opt/senvakara/apps/adminer"
+details = ["service", "container", "ports", "res"]

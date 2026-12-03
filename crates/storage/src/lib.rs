@@ -5,25 +5,34 @@
 //! transaction (docs/DATABASE.md §5).
 
 mod devices;
+mod facts;
 mod github;
 mod graphs;
+mod history;
 mod hosts;
 mod keychain;
+mod outputs;
 mod posture;
 mod recipes;
+mod retention;
+mod runs;
 mod workflows;
 mod workspaces;
 
 pub use devices::DeviceRouteRecord;
+pub use facts::{HostFactsRecord, MAX_FACTS_JSON_LEN};
 pub use github::{GithubAccountRecord, GithubAccountSave, GithubTokenRefs, MAX_GITHUB_LOGIN_LEN};
 pub use graphs::{WorkflowRecord, WorkflowSave, MAX_WORKFLOW_NAME_LEN};
+pub use history::{RunDetail, RunRow, StepRow};
 pub use hosts::{
     HostRecord, HostUpsert, Protocol, RdpEndpoint, SshAuth, SshEndpoint, VpnEndpoint,
     MAX_GROUP_LEN, MAX_SNIPPET_LEN, MAX_TAGS, MAX_TAG_LEN, MAX_VPN_ENDPOINTS,
 };
 pub use keychain::{KeyKind, KeyRecord, KeyUpsert, MAX_KEY_LABEL_LEN};
+pub use outputs::{StepOutput, MAX_OUTPUT_KEY_LEN, MAX_OUTPUT_VALUE_LEN};
 pub use posture::{PostureRecord, MAX_POSTURE_JSON_LEN};
 pub use recipes::{RecipePermissions, RecipeRecord, RecipeSave, RecipeStep};
+pub use runs::{RunStart, StepOutcome, RUN_MODES, SCRIPT_SOURCES, SCRIPT_VARIANTS};
 pub use workflows::{RunRecord, StepRecord};
 pub use workspaces::{PanelRecord, WorkspaceRecord, WorkspaceSave};
 
@@ -39,6 +48,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006_workflow_graphs.sql"),
     include_str!("../migrations/0007_host_posture.sql"),
     include_str!("../migrations/0008_github_accounts.sql"),
+    include_str!("../migrations/0009_workflow_runs_v2.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -119,9 +129,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("svk-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.db");
-        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 8);
+        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 9);
         // Re-opening must not re-run migrations.
-        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 8);
+        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 9);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -193,7 +203,7 @@ mod tests {
         .unwrap();
 
         let mut db = Db::init(conn).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 8);
+        assert_eq!(db.schema_version().unwrap(), 9);
         assert_eq!(db.get_host("h1").unwrap().display_name, "VPS");
         assert!(db.list_github_accounts().unwrap().is_empty());
         let (account, _) = db
