@@ -59,7 +59,7 @@ code() { tr -d '\r' <"$1" | grep -vE '^[[:space:]]*#'; } # without comment lines
 said() { grep -vE '^[0-9]*:?[[:space:]]*(echo|printf)[[:space:]]'; } # drop message lines
 # A Debian-only command as a word (crates/workflow/src/variant.rs DEBIAN_TOOLS).
 debian_tools=$'(^|[[:space:];&|()`${}"\'])(apt|apt-get|apt-cache|apt-key|dpkg|dpkg-query|ufw)([[:space:];&|()`${}"\']|$)'
-bases='key check apply health remove rollback'
+bases='key check prepare apply health remove rollback'
 
 mapfile -t scripts < <(cd "$repo" && find crates/workflow/modules tools/module-test -name '*.sh' | sort)
 echo "Checking ${#scripts[@]} scripts."
@@ -111,12 +111,18 @@ for dir in "$modules"/*/*/; do
   for f in "$dir"/*.sh; do
     [ -f "$f" ] || continue
     name=$(basename "$f")
-    if ! [[ $name =~ ^(key|check|apply|health|remove|rollback)(\.(apt|dnf))?\.sh$ ]]; then
+    if ! [[ $name =~ ^(key|check|prepare|apply|health|remove|rollback)(\.(apt|dnf))?\.sh$ ]]; then
       problem "$rel/$name: not a script a module may ship (<base>.sh, <base>.apt.sh or <base>.dnf.sh with base $bases)"
     elif [ -n "${BASH_REMATCH[2]}" ] && [ ! -f "$dir/${BASH_REMATCH[1]}.sh" ]; then
       problem "$rel/$name: a variant needs its base script ${BASH_REMATCH[1]}.sh next to it"
+    elif [ "${BASH_REMATCH[1]}" = prepare ] && [ ! -f "$dir/rollback.sh" ]; then
+      problem "$rel/$name: prepare scripts belong to guarded modules (with rollback.sh)"
     fi
   done
+  # Guarded modules (ADR-031, amended 2026-12-04): [guard] names apply_secs.
+  if [ -f "$dir/rollback.sh" ] && ! tr -d '\r' <"$dir/module.toml" | grep -qE '^apply_secs = [0-9]+$'; then
+    problem "$rel/module.toml: a guarded module sets apply_secs in [guard]"
+  fi
   if tr -d '\r' <"$dir/module.toml" | grep -E '^os = ' | grep -qE '"(fedora|rhel|rocky|almalinux|centos)>='; then
     for b in $bases; do
       if [ ! -f "$dir/$b.sh" ] || [ -f "$dir/$b.dnf.sh" ]; then

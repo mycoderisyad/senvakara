@@ -56,10 +56,17 @@ fn check_node(wf: &Workflow, node: &Node, upstream: &Upstream, problems: &mut Ve
             bad(message);
         }
     }
-    for file in &node.unreviewed {
-        if !node.scripts.contains_key(file) {
+    // A mark that names nothing any more holds nothing back and is dropped
+    // when the graph is loaded (amended 2026-12-04); only a mark that can
+    // never name anything is wrong.
+    for mark in &node.unreviewed {
+        let well_formed = match crate::review::Mark::parse(mark) {
+            crate::review::Mark::Script(file) => crate::variant::valid_script_name(file),
+            crate::review::Mark::Param(name) => crate::module::valid_ident(name),
+        };
+        if !well_formed {
             bad(format!(
-                "{file} is marked unreviewed but this node has no such script"
+                "{mark} is marked unreviewed but is neither a script nor a setting"
             ));
         }
     }

@@ -1,7 +1,7 @@
 //! The flow of one SSH step: check, apply, check again, then the health look, with the
 //! guard armed around a change that can cut the connection.
 
-use super::super::guard::{self, Armed};
+use super::super::guard::{self, Armed, Disarmed, Undo};
 use super::super::host::{check_os, follow_port, moved_port};
 use super::super::runner::{FailAs, Failure, StepCtx, StepResult};
 use super::super::secrets as node_secrets;
@@ -113,6 +113,28 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
         }
     }
 
+    // Guarded, in two phases (ADR-031, amended 2026-12-04): prepare.sh does
+    // the slow, harmless part (packages) first, so the safety window starts
+    // when the risky change starts, and apply.sh gets the guard's own short
+    // limit, well inside the window.
+    let mut apply_limit = timeout;
+    if let Some(g) = &guard {
+        if let Some(prepare) = resolve(ctx, host, &node.id, &node.module, "prepare.sh") {
+            let n = hosts.next_script();
+            let code = run_script(
+                ctx, host, node, &prepare, n, &head, &title, timeout, &secrets, None,
+            )
+            .await?;
+            if code != 0 {
+                return Err(Failure::exit(
+                    code,
+                    format!("prepare.sh failed with exit status {code}; nothing was changed under the guard"),
+                ));
+            }
+        }
+        apply_limit = timeout.min(Duration::from_secs(g.apply_secs.into()));
+    }
+
     // Guarded: schedule the rollback before anything changes (plan WF §4).
     let armed: Option<Armed> = match (&guard, unit) {
         (Some(g), Some(unit)) => {
@@ -127,7 +149,16 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
     let mut applied = async {
         let n = hosts.next_script();
         let code = run_script(
-            ctx, host, node, &apply, n, &head, &title, timeout, &secrets, None,
+            ctx,
+            host,
+            node,
+            &apply,
+            n,
+            &head,
+            &title,
+            apply_limit,
+            &secrets,
+            None,
         )
         .await?;
         if code != 0 {
@@ -156,14 +187,39 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
     .await;
 
     if let Some(armed) = &armed {
-        if applied.is_err() {
-            guard::undo_now(ctx, host, armed).await;
+        let fired = if applied.is_err() {
+            guard::undo_now(ctx, host, armed).await == Undo::AlreadyRan
         } else {
-            let port = moved_port(node, guard.as_ref(), host.session.port);
-            applied = guard::prove_and_disarm(ctx, host_id, host, armed, port).await;
-            if let (Ok(()), Some(port)) = (&applied, port) {
-                follow_port(ctx, host_id, host, port);
+            let port = moved_port(node, guard.as_ref(), host.recorded_port);
+            match guard::prove_and_disarm(ctx, host_id, host, armed, port).await {
+                Ok(Disarmed::Cancelled) => {
+                    if let Some(port) = port {
+                        follow_port(ctx, host_id, host, port);
+                    }
+                    false
+                }
+                Ok(Disarmed::AlreadyRan) => true,
+                Err(failure) => {
+                    applied = Err(failure);
+                    false
+                }
             }
+        };
+        if fired {
+            if let Err(first) = &applied {
+                ctx.log(format!("[{title}] {}", first.message));
+            }
+            let n = hosts.next_script();
+            let found = match &check {
+                Some(check) => {
+                    run_script(
+                        ctx, host, node, check, n, &head, &title, timeout, &secrets, None,
+                    )
+                    .await
+                }
+                None => Err(precondition("this module has no check.sh")),
+            };
+            return Err(fired_failure(&host.name, found));
         }
     }
     applied?;
@@ -188,9 +244,44 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
     })
 }
 
+/// The failure of a step whose safety rollback ran before the change was
+/// confirmed, with what `check.sh` found afterwards (`found`). Lost, so it is
+/// never tried again by itself: the host's state has to be looked at first.
+fn fired_failure(host: &str, found: Result<u32, Failure>) -> Failure {
+    let state = match found {
+        Ok(0) => "check.sh now says the change is in place".to_string(),
+        Ok(CHECK_NEEDS_APPLY) => "check.sh now says the change is not in place".to_string(),
+        Ok(code) => format!("check.sh could not tell (exit status {code})"),
+        Err(e) => format!("check.sh could not run ({})", e.message),
+    };
+    Failure::new(
+        FailureKind::Lost,
+        format!("{} {state}.", guard::fired_message(host)),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fired_rollback_fails_as_lost_and_says_what_check_found() {
+        let in_place = fired_failure("web-1", Ok(0));
+        assert_eq!(in_place.kind, FailureKind::Lost);
+        assert!(in_place
+            .message
+            .contains("ran while the change was still being applied"));
+        assert!(in_place
+            .message
+            .ends_with("check.sh now says the change is in place."));
+        let gone = fired_failure("web-1", Ok(10)).message;
+        assert!(gone.ends_with("the change is not in place."), "{gone}");
+        let unknown = fired_failure("web-1", Ok(3)).message;
+        assert!(
+            unknown.ends_with("could not tell (exit status 3)."),
+            "{unknown}"
+        );
+    }
 
     #[test]
     fn a_node_time_limit_replaces_the_modules() {

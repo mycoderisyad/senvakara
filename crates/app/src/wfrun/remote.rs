@@ -49,6 +49,10 @@ pub(super) struct HostRun {
     pub name: String,
     /// Who Senvakara signs in as and how, told to scripts as `SV_SESSION_*`.
     pub session: Session,
+    /// The SSH port Hosts names for the host. A guarded port move compares
+    /// with it, not with the port the run's connection uses: after an
+    /// earlier move that connection may still be on the old port.
+    pub recorded_port: u16,
     /// What the host's facts say (ADR-035): read from the cache, or probed
     /// once by the first step that needs them.
     pub facts: Option<HostFacts>,
@@ -122,11 +126,22 @@ impl Hosts {
 }
 
 /// The host of a lane, connected and with its run folder made on first use.
+/// A lane whose connection has closed (a dropped host, or a step that was
+/// refused and is tried again) starts over on a new connection from the
+/// app's pool: the SFTP session, the sudo check and the facts of the old one
+/// are not reused.
 pub(super) async fn prepare<'a>(
     ctx: &StepCtx<'_>,
     slot: &'a mut Option<HostRun>,
     host_id: &str,
 ) -> Result<&'a mut HostRun, Failure> {
+    if let Some(old) = slot.as_ref().filter(|h| h.conn.is_closed()) {
+        ctx.log(format!(
+            "The connection to {} was closed; connecting again.",
+            old.name
+        ));
+        *slot = None;
+    }
     if slot.is_none() {
         *slot = Some(open_host(ctx, host_id).await?);
     }
@@ -200,6 +215,7 @@ async fn open_host(ctx: &StepCtx<'_>, host_id: &str) -> Result<HostRun, Failure>
         sudo_ok: None,
         name,
         session,
+        recorded_port: ssh.port,
         facts: None,
     })
 }

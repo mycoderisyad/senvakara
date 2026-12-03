@@ -3,7 +3,7 @@ name = "Firewall"
 category = "networking"
 icon = "own:firewall"
 summary = "Turns on the host firewall (ufw on Debian and Ubuntu, firewalld on Fedora, Rocky, AlmaLinux and RHEL): incoming connections are refused unless allowed, outgoing ones are allowed. Every SSH port in use is allowed before the firewall starts. Guarded: the host undoes it by itself unless Senvakara signs in again afterwards."
-version = 4
+version = 5
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04", "fedora>=41", "rocky>=9", "almalinux>=9", "rhel>=9"]
 needs = ["root", "install", "network"]
@@ -12,6 +12,7 @@ docs_url = "https://manpages.debian.org/bookworm/ufw/ufw.8.en.html"
 
 [guard]
 rollback_secs = 180
+apply_secs = 120
 
 [[params]]
 name = "allow"

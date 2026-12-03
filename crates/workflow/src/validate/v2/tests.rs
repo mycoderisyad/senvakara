@@ -154,14 +154,17 @@ fn a_bad_input_name_source_or_node_is_rejected() {
 }
 
 #[test]
-fn unreviewed_scripts_must_exist_on_the_node() {
+fn unreviewed_marks_name_a_script_or_a_setting_and_a_stale_one_is_no_problem() {
     let mut a = node("a");
     a.scripts.insert("apply.sh".into(), "echo".into());
     a.unreviewed.insert("apply.sh".into());
-    assert!(check(&graph(vec![a.clone()], vec![])).is_empty());
+    a.unreviewed.insert("param:command".into());
+    // Put back to the bundled script: the mark holds nothing back.
     a.unreviewed.insert("check.sh".into());
+    assert!(check(&graph(vec![a.clone()], vec![])).is_empty());
+    a.unreviewed.insert("rm -rf".into());
     let m = messages(&graph(vec![a], vec![]));
-    assert!(m[0].contains("check.sh is marked unreviewed"), "{m:?}");
+    assert!(m[0].contains("rm -rf is marked unreviewed"), "{m:?}");
 }
 
 #[test]

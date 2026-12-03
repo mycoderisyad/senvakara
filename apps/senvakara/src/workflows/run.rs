@@ -111,7 +111,7 @@ mod tests {
             unreviewed: 1,
             ..ready()
         };
-        assert!(run_reason(&facts).starts_with("Review the custom scripts first"));
+        assert!(run_reason(&facts).starts_with("Review the imported scripts and commands first"));
     }
 
     #[test]

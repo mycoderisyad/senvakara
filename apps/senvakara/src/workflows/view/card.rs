@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use senvakara_app::workflow::{EdgeKind, Node};
+use senvakara_app::workflow::{awaits_review, EdgeKind, Node};
 use senvakara_app::{Catalog, Workflow};
 
 use super::Machines;
@@ -75,10 +75,11 @@ pub fn node_row(
     };
     let has_problem = problems.get(&node.id).is_some_and(|p| !p.is_empty());
     let review = review_rows(node);
-    let unreviewed = !pending(node).is_empty();
+    let unreviewed = awaits_review(node);
     let (tone, state) = if unreviewed {
         // An imported script is not run before the user read it (ADR-040): said on the card.
-        ("attention", card_state(has_problem).to_string())
+        let scripts = !pending(node).is_empty();
+        ("attention", card_state(has_problem, scripts).to_string())
     } else if has_problem {
         ("attention", "Needs setup".to_string())
     } else if anchor {

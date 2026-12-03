@@ -44,6 +44,12 @@
 //!   details, root-only details on demand, outputs and inputs across hosts and
 //!   the Copy files node; installs and removes nothing; prints `== N. title`
 //!   lines and exits non-zero when a check fails.
+//! Guard: cargo run -p senvakara-app --example wf_prod_probe -- guard <os-id>
+//!   proves the anti-lockout guard (ADR-031) on the `vps-test-*` host that
+//!   reports that system: firewalld and an SSH port move are rolled back by
+//!   the host itself when Senvakara's new sign-in is sabotaged, and the host
+//!   ends in its baseline state (see `wf_prod_probe/guard.rs`). It changes the
+//!   host's firewall and sshd: throw-away hosts only.
 
 #[path = "wf_prod_probe/copy.rs"]
 mod copy;
@@ -59,10 +65,22 @@ mod flow;
 mod forms;
 #[path = "wf_prod_probe/graphs.rs"]
 mod graphs;
+#[path = "wf_prod_probe/guard.rs"]
+mod guard;
+#[path = "wf_prod_probe/guard_fw.rs"]
+mod guard_fw;
+#[path = "wf_prod_probe/guard_run.rs"]
+mod guard_run;
+#[path = "wf_prod_probe/guard_ssh.rs"]
+mod guard_ssh;
 #[path = "wf_prod_probe/history.rs"]
 mod history;
+#[path = "wf_prod_probe/host_state.rs"]
+mod host_state;
 #[path = "wf_prod_probe/lab.rs"]
 mod lab;
+#[path = "wf_prod_probe/lifeline.rs"]
+mod lifeline;
 #[path = "wf_prod_probe/modules.rs"]
 mod modules;
 #[path = "wf_prod_probe/phase5.rs"]
@@ -138,6 +156,35 @@ fn phase5_mode() -> Result<()> {
     result
 }
 
+/// `guard <os-id>`: the anti-lockout guard on one test host.
+fn guard_mode(mut args: impl Iterator<Item = String>) -> Result<()> {
+    let Some(os_id) = args.next() else {
+        bail!("usage: wf_prod_probe guard <os-id>");
+    };
+    let scratch =
+        std::env::temp_dir().join(format!("senvakara-wf-prod-probe-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch)?;
+    let mut lab = match Lab::start_with(&scratch, 1) {
+        Ok(lab) => lab,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&scratch);
+            return Err(e);
+        }
+    };
+    let result = guard::run(&mut lab, &os_id);
+    let failed = lab.checks.failed;
+    let Lab { backend, app, .. } = lab;
+    drop(app);
+    backend.shutdown_background();
+    remove_scratch(&scratch);
+    result?;
+    if failed > 0 {
+        bail!("{failed} check(s) failed");
+    }
+    println!("== all guard checks passed");
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
@@ -149,6 +196,7 @@ fn main() -> Result<()> {
         }
         Some("modules") => return modules_mode(args),
         Some("phase5") => return phase5_mode(),
+        Some("guard") => return guard_mode(args),
         _ => {}
     }
     let scratch =

@@ -308,11 +308,13 @@ fn emit(
         .map(|(id, v, _)| format!("{id}:{v}"))
         .collect();
     // A variant needs its base file, so the base names say which scripts exist.
-    let scripts: Vec<String> = ["key", "check", "apply", "health", "remove", "rollback"]
-        .iter()
-        .filter(|s| script_text(case, module, &format!("{s}.sh"), PackageManager::Apt).is_some())
-        .map(|s| s.to_string())
-        .collect();
+    let scripts: Vec<String> = [
+        "key", "check", "prepare", "apply", "health", "remove", "rollback",
+    ]
+    .iter()
+    .filter(|s| script_text(case, module, &format!("{s}.sh"), PackageManager::Apt).is_some())
+    .map(|s| s.to_string())
+    .collect();
     let needs: Vec<String> = case.needs.iter().map(|n| need_id(n)).collect();
     let mut meta = String::new();
     let mut set = |key: &str, value: String| {
@@ -328,6 +330,13 @@ fn emit(
     set("TIMEOUT", module.manifest.timeout_secs.to_string());
     set("MONITOR", u8::from(module.is_monitor()).to_string());
     set("GUARDED", u8::from(guarded).to_string());
+    // As `wfrun/remote/node.rs`: the guarded apply has its own, shorter limit.
+    let apply_secs = module
+        .manifest
+        .guard
+        .as_ref()
+        .map_or(module.manifest.timeout_secs, |g| g.apply_secs);
+    set("APPLY_TIMEOUT", apply_secs.to_string());
     if guarded {
         for run in 1..=RUNS {
             set(&format!("GUARD_UNIT_{run}"), layout.guard_unit(run));
@@ -422,7 +431,13 @@ fn emit_system(
         );
         let run_dir = dir.join(format!("run{run}"));
         std::fs::create_dir_all(&run_dir).map_err(|e| e.to_string())?;
-        for file in ["key.sh", "check.sh", "apply.sh", "rollback.sh"] {
+        for file in [
+            "key.sh",
+            "check.sh",
+            "prepare.sh",
+            "apply.sh",
+            "rollback.sh",
+        ] {
             if let Some(body) = text(file) {
                 write(&run_dir.join(file), &format!("{head}{body}"))?;
             }

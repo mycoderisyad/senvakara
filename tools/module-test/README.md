@@ -6,8 +6,8 @@ fresh systemd container of Debian 12, Debian 13, Ubuntu 22.04, Ubuntu 24.04, Roc
 Fedora 44 (each module only on the systems its `os` list names, ADR-035):
 
 ```text
-key.sh (deploy modules) -> check (10) -> apply (0) -> check (0)
-  -> [guarded: rollback by the armed timer -> check (10) -> apply -> check (0)]
+key.sh (deploy modules) -> check (10) -> [guarded: prepare (0) -> arm] -> apply (0) -> check (0)
+  -> [guarded: rollback by the armed timer -> check (10) -> prepare -> arm -> apply -> check (0)]
   -> apply again (0) + check (0) + nothing changed -> health (as the user, no sudo)
   -> remove (0) -> check (10) and health (stopped, absent or failed)
 ```
@@ -96,7 +96,7 @@ module that runs nothing on a host, a `needs` without a case, a secret given und
 | `sudo -k -S -p '' --` with the password line on stdin, `setsid -w bash -c LAUNCHER`, script stdin `</dev/null` | The same argv, quoted the same way, run with `bash -c` as `svtest` (what sshd does with the command line). `SUDO`, `LAUNCHER`, `LAUNCHER_WITH_SECRETS` and `KILL_GROUP` are read out of the app's Rust sources by `module_case`, not copied. |
 | Secret block after the password line (`secrets.rs`) | `secret_block` with a fresh nonce; the runner asserts no secret (nor the sudo password) is in any uploaded file, in `ps` output sampled every 0.5 s during each step, or in a step's output. |
 | Timeout: `KILL_GROUP` through sudo on the process group in the pidfile | The same, after the module's `timeout_secs`. |
-| Guarded modules: `ARM` (systemd-run timer with `rollback.sh`), apply, check, sign-in proof, `DISARM` (`guard.rs`) | `ARM`/`DISARM` text from `guard.rs`. The sign-in proof cannot happen in a container, so the first apply is left armed and the timer's service is started at once: `rollback.sh` must restore the old state (check back at 10, `.ran` marker, backup removed). Then apply again with a new guard unit and disarm, as a later run would. |
+| Guarded modules: `prepare.sh`, then `ARM` (systemd-run timer with `rollback.sh`), apply under `[guard] apply_secs`, check, sign-in proof, `DISARM` (`guard.rs`, `remote/node.rs`; amended 2026-12-04) | `ARM`/`DISARM` text from `guard.rs`. The sign-in proof cannot happen in a container, so the first apply is left armed and the timer's service is started at once: `rollback.sh` must restore the old state (check back at 10, `.ran` marker, backup removed). Then apply again with a new guard unit and disarm, as a later run would. |
 | Health: `host_exports` then `probe_head(params, wait)` in `batch_script` on `bash -s` as the user, no sudo, no secrets; 90 s wait after an apply | The same batch, as `svtest` without the password; parsed like `parse_batch` (every health word, `absent` and `failed` included); the probe must print exactly one `SV_HEALTH` line. |
 | Script variants and host facts (ADR-035): `resolve_script` picks `<base>.<pm>.sh` or the base file for the host's package manager, and `host_exports` puts `SV_HOST_PKG`, `SV_HOST_OS_ID`, `SV_HOST_OS_VERSION` and `SV_HOST_INIT` in front of every script and probe | For every system the module's `os` list names, `module_case` writes `<module>/<system>/` (`debian-12`, `rocky-9`, `fedora-44`, ...) with the scripts `resolve_script` (the crate's own function) picks for that system's package manager and the same `SV_HOST_*` lines (`SV_HOST_OS_VERSION` is the major, `9` for Rocky; `SV_HOST_INIT` is `systemd`). |
 | `check_os` against `/etc/os-release` | `Manifest::supports_os` decides which systems run; the runner checks the container really is that system (the RHEL family by major version). |

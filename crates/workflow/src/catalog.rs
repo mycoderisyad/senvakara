@@ -208,6 +208,7 @@ mod tests {
             let mut m = catalog_module("networking.example");
             m.manifest.guard = Some(crate::Guard {
                 rollback_secs: 180,
+                apply_secs: 120,
                 port_param: None,
             });
             m
@@ -232,6 +233,114 @@ mod tests {
     }
 
     #[test]
+    fn a_guarded_apply_must_end_well_inside_the_rollback_window() {
+        let guarded = |apply_secs: u32| {
+            let mut m = catalog_module("networking.window");
+            m.manifest.guard = Some(crate::Guard {
+                rollback_secs: 180,
+                apply_secs,
+                port_param: None,
+            });
+            Catalog::default().insert(m)
+        };
+        // The window keeps GUARD_CONFIRM_SECS for the check and the sign-in.
+        guarded(180 - crate::GUARD_CONFIRM_SECS).unwrap();
+        for bad in [0, 180 - crate::GUARD_CONFIRM_SECS + 1, 180, 600] {
+            let error = guarded(bad).unwrap_err();
+            assert!(error.contains("apply_secs must be 1 to 120"), "{error}");
+        }
+        // Every bundled guarded module meets the rule, with room to spare.
+        let catalog = Catalog::bundled().unwrap();
+        for id in [
+            "networking.firewall",
+            "networking.tailscale",
+            "security.ssh_hardening",
+        ] {
+            let guard = catalog.get(id).unwrap().manifest.guard.clone().unwrap();
+            assert!(guard.apply_secs <= guard.max_apply_secs(), "{id}");
+        }
+    }
+
+    #[test]
+    fn prepare_scripts_belong_to_guarded_modules_and_install_what_apply_needs() {
+        let mut plain = catalog_module("networking.plain");
+        plain.files.remove("rollback.sh");
+        plain.files.insert("prepare.sh".into(), String::new());
+        let error = Catalog::default().insert(plain).unwrap_err();
+        assert!(
+            error.contains("prepare.sh belongs to a guarded module"),
+            "{error}"
+        );
+        let catalog = Catalog::bundled().unwrap();
+        // The package installs moved out of the guarded applies (ADR-031).
+        for (id, files) in [
+            ("networking.firewall", &["prepare.sh", "prepare.dnf.sh"][..]),
+            ("networking.tailscale", &["prepare.sh"][..]),
+        ] {
+            let m = catalog.get(id).unwrap();
+            for file in files {
+                assert!(m.files.contains_key(*file), "{id} {file}");
+            }
+            for (file, text) in m.files.iter().filter(|(f, _)| f.starts_with("apply")) {
+                for install in ["apt-get", "dnf -y", "curl "] {
+                    let code = text.lines().filter(|l| !l.trim_start().starts_with('#'));
+                    let found = code.filter(|l| !l.trim_start().starts_with("echo"));
+                    assert!(
+                        !found.into_iter().any(|l| l.contains(install)),
+                        "{id} {file} still runs {install} under the guard"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_script_that_runs_a_setting_as_code_needs_the_setting_flagged() {
+        let mut m = catalog_module("networking.hook");
+        m.files.remove("rollback.sh");
+        m.files
+            .insert("apply.sh".into(), "bash -c \"$SV_HOOK\"\n".into());
+        m.manifest.params = vec![crate::ParamSpec {
+            name: "hook".into(),
+            label: "Hook".into(),
+            kind: crate::ParamKind::Text,
+            required: false,
+            default: None,
+            min: None,
+            max: None,
+            options: Vec::new(),
+            max_len: None,
+            suffix: None,
+            help: None,
+            executes: false,
+        }];
+        let error = Catalog::default().insert(m.clone()).unwrap_err();
+        assert!(error.contains("needs executes = true"), "{error}");
+        m.manifest.params[0].executes = true;
+        Catalog::default().insert(m.clone()).unwrap();
+        m.manifest.params[0].kind = crate::ParamKind::Bool;
+        assert!(Catalog::default().insert(m).is_err());
+        // The bundled settings that run as commands, and only those.
+        let catalog = Catalog::bundled().unwrap();
+        let mut flagged: Vec<String> = Vec::new();
+        for list in catalog.by_category().values() {
+            for module in list {
+                for p in module.manifest.params.iter().filter(|p| p.executes) {
+                    flagged.push(format!("{}.{}", module.manifest.id, p.name));
+                }
+            }
+        }
+        flagged.sort();
+        assert_eq!(
+            flagged,
+            [
+                "android.device_shell.command",
+                "deployment.github_deploy.command"
+            ]
+        );
+    }
+
+    #[test]
     fn engine_names_cannot_be_parameters() {
         let mut m = catalog_module("networking.example");
         m.files.remove("rollback.sh");
@@ -247,6 +356,7 @@ mod tests {
             max_len: None,
             suffix: None,
             help: None,
+            executes: false,
         }];
         assert!(Catalog::default().insert(m).is_err());
     }
@@ -301,6 +411,7 @@ mod tests {
             max_len: None,
             suffix: None,
             help: None,
+            executes: false,
         }];
         assert!(c.insert(secret).is_err(), "no secrets");
         c.insert(monitor(&["health.sh", "notes.txt"])).unwrap();

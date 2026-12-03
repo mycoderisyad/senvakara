@@ -196,3 +196,20 @@ fn two_nodes_that_share_an_unsafe_id_each_get_their_own() {
     // The connection follows the first node.
     assert_eq!(wf.edges[0].from, "a_b");
 }
+
+#[test]
+fn review_marks_that_name_nothing_are_dropped_on_load() {
+    let wf = load_graph(json!({
+        "version": 2,
+        "nodes": [{
+            "id": "d",
+            "module": "deployment.github_deploy",
+            "scripts": {"apply.sh": "echo mine"},
+            "params": {"command": "make"},
+            "unreviewed": ["apply.sh", "check.sh", "param:command", "param:unit"]
+        }]
+    }))
+    .unwrap();
+    let marks: Vec<&str> = wf.nodes[0].unreviewed.iter().map(String::as_str).collect();
+    assert_eq!(marks, ["apply.sh", "param:command"]);
+}

@@ -4,6 +4,54 @@ Changes to documentation and (later) shipped product are tracked separately. For
 
 ## [Unreleased]
 
+### Added — Workflows production round (WF-PROD-01..35, ADR-035 to ADR-040)
+
+- **Run engine**: a run starts up to three hosts at once; each host still runs its steps one at a time, in order. Edges can carry a condition (on success, on failure, always), a node can continue on error, have its own time limit and retry. Only a step the machine refused before the script started is retried by itself (twice); a failed script is retried only when the node asks for it, and a lost connection or a timeout never is.
+- **Run modes and history**: Run this node, Run from here, Retry failed and Check only. Check only (dry run) runs just `check.sh` and says per step whether it will change something, is up to date, is unsupported or unknown; nothing is applied. Past runs can be listed and opened, with each step's log read in pieces. A run records how it started, the graph it ran with its SHA-256 and, per step, the attempt, the failure kind, the duration and the script that ran (variant, source, SHA-256).
+- **Live status**: cards and the Outline say Waiting, Running since, Done in, Failed (with its kind) or Skipped (with its reason); a run bar shows the mode, the state, steps done and Cancel, Open log and Retry failed. No new timer.
+- **Before a run**: preflight reads each host once (sign-in, supported system, sudo, free disk, memory, ports in use) and lists blockers in the inspector. The confirmation names the scope and the risk of the run; a high-risk run needs "Run, I understand the risk".
+- **Canvas**: select several cards (Ctrl or Shift click, a rectangle, Ctrl+A) and move them together with a 16-unit snap (Alt skips it); select and delete edges; copy, cut, paste and duplicate (new ids, anchors unbound, no secret values); frames with a title and one of eight colours (Ctrl+G, Ctrl+Shift+G); one styled context menu per target; every shortcut calls one command. The drag itself runs in Slint, so Rust is called on press, on release and about every 33 ms for the edges.
+- **Workflow management**: a workflow menu (rename, duplicate, templates, import, export, delete), a save chip with Retry, export and import as JSON, and four templates (VPS baseline, Docker host, web server, PostgreSQL host) in a gallery. Imported scripts show "Review script" and are not run until each file is marked as reviewed.
+- **Different systems**: the app reads each host's system once (distribution, version, package manager, init, sudo, Docker, SELinux, firewall tool, memory) and picks the script variant for it. Twelve modules now have dnf variants for Fedora and the RHEL family: system update, automatic updates, swap file, network kernel settings, time sync, Docker, Nginx, PostgreSQL, sudo user, SSH hardening, Firewall (firewalld) and fail2ban (Fedora, Rocky and AlmaLinux, not RHEL itself). The inspector shows which script file will run. Other modules say "not supported" on those systems before a run. The module test harness gained Rocky 9 and Fedora 44.
+- **Node actions and states**: 21 modules name their systemd unit or compose project. A node shows Not installed, Running, Degraded, Stopped, Failed, Needs apply, Unknown or Not supported, and offers Install, Start, Stop, Restart and Test for that node only ("(this node only)"). Stop, Restart and Install ask first.
+- **Sudo password**: asked once per host and kept in memory for 15 minutes of use; dropped when sudo rejects it, when the host disconnects, on Forget and when you leave Workflows. Never written to disk.
+- **Live details**: a card shows a one-line summary (service state and age, memory, restarts, ports, containers, database answer, resources) and the inspector a Live section, read in the same one call per host as the node states. Firewall rules and recent log lines need root: they are read only when you ask, through the sudo prompt.
+- **Outputs and inputs**: a step can print `SV_OUT key value`; a later node, also on another host or from an earlier run, receives it as `SV_IN_<NAME>`. A missing input stops the step before its script. WireGuard, Valkey and Uptime Kuma declare outputs.
+- **Copy files**: a built-in node copies one file or folder from another SSH host of the workflow, through this PC, and compares SHA-256 on both ends.
+- **Icons**: every module has its own icon. No third-party logo is bundled (see `apps/senvakara/resources/BRAND_GLYPHS.md`).
+- **Tools**: `cargo run -p senvakara-app --example wf_prod_probe` checks the engine on real test hosts (modes default, `seed`, `modules` and `phase5`; see TESTING.md section 10).
+
+### Changed — Workflows production round
+
+- **Dragging on empty canvas selects instead of panning.** Pan with Space+drag, the middle button, the wheel or the Hand tool (H); a hint at the bottom left says so until the first press.
+- **"Undo layout" is gone.** Undo and Redo cover every edit, layout included, up to 100 steps.
+- **A run starts up to three hosts at once**, so the log lines of different hosts interleave.
+- **Run log files are named `step-<ordinal>.log`** in `runs/<run id>/`.
+- **The firewall node is called "Firewall"** (it drives ufw or firewalld).
+- **A pending save is written when the window closes.** An edit made in the last 500 ms before closing used to be lost.
+- Crossing edges of different kinds stack by kind (dashed below, down edges on top) instead of graph order.
+- The Workflows toolbar gives up pieces in a fixed order as the window narrows and needs 854 px of page width with both panels open.
+- PostgreSQL lists Fedora 44 and later only (PGDG has no repository for 43); Docker lists Fedora 43 and later; fail2ban does not list RHEL (EPEL there needs a subscription step).
+- The stored graph is version 2 (a version 1 graph opens unchanged; one made by a newer Senvakara is refused), node ids are limited to letters, digits, `-` and `_` (an unsafe id of an older graph is renamed on load), and the database is at version 9 (see DATABASE.md). Runs older than 90 days beyond the newest 200 of a workflow are deleted after a run, with their logs.
+
+### Fixed — Workflows production round
+
+- Firewall and fail2ban ended silently under `pipefail` when `sshd -T` failed (for example before `/run/sshd` exists); both go on with the session's port now.
+- The page was wider than a 1280 px window after the toolbar grew, which cut off Run and the inspector.
+- A long checkbox label in the inspector widened the panel and pushed its close button off screen.
+- On Fedora, the PostgreSQL detail said `ready=unknown` because PGDG keeps `pg_isready` out of `PATH`; it now reads "PostgreSQL 18 accepting connections".
+- The network kernel settings node did not create `/etc/sysctl.d` on a host without it.
+- Docker's dnf script picked `iptables-legacy` on Fedora 44; it now installs `iptables-nft` when the host has no iptables, and shows the service log when Docker does not start.
+- The module test harness's `lint.sh` variant rule tripped shellcheck SC2015.
+
+### Security — Workflows production round
+
+- The sudo password is no longer asked per run; it is cached in memory per host for 15 idle minutes and never stored (SECURITY.md section 6, ADR-037).
+- The backend, not only the UI, refuses to run, remove or health-check a node whose script came from an imported file until it is marked as reviewed. An import carries no host binding, no secret and no permission.
+- Logs mask a secret also as base64 (standard and URL-safe, three alignments), percent-encoded, hex and JSON-escaped, across chunk boundaries. Values under 4 characters are not masked; other encodings are not caught.
+- Stop, Restart and Install are refused by the backend without the user's confirmation. Firewall rules and journal lines, which need root, are read only on request and never by Watch.
+- Check only sends nothing but `check.sh`. Outputs between nodes must never carry a secret; Copy files compares SHA-256 on both ends; node ids can no longer shape a file name.
+
 ### Changed — Phone screen and page headers
 
 - **Rotate turns the view, not the phone**: each press turns the phone's picture a quarter clockwise in its pane, and touches and the wheel follow the turned picture. Asking the phone itself to rotate changed nothing on screen whenever the app in front locks its orientation (the MIUI launcher is portrait only).

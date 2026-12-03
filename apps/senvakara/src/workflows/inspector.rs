@@ -119,6 +119,8 @@ fn field_rows(catalog: &Catalog, node: &Node, hosts: &HostPick, bound: &str) -> 
                 .into(),
                 bindable,
                 bound: if bindable { bound } else { "" }.into(),
+                // An imported command waits for the user (ADR-040, amended 2026-12-04).
+                review: p.executes && super::review::param_pending(node, &p.name),
             }
         })
         .collect()

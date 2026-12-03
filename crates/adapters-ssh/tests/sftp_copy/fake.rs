@@ -28,6 +28,8 @@ pub struct Disk {
     pub rogue: Vec<(String, String)>,
     /// Writes fail once a file is this long.
     pub full_at: Option<usize>,
+    /// The next rename onto this absolute path fails, as a server error would.
+    pub refuse_rename_to: Option<String>,
 }
 
 pub type Shared = Arc<Mutex<Disk>>;
@@ -385,6 +387,10 @@ impl russh_sftp::server::Handler for Fake {
     ) -> Result<Status, Self::Error> {
         let (old, new) = (absolute(&oldpath), absolute(&newpath));
         let mut disk = self.disk.lock().unwrap();
+        if disk.refuse_rename_to.as_deref() == Some(new.as_str()) {
+            disk.refuse_rename_to = None;
+            return Err(StatusCode::Failure);
+        }
         if disk.nodes.contains_key(&new) {
             return Err(StatusCode::Failure);
         }

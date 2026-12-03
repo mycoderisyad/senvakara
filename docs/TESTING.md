@@ -17,7 +17,7 @@ Verify correctness of device routing across Windows/Fedora, trust/security defau
 
 ### 2a. Workflow module harness
 
-The bundled workflow modules (`crates/workflow/modules/`) are tested by a harness in `tools/module-test/`: a static lint, then each module's scripts in fresh systemd containers of Debian 12, Debian 13, Ubuntu 22.04 and Ubuntu 24.04, using the exact files the app uploads. How it works, the case file format, the image, what it cannot see and its cost are in `tools/module-test/README.md`; this section only says how to start it.
+The bundled workflow modules (`crates/workflow/modules/`) are tested by a harness in `tools/module-test/`: a static lint, then each module's scripts in fresh systemd containers of Debian 12, Debian 13, Ubuntu 22.04, Ubuntu 24.04, Rocky Linux 9 and Fedora 44 (each module only on the systems its `os` list names; the Rocky and Fedora image is `tools/module-test/images/Dockerfile.rhel`), using the exact files the app uploads, with the script variant the app would pick for that system. How it works, the case file format, the image, what it cannot see and its cost are in `tools/module-test/README.md`; this section only says how to start it.
 
 ```sh
 tools/module-test/lint.sh
@@ -28,6 +28,7 @@ tools/module-test/run.sh --system debian:12 --module database.redis
 - On Windows: emit the scripts with cargo (`cargo run -p senvakara-workflow --example module_case -- emit-all tools/module-test/cases target/module-test-out`), then run `wsl -e bash tools/module-test/run.sh ... --scripts-dir target/module-test-out` with `/mnt/<drive>/...` paths. The README has the full form.
 - Results go to `target/module-test/` (`logs/`, `summary.md`, `summary.tsv`). Every host module needs a case file in `tools/module-test/cases/<category>/<id>.json`; a skipped step is allowed only with its reason in the case's `notes`.
 - Status 2026-11-29: lint passes; the 25 non-Docker modules of the old catalog pass on all four systems and the Docker app modules on Debian 12 and Ubuntu 24.04, on a local WSL2 Docker. The CI workflow has never run on GitHub, and no real VPS was tested (TASKS WF-IMPL-20).
+- Status 2026-12-04: the emitter wrote 41 cases for the six systems and `lint.sh --base main` passed every rule except shellcheck (it needs Docker, which the development PC does not have). **Rocky 9 and Fedora 44 run in CI only** (`.github/workflows/modules.yml` matrix: the four Debian and Ubuntu systems, `rocky:9` and `fedora:44`); the images, `run.sh` for those systems and the two new jobs had not run when this was written, and their result is not recorded here. Fedora 44 was instead checked by hand on a real host (section 10).
 
 ## 3. Reference hardware matrix
 
@@ -171,4 +172,86 @@ MVP ships only after `E2E-01` through `E2E-07` pass on reference setup plus secu
 | Android A | Xiaomi 2201117PG, Android 13 (API 33), USB → Windows |
 | Android B | Redmi 5A, USB → Fedora |
 | Network | Same LAN (Wi-Fi), manual IP; no firewall changes were required for SSH |
+
+## 10. Workflows production round (plan phase 11, WF-PROD-01..38)
+
+How the round (about 390 files, six pull requests) was checked, how to repeat it, and what was not checked. Results are recorded in `TASKS.md` under each `WF-PROD-NN`; this section is the method and the honest gaps.
+
+### 10.1 Gates
+
+For every plan phase, on the development PC (Windows):
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+At the end of phase 5 the test counts were 469 for the app UI crate, 174 for `senvakara-app`, 262 for `senvakara-workflow` and 62 for `senvakara-storage` (pull request descriptions; the counts move with every change). Beyond the unit tests: the module lint (`tools/module-test/lint.sh --base main`, shellcheck excluded without Docker) and the checks below.
+
+### 10.2 In-process SSH host
+
+`crates/app/src/wfrun/tests/fake_host` is an SSH and SFTP server inside the test process (russh). The real runner talks to it, so the tests need no network: a sudo password that is refused ends as `SudoAuth` with nothing uploaded and the cache entry dropped, a channel that drops while a script applies ends as `Lost` after one attempt, Cancel sends the process-group kill on a second channel, a refused connection is tried three times, a cancelled Copy files transfer is stopped, and the detail reads and the cache behave as designed (`tests/ssh.rs`, `tests/copy.rs`, `tests/detail.rs`, `tests/node.rs`). The engine itself is tested with a scripted `NodeRunner` and paused tokio time (`wfrun/engine/tests`): host limit, serial order equal to the old loop, retry rules, failure edges, cancel within one tick.
+
+### 10.3 Module harness
+
+Six systems in CI: Debian 12 and 13, Ubuntu 22.04 and 24.04, Rocky 9 and Fedora 44 (section 2a). Rocky 9 and Fedora 44 run in CI only; no result is recorded here.
+
+### 10.4 Real-host probe
+
+`crates/app/examples/wf_prod_probe.rs` drives the real backend against two throw-away VPS registered in Hosts as `vps-test-ubuntu` (Ubuntu 24.04) and `vps-test-fedora` (Fedora 44, SELinux enforcing). No address or credential is in the repository. Modes:
+
+| Command | What it does |
+|---|---|
+| `cargo run -p senvakara-app --example wf_prod_probe` | Twelve checks: survey, hosts in parallel and one at a time, a failure that skips its dependants, a failure edge with `continue_on_error`, retry of what failed, a node time limit, a dry run that leaves the host byte-identical, preflight, run history and paged log reads, a secret echoed in twelve forms that must be absent from the log API and the raw log file |
+| `... -- seed <folder>` | Copies the database into a new folder, saves one "Probe demo" workflow and exits; nothing runs and no host is contacted. Start the app on it with `SENVAKARA_DATA_DIR=<folder>` |
+| `... -- modules <os-id> <dry\|run\|remove> <module id>... [--set module.param=value]...` | Dry-runs, runs or removes bundled modules in the given order on the test host that reports that system; `run` and `remove` change that host |
+| `... -- phase5` | Needs one Ubuntu and one Fedora test host and `SV_PROBE_SUDO_PASSWORD`. Node states with details, root-only details on demand, outputs and inputs across hosts, the Copy files node; installs and removes nothing |
+
+Safety rules, all in code: the probe works only on hosts whose name starts with `vps-test-` (`PREFIX` in `wf_prod_probe/lab.rs`) and stops when fewer are found; it never opens the owner's data folder but copies the database and its WAL files to a scratch folder under the temp directory, starts the app there and deletes the folder at the end (except `seed`, which keeps it); it never deletes a host; its scripts touch only `/tmp/sv-prod-probe` on the host, which the last step removes also after a failure; check 11 stores one random secret in Credential Manager and deletes it again also when a check fails; the sudo password comes from `SV_PROBE_SUDO_PASSWORD` or the saved sign-in password, never from an argument; a setting without a default that no `--set` names stops `modules` before anything is sent; the exit code is non-zero when a check fails. Only `modules run` and `modules remove` change a host beyond `/tmp`, so run those on the test hosts only.
+
+### 10.5 Second app instance and the debug MCP server
+
+The owner's app may be running, so UI checks use a second instance on a scratch data folder, driven through Slint's debug MCP server (accessibility tree, positions, pointer and key events sent to that window only). Never send keystrokes to the foreground window.
+
+- Build with the server: `SLINT_EMIT_DEBUG_INFO=1 cargo build -p senvakara --features slint/mcp` (if the owner's exe is running, rename it first; Windows allows it). The build adds a few GB to `target/`.
+- Start it with `SENVAKARA_DATA_DIR=<scratch folder>` (its own database, so the single-instance guard does not fire), `SLINT_MCP_PORT=9315` and `SENVAKARA_WINDOW_SIZE=1280x800`. Seed the folder with the probe's `seed` mode to get hosts and a demo workflow. Stop it by its exe path, never by process name.
+- Clicks on rows inside a `PopupWindow` land in the wrong place (their reported position is popup-local); use the accessibility action of the row instead. A real click on such a row is therefore unverified.
+- A native file dialog cannot be driven this way, so export and import through the dialog were not exercised.
+
+### 10.6 Canvas performance (WF-PROD-37)
+
+Measured 2026-12-04; result: **fails the drag budget**. Release build (LTO), software renderer, i5-12450H with 12 logical CPUs, Windows 11 Pro 10.0.26300. Data from `cargo run -p senvakara-app --example wf_bench_seed -- <data folder>` (Bench 50: 1 machine and 49 scripts, 123 connections, Auto layout, one frame around 10 nodes; Bench 100: 251 connections). The gesture was driven by a temporary in-app driver through the canvas's own callbacks (3 px every 16 ms, alternating direction; never committed), and CPU is `TotalProcessorTime` over 10 s starting 3 s into the gesture, as a share of one core, median of 3 runs with the range in brackets. Frames from `SLINT_DEBUG_PERFORMANCE=refresh_lazy,console`.
+
+| Scenario | Share of one core | Budget | WF-IMPL-13 (2026-11-28) |
+|---|---|---|---|
+| Idle, 50 nodes | 0.6 % [0.6-0.8], 0 fps, 18.3 MB private | about 0 | 0 fps |
+| Idle, 100 nodes | 1.2 % [1.1-1.4], 0 fps, +0.9 MB private | +15 MB | +1.6 MB |
+| Drag one card, 1280x800 | 39.6 % [36.8-40.3] | 25 % | 47.5 % and 44.6 % |
+| Drag one card, 1600x1000 | 59.5 % [48.7-61.5] | 25 % | 66 % |
+| Drag ten cards | 64.6 % [60.0-65.1] | 20 % | not measured |
+| Drag a frame with ten members | 65.9 % [62.8-66.0] | 20 % | not measured |
+| Marquee over 50 nodes | 44.8 % [37.8-47.8] | 20 % | not measured |
+
+Idle and memory pass. Every moving scenario fails. A card dragged entirely off screen still costs 23.6 % [22.9-24.4]: Slint 1.19 visits every item on every frame when it computes dirty regions, and that floor grows with the item count (one card in Bench 100: 60.8 %). The rest is painting the dirty area; ten cards or a frame dirty nearly the whole canvas, and during a marquee every card's highlight binding re-evaluates on each move. Cutting each curve into bands so less of it is rasterised was tried in an A/B build and made every scenario 5 to 10 points worse (about 615 more items), so it was dropped. Items per card: 11 (10 below 67 % zoom, +3 with the action pill, +1 with a summary line); per connection: 1; per frame: 3 (15 when selected).
+
+Not decided: leaving cards and curves outside the visible canvas out of the item tree would remove most of the floor, but those cards would then be missing from the canvas's accessibility tree (the Outline still lists every node).
+
+### 10.7 Not verified
+
+Compiled from the "Not checked", "Not tested" and "Not done" parts of the Phase 11 progress lines in `TASKS.md` (2026-12-03 and 2026-12-04); nothing here has been shown to work. Anything not listed was either covered by a test or seen as stated in `TASKS.md`. WF-PROD-36 (the full real-host matrix) has no recorded result there as of this entry.
+
+- **Measurements.** CPU while dragging one card, ten cards, a 50-node marquee and a frame with ten members; idle fps, also during a run; the drag CPU and item-count baseline of WF-PROD-04. A release build was not possible on the development drive.
+- **Test hosts and CI.** The non-root sudo user on each test host (the hosts sign in as root, where sudo accepts any password). Shellcheck and the container cases of every module; the Rocky 9 and Fedora 44 images, `run.sh` for them and the two new CI jobs (first run on the pull request). Rocky, AlmaLinux and RHEL on a real host.
+- **RHEL family on a real host.** System update's apply on Fedora; a moved SSH port with its SELinux label; the rollback of the firewall node and of SSH hardening; the remove scripts on Fedora. The three new templates (Docker host, web server, PostgreSQL host) on a host.
+- **Canvas gestures in the running app.** Clicking an edge, Alt without snap, Space+drag, middle-button and Hand-tool pan, the hint line going away, pointer cancel during a drag, Space held across a focus change, resize cursor names, items built with `for` and `if` inside a context menu; dragging and resizing a frame, renaming it in place, its look at low zoom; paste position under the pointer and pasting an anchor.
+- **Keys, menus and undo in the running app.** F2, Shift+arrows, Ctrl+L, H, Ctrl+X; a text field keeping its own Ctrl+Z; the edge and empty-canvas menus, the Menu key and Shift+F10, running an item from a menu; 100 undo steps and typing in one field as one step; any Outline key; Rename; the save chip while saving and when not saved with Retry; adding a template from the gallery. Known gap, not fixed: undoing the removal of a node can bring back a reference to a secret that was already deleted from Credential Manager.
+- **Import and export.** Export and import through the file dialog; the Review script badge and Mark as reviewed.
+- **Runs and history in the running app.** Run from here, Retry failed (the probe covers retry-failed), Open log, a past run opened read-only; the Failed and Skipped words on cards that were off screen; the "Before this can run" panel with a real blocker; disk, memory and port warnings on a host that triggers them; the Low and Medium risk dialogs; window widths below 1280 px. A dry run of a single node and next-step sentences for past runs do not exist yet.
+- **Sudo cache in the running app.** A wrong password reopening the prompt, the Forget row and expiry after 15 minutes. The unit and fake-host tests cover store, expiry with an injected clock and drop on rejection.
+- **Node states and actions in the running app.** Not installed with Install, Failed, Needs apply, Restart, a compose app, Unsupported on Fedora, the dnf script line and the override warning in the inspector, the System section after a refresh, the re-probe after a run that changed the host, every icon at 16 px in the Outline, the ports and container blocks of the Live section, Show firewall rules.
+- **Phase 5 features in the running app and on hosts.** The Outputs and Inputs blocks, the Copy files picker and its confirmation text, the MariaDB, Redis and Valkey pings on a host, cancel in the middle of a Copy files transfer on real hosts (covered against the in-process host), files near the size cap. Secret outputs between nodes are out of scope by design.
+- **Code motion (WF-PROD-01).** A token-level multiset diff of the split files (a sorted-line comparison was done), and the inspector's posture, service, script, watch and runs sections after the split.
+- **Pointer spike (WF-PROD-02).** It is a reading of the pinned Slint 1.19.0 sources; the behaviours it names were seen at runtime only where the items above say so.
+- **Storage.** The total log size cap of 512 MiB planned in WF-PROD-06 is not built.
 

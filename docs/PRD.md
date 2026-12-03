@@ -114,6 +114,7 @@ Legend: **P0** MVP requirement; **P1** target before stable 1.0; **P2** future e
 | FLOW-03 | P1 | Stream logs and step statuses; expose errors and stop/cancel behavior. |
 | FLOW-04 | P2 | Save reusable automation recipes and history with explicit permissions. (Since WF-IMPL-01, recipes are workflows on the Workflows canvas.) |
 | FLOW-05 | P2 | Workflows can sign in to GitHub as a GitHub App (device flow; a personal access token stays optional per node), name a GitHub repository (read-only access check, newest commit and CI state on the canvas) and deploy it to a host with a read-only deploy key; no webhook or automatic deploy. (WF-IMPL-14..18, ADR-032; in progress; sign-in not tried against real GitHub.) |
+| FLOW-06 | P2 | Workflows run on several hosts at once (one step at a time per host), with run modes (full, Check only, one node, from a node, retry failed), live status, preflight and a risk confirmation; nodes know their host's system (Debian and Ubuntu, and Fedora and the RHEL family for 12 modules), show their state and offer Install, Start, Stop, Restart and Test; steps can pass outputs to later nodes and copy files between hosts; workflows can be exported, imported (scripts unreviewed until read) and started from templates. (WF-PROD-01..35, ADR-035 to ADR-040; checked on two test hosts, see TESTING.md section 10.) |
 | REC-01 | P1 | Detect disconnections and reconnect safely; do not promise continuity of an ordinary dead SSH shell. |
 
 ### 6.6 Network progression

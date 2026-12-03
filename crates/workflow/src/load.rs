@@ -49,6 +49,9 @@ pub fn load_graph(value: Value) -> Result<Workflow, LoadError> {
     if version < 2 {
         migrate_v1(&mut wf);
     }
+    // A review mark that names nothing could never be cleared in the editor
+    // (amended 2026-12-04).
+    crate::review::drop_dead_marks(&mut wf);
     Ok(wf)
 }
 

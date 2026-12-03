@@ -1,11 +1,12 @@
 # Allow SSH first, then deny incoming by default and enable ufw. Senvakara
 # scheduled rollback.sh before this ran; the backup it restores is written
-# to $SV_GUARD_DIR first.
+# to $SV_GUARD_DIR first. prepare.sh installed ufw before the guard, so this
+# runs well inside the safety window (apply_secs).
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 
 if ! command -v ufw >/dev/null 2>&1; then
-  apt-get -q -o DPkg::Lock::Timeout=300 update
-  apt-get -y -q -o DPkg::Lock::Timeout=300 install ufw
+  echo "ufw is not installed; prepare.sh did not install it, so nothing was changed." >&2
+  exit 3
 fi
 
 install -d -m 0700 "$SV_GUARD_DIR"

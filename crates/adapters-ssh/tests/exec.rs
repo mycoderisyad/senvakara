@@ -6,7 +6,8 @@ use russh::keys::{Algorithm, HashAlg, PrivateKey};
 use russh::server::{self, Server as _};
 use russh::{Channel, ChannelId};
 use senvakara_adapters_ssh::{
-    Auth, ConnectParams, ExecEnd, ExecEvent, ExecLimits, HostKeyPolicy, Secret, SshConnection,
+    command_was_sent, Auth, ConnectParams, ExecEnd, ExecEvent, ExecLimits, HostKeyPolicy, Secret,
+    SshConnection,
 };
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -69,6 +70,11 @@ impl server::Handler for Fake {
                 session.extended_data(channel, 1, b"err-1\n".to_vec())?;
                 session.data(channel, b"out-2\n".to_vec())?;
             }
+            // Takes the exec, then the whole connection goes.
+            "drop" => {
+                session.disconnect(russh::Disconnect::ByApplication, "gone", "")?;
+                return Ok(());
+            }
             // Gone without an exit status.
             "vanish" => session.close(channel)?,
             // "hang": never answers.
@@ -112,14 +118,23 @@ async fn connect() -> Arc<SshConnection> {
 }
 
 async fn serve(stall_open: bool) -> Arc<SshConnection> {
+    serve_with(stall_open, None).await
+}
+
+/// A server whose channels take `window` bytes before the client waits for more.
+async fn serve_with(stall_open: bool, window: Option<u32>) -> Arc<SshConnection> {
     let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
     let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
     let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = socket.local_addr().unwrap().port();
-    let config = Arc::new(server::Config {
+    let mut config = server::Config {
         keys: vec![key],
         ..Default::default()
-    });
+    };
+    if let Some(window) = window {
+        config.window_size = window;
+    }
+    let config = Arc::new(config);
     tokio::spawn(async move {
         let mut fake = Fake {
             stall_open,
@@ -288,4 +303,32 @@ async fn a_channel_closed_without_a_status_is_lost() {
         .await
         .unwrap();
     assert_eq!(report.end, ExecEnd::Lost);
+}
+
+#[tokio::test]
+async fn an_error_after_the_exec_went_out_says_the_command_was_sent() {
+    // A four-byte window: stdin waits for the host, which drops the
+    // connection right after it took the exec request.
+    let conn = serve_with(false, Some(4)).await;
+    let (_tx, rx) = watch::channel(false);
+    let error = conn
+        .exec_stream(
+            &["drop"],
+            Some(b"a sudo password line\n"),
+            limits(1_500),
+            rx,
+            |_| {},
+            || async {},
+        )
+        .await
+        .unwrap_err();
+    assert!(command_was_sent(&error), "{error:#}");
+    // The channel never opened: nothing was sent, so nothing can have run.
+    let stalled = serve(true).await;
+    let (_tx, rx) = watch::channel(false);
+    let error = stalled
+        .exec_stream(&["out-err"], None, limits(300), rx, |_| {}, || async {})
+        .await
+        .unwrap_err();
+    assert!(!command_was_sent(&error), "{error:#}");
 }

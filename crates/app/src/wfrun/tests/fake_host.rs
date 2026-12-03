@@ -12,7 +12,7 @@ use russh::server::{self, Server as _};
 use russh::{Channel, ChannelId};
 use senvakara_adapters_ssh::{Auth, ConnectParams, HostKeyPolicy, Secret, SshConnection};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -105,6 +105,17 @@ pub(crate) struct Knobs {
     pub corrupt_writes: bool,
     /// Each SFTP read waits this long; the first one tells `hanging`.
     pub read_delay: Option<Duration>,
+    /// Exit statuses of the next `check.sh` runs, in order; then
+    /// [`Replies::check`].
+    pub checks: VecDeque<u32>,
+    /// The exit status of every exec whose command holds the needle:
+    /// (needle, status).
+    pub exits: Vec<(String, u32)>,
+    /// An exec holding this is taken, then the host stops reading for 5 s:
+    /// with a small window ([`start_with_window`]) its stdin cannot be sent.
+    pub stall_on_exec: Option<String>,
+    /// The connection is dropped once an exec holding this has ended.
+    pub drop_after: Option<String>,
 }
 
 /// A running fake host.
@@ -114,9 +125,27 @@ pub(crate) struct FakeHost {
     pub hanging: Arc<Notify>,
     pub conn: Arc<SshConnection>,
     pub knobs: Arc<Mutex<Knobs>>,
+    /// The first port it listens on, and its host key's fingerprint.
+    pub port: u16,
+    pub fingerprint: String,
+    server: Host,
+    config: Arc<server::Config>,
 }
 
 impl FakeHost {
+    /// Listens on one more loopback port, as the same host (the same files,
+    /// knobs and key); returns the port.
+    pub async fn listen_again(&self) -> u16 {
+        let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let mut server = self.server.clone();
+        let config = self.config.clone();
+        tokio::spawn(async move {
+            let _ = server.run_on_socket(config, &socket).await;
+        });
+        port
+    }
+
     /// The commands seen so far whose text holds `needle`.
     pub fn commands_with(&self, needle: &str) -> Vec<String> {
         let seen = self.seen.lock().unwrap();
@@ -169,14 +198,24 @@ fn sums(seen: &Seen, path: &str) -> (u32, String) {
 
 /// Starts a host on a loopback port and signs in to it.
 pub(crate) async fn start(replies: Replies) -> FakeHost {
+    start_with_window(replies, None).await
+}
+
+/// [`start`] with channels that take `window` bytes of input before the
+/// client has to wait for the host.
+pub(crate) async fn start_with_window(replies: Replies, window: Option<u32>) -> FakeHost {
     let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
     let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
     let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = socket.local_addr().unwrap().port();
-    let config = Arc::new(server::Config {
+    let mut config = server::Config {
         keys: vec![key],
         ..Default::default()
-    });
+    };
+    if let Some(window) = window {
+        config.window_size = window;
+    }
+    let config = Arc::new(config);
     let seen: Shared = Arc::default();
     let hanging = Arc::new(Notify::new());
     let knobs: Arc<Mutex<Knobs>> = Arc::default();
@@ -190,15 +229,17 @@ pub(crate) async fn start(replies: Replies) -> FakeHost {
         stdin: HashMap::new(),
         hung: Vec::new(),
     };
+    let server = host.clone();
+    let shared = config.clone();
     tokio::spawn(async move {
-        let _ = host.run_on_socket(config, &socket).await;
+        let _ = host.run_on_socket(shared, &socket).await;
     });
     let conn = SshConnection::connect(&ConnectParams {
         host: "127.0.0.1".into(),
         port,
         user: "tester".into(),
         auth: Auth::Password(Secret::new("login".to_string())),
-        host_key: HostKeyPolicy::Pinned(fingerprint),
+        host_key: HostKeyPolicy::Pinned(fingerprint.clone()),
         connect_timeout: Duration::from_secs(5),
     })
     .await
@@ -208,6 +249,10 @@ pub(crate) async fn start(replies: Replies) -> FakeHost {
         hanging,
         conn,
         knobs,
+        port,
+        fingerprint,
+        server,
+        config,
     }
 }
 
@@ -249,6 +294,16 @@ impl server::Handler for Host {
     type Error = russh::Error;
 
     async fn auth_password(&mut self, _: &str, _: &str) -> Result<server::Auth, Self::Error> {
+        Ok(server::Auth::Accept)
+    }
+
+    /// Any key signs in: a host record that uses a key file can connect
+    /// through the app's own connection path.
+    async fn auth_publickey(
+        &mut self,
+        _: &str,
+        _: server::VerifiedPublicKey<'_>,
+    ) -> Result<server::Auth, Self::Error> {
         Ok(server::Auth::Accept)
     }
 
@@ -305,6 +360,12 @@ impl server::Handler for Host {
         let command = String::from_utf8_lossy(data).to_string();
         self.seen.lock().unwrap().commands.push(command.clone());
         session.channel_success(channel)?;
+        let stall = self.knobs.lock().unwrap().stall_on_exec.clone();
+        if stall.is_some_and(|needle| command.contains(&needle)) {
+            // Took the request; reads nothing more for a while, so no
+            // window comes back for its stdin.
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
         // Preflight and the system check use `exec`, which sends no EOF.
         if command.contains("SV_PF") {
             session.data(channel, self.replies.preflight.as_bytes().to_vec())?;
@@ -382,14 +443,25 @@ impl server::Handler for Host {
         if !printed.is_empty() {
             session.data(channel, printed.into_bytes())?;
         }
+        let exit = {
+            let knobs = self.knobs.lock().unwrap();
+            let exit = knobs
+                .exits
+                .iter()
+                .find(|(needle, _)| command.contains(needle));
+            exit.map(|(_, code)| *code)
+        };
         let ends = if command.contains("sv-kill") {
             for hung in std::mem::take(&mut self.hung) {
                 session.data(hung, b"Terminated\n".to_vec())?;
                 finish(session, hung, 143)?;
             }
             Ends::Exit(0)
+        } else if let Some(code) = exit {
+            Ends::Exit(code)
         } else if command.contains("setsid") && command.contains("-check.sh") {
-            self.replies.check
+            let next = self.knobs.lock().unwrap().checks.pop_front();
+            next.map_or(self.replies.check, Ends::Exit)
         } else if command.contains("setsid") && command.contains("-apply.sh") {
             self.knobs
                 .lock()
@@ -401,8 +473,16 @@ impl server::Handler for Host {
         } else {
             Ends::Exit(0)
         };
+        let drop = self.knobs.lock().unwrap().drop_after.clone();
+        let drop = drop.is_some_and(|needle| command.contains(&needle));
         match ends {
-            Ends::Exit(code) => finish(session, channel, code),
+            Ends::Exit(code) => {
+                finish(session, channel, code)?;
+                if drop {
+                    session.disconnect(russh::Disconnect::ByApplication, "gone", "")?;
+                }
+                Ok(())
+            }
             Ends::Vanish => session.close(channel),
             Ends::Hang => {
                 self.hung.push(channel);

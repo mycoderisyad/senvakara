@@ -4,18 +4,23 @@ Every folder `modules/<category>/<id>/` with a `module.toml` is one module; `bui
 embeds all of its files and `Catalog::bundled()` checks them (plan WF §2, ADR-029/030/031,
 ADR-033). The format, the scripts and the compose files are written in-house: steps follow
 the vendor's own documentation (named in `docs_url`), nothing is copied or fetched from
-other platforms, and no third-party logo or branding ships with a module.
+other platforms, and no third-party logo or branding ships with a module. Every node uses one
+of Senvakara's own drawings (see "Icons"): each brand that was read forbids a recoloured or
+modified mark, asks for permission, or published no usable terms, and the rule when in doubt
+is not to bundle. The brands, their terms and the deciding sentences are in the review table
+`apps/senvakara/resources/BRAND_GLYPHS.md`.
 
 ## Files
 
 | File | Runs as | Contract |
 |---|---|---|
-| `module.toml` | — | id `category.name`, name, summary, version (bump on every script change), `os = ["debian>=12", "ubuntu>=22.04"]`, `needs`, `timeout_secs`, `params`, `docs_url`, and `source` for a node that takes its source from another node (see below) |
+| `module.toml` | — | id `category.name`, name, summary, version (bump on every script change), `os = ["debian>=12", "ubuntu>=22.04"]`, `needs`, `timeout_secs`, `params`, `docs_url`, `icon` (see "Icons"), `[service]`, `[[outputs]]`, `min_memory_mb`, `listens` and `risk` (see the sections below), and `source` for a node that takes its source from another node (see below) |
 | `key.sh` | root when `needs` has `root` | Modules with a `source` only. Runs before `check.sh`. Creates the module's deploy key if it is missing and changes nothing else. Prints exactly one line on stdout, `SV_DEPLOY_KEY ssh-ed25519 <base64> <comment>` (comment optional, `[A-Za-z0-9._@-]`, up to 64 characters); messages go to stderr |
 | `check.sh` | root when `needs` has `root` | Read-only. Exit 0 = up to date, 10 = needs apply; any other status fails the step. Prints one short sentence saying why |
 | `apply.sh` | same | Idempotent: running it twice changes nothing the second time. Must leave `check.sh` at exit 0 |
 | `health.sh` | **the signed-in user, never sudo** | Read-only, on demand only. Ends with exactly one line `SV_HEALTH <running\|degraded\|stopped\|unknown\|absent\|failed> <detail>` and exits 0 (`absent` and `failed`: see "Service and node actions"). May wait up to `$SV_HEALTH_WAIT` seconds for the service to come up (0 on demand, up to 90 right after an apply); otherwise answers within a few seconds. Uses bash, coreutils and `systemctl` only (no curl, no docker CLI: the user may not be in the docker group). A TCP probe: `timeout 2 bash -c ': >/dev/tcp/127.0.0.1/PORT'` |
 | `remove.sh` | same as apply | Started only by the user's explicit, confirmed Remove. Undoes what `apply.sh` added (service, packages, repository, compose project) but **never deletes data**: it prints where data was left |
+| `prepare.sh` | root | Guarded modules only (ADR-031, amended 2026-12-04). Runs after `check.sh` said 10 and before the rollback is armed: installs what the change needs and changes nothing that can cut access (no rule, no sshd setting, no sign-in). Idempotent |
 | `rollback.sh` | root | Guarded modules only (ADR-031) |
 | other files (`compose.yml`, ...) | — | Uploaded with the scripts into the private run folder; scripts find them in `$SV_MODULE_DIR` (read-only copy, removed after the run) |
 
@@ -30,6 +35,7 @@ other platforms, and no third-party logo or branding ships with a module.
   port is silent, still starting, one of two ports answers); `stopped` = not running, failed,
   or not installed (an app whose port stays silent counts as stopped); `unknown` = cannot tell
   without root. Right after an apply, `stopped` fails the step. A module that is not installed must report `stopped` (or `absent`), never `unknown`; the test harness checks this after `remove.sh`.
+- Amended 2026-12-04: a `text` or `multiline` setting whose value a script runs as a command (`bash -c`, `sh -c`, `eval`, `source`) or an executor runs (`adb shell`) carries `executes = true`; the catalog refuses a bundled script that runs an unflagged setting that way. A value of such a setting from an imported file waits for review like an imported script (ADR-040). Flagged today: `deployment.github_deploy` `command` and `android.device_shell` `command`.
 - Engine names (`SV_SESSION_*`, `SV_GUARD_*`, `SV_MODULE_DIR`, `SV_HEALTH_WAIT`,
   `SV_SOURCE_*`, `SV_DEPLOY_KEY`, `SV_HOST_*`, `SV_IN_*`, and `out_` for outputs) cannot be
   parameter names.
@@ -40,7 +46,7 @@ other platforms, and no third-party logo or branding ships with a module.
 
 ## Script variants per package manager (ADR-035, WF-PROD-27)
 
-- Next to `<base>.sh` a module may ship `<base>.apt.sh` and/or `<base>.dnf.sh`, for base `key`,
+- Next to `<base>.sh` a module may ship `<base>.apt.sh` and/or `<base>.dnf.sh`, for base `key`, `prepare`,
   `check`, `apply`, `health`, `remove` or `rollback` (flat file names, embedded like any file). A
   variant needs its base file; any other `*.sh` name is refused.
 - On a host whose facts say `pkg = dnf` (or `apt`) the script is chosen in this order: the
@@ -86,6 +92,16 @@ dir = "/opt/senvakara/apps/adminer"   # exactly /opt/senvakara/apps/<name>
   systemd reports the unit failed. Both count as `stopped` everywhere `stopped` did (after an
   apply, after Remove, in Watch); node states read them as Not installed and Failed. Put the
   absent check first, right after `wait=`, in the same shape as the bundled modules.
+
+## Icons (ADR-039, WF-PROD-32)
+
+An optional `icon = "own:<name>"` picks one of Senvakara's own drawings (`apps/senvakara/ui/icons`,
+including `own/`); `icon = "brand:<slug>"` is accepted by the catalog for a brand glyph that passed the
+review, but none exists today (`BRANDS` in `apps/senvakara/src/workflows/icons.rs` is empty). The name
+after the colon is lowercase letters, digits and `-`, at most 32 characters. A module without a
+key, or with a key the app has no picture for, shows its category's icon. Do not add a third-party
+logo: a glyph needs a `BRANDS` row, a notice entry and an entry in `BRAND_GLYPHS.md`, and a test fails
+without them.
 
 ## Detail probes (ADR-038, WF-PROD-33)
 
@@ -219,6 +235,7 @@ in the docker group.
 - Scripts run with `set -euo pipefail`; messages are plain sentences, no colours.
 - Under `pipefail` a failing command inside `$(...)` ends the script silently. `sshd -T` can fail (for example before `/run/sshd` exists), so give it `|| true` or an explicit message when its output is only a hint (`networking.firewall` and `security.fail2ban` read the extra ports as `{ sshd -T 2>/dev/null || true; } | awk …`; the session's own port is always included).
 - Guarded modules (`rollback.sh`, ADR-031) are `security.ssh_hardening`, `networking.firewall` and `networking.tailscale`.
+  Amended 2026-12-04: a guarded step has two phases. `prepare.sh` (`networking.firewall`: ufw or firewalld, installed and left off; `networking.tailscale`: the repository, the package and tailscaled) runs before the rollback is armed; `security.ssh_hardening` installs nothing and has none. The guarded `apply.sh` then runs under `[guard] apply_secs` instead of `timeout_secs`, which the catalog and `lint.sh` require for a guarded module and which must be at most `rollback_secs` minus 60: firewall 120 of 180, SSH hardening 120 of 180, Tailscale 180 of 240. When the disarm finds the rollback already ran, the step fails (Lost) with a sentence to check the host and what `check.sh` then reports.
   The guard picks `rollback.dnf.sh` on a dnf host like any other variant, and its arm, disarm and
   undo scripts use only bash, coreutils, `find` and `systemd-run`/`systemctl`, so they are the same
   on both families. On the RHEL family (WF-PROD-30):

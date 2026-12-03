@@ -146,6 +146,19 @@ pub fn import(text: &str, catalog: &Catalog) -> Result<Imported, ImportError> {
     strip(&mut workflow, catalog);
     for node in &mut workflow.nodes {
         node.unreviewed = node.scripts.keys().cloned().collect();
+        // A setting the module runs as a command is code from the file too
+        // (ADR-040, amended 2026-12-04).
+        let executed = catalog
+            .get(&node.module)
+            .map(|m| m.manifest.params.iter().filter(|p| p.executes))
+            .into_iter()
+            .flatten();
+        for p in executed {
+            let mark = crate::review::param_mark(&p.name);
+            if crate::review::mark_is_live(node, &mark) {
+                node.unreviewed.insert(mark);
+            }
+        }
     }
     // A file never grants anything: the user turns permissions on (SECURITY §6).
     let asked = permissions_asked(&std::mem::take(&mut workflow.permissions));
@@ -247,12 +260,23 @@ fn notes(wf: &Workflow, catalog: &Catalog, left_out: usize, asked: Option<String
     if !unknown.is_empty() {
         notes.push(unknown_note(&unknown));
     }
-    let scripts: usize = wf.nodes.iter().map(|n| n.unreviewed.len()).sum();
+    let marks = || wf.nodes.iter().flat_map(|n| n.unreviewed.iter());
+    let commands = marks()
+        .filter(|m| m.starts_with(crate::review::PARAM_MARK))
+        .count();
+    let scripts = marks().count() - commands;
     if scripts > 0 {
         notes.push(format!(
             "{scripts} custom script{} need{} a review before the first run",
             plural(scripts),
             if scripts == 1 { "s" } else { "" }
+        ));
+    }
+    if commands > 0 {
+        notes.push(format!(
+            "{commands} command setting{} need{} a review before the first run",
+            plural(commands),
+            if commands == 1 { "s" } else { "" }
         ));
     }
     let modules = || wf.nodes.iter().filter_map(|n| catalog.get(&n.module));

@@ -68,7 +68,7 @@ export component ScriptSection inherits Section {
         }
     }
     Hint {
-        text: "Runs with bash in strict mode after the settings are exported as SV_<NAME>. check.sh only looks: exit 0 when nothing needs doing, 10 when apply.sh should run. rollback.sh is run by the host itself when Senvakara cannot sign in again after the change.";
+        text: "Runs with bash in strict mode after the settings are exported as SV_<NAME>. check.sh only looks: exit 0 when nothing needs doing, 10 when apply.sh should run. prepare.sh (guarded nodes) installs what the change needs before the safety net is set. rollback.sh is run by the host itself when Senvakara cannot sign in again after the change.";
     }
     if Workflows.script-custom: Button {
         text: "Restore the bundled script";
