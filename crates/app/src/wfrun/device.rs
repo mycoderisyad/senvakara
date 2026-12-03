@@ -2,14 +2,18 @@
 //! device route the node runs on and to the serial the user confirmed for
 //! this run (ADR-018).
 
-use super::{Outcome, RunCtx};
+use super::event::RunEvent;
+use super::runner::{device_kind, FailAs, Failure, StepCtx, StepResult};
+use super::Outcome;
 use crate::android::resolve;
 use crate::android_tools::confirm_target;
+use crate::flow::FlowEvent;
 use crate::recipes::{run_step, Ctx};
-use crate::state::CmdResult;
-use senvakara_core::{CoreError, ErrorCode};
+use crate::sink::Sink;
+use senvakara_core::ErrorCode;
 use senvakara_storage::RecipeStep;
-use senvakara_workflow::{Binding, CheckedNode, ParamValue};
+use senvakara_workflow::{Binding, CheckedNode, FailureKind, ParamValue};
+use std::sync::Arc;
 
 /// Module id → recipe step kind.
 fn step_kind(module: &str) -> Option<&'static str> {
@@ -42,26 +46,46 @@ fn params_json(node: &CheckedNode) -> serde_json::Value {
     serde_json::Value::Object(map)
 }
 
-pub(crate) async fn run_node(ctx: &RunCtx, node: &CheckedNode) -> CmdResult<Outcome> {
+/// The recipe step's lines, as log lines of workflow step `ordinal`.
+fn recipe_sink(ctx: &StepCtx<'_>) -> Sink<FlowEvent> {
+    let (run, ordinal, node_id) = (ctx.sink.clone(), ctx.ordinal, ctx.node_id().to_string());
+    Arc::new(move |event| {
+        let text = match event {
+            FlowEvent::Log { text } => text,
+            FlowEvent::Step { name, status, .. } => format!("[{name}] {status}"),
+            FlowEvent::Done { .. } => return true,
+        };
+        run(RunEvent::Log {
+            ordinal: Some(ordinal),
+            node_id: Some(node_id.clone()),
+            text,
+        })
+    })
+}
+
+pub(crate) async fn run_node(ctx: &StepCtx<'_>, node: &CheckedNode) -> StepResult {
     let Binding::Device { route_id } = &node.target else {
-        return Err(CoreError::new(
-            ErrorCode::InvalidInput,
+        return Err(Failure::new(
+            FailureKind::Precondition,
             "this step runs on an Android device",
         ));
     };
     let kind = step_kind(&node.module).ok_or_else(|| {
-        CoreError::new(
-            ErrorCode::InvalidInput,
+        Failure::new(
+            FailureKind::Unsupported,
             format!("{} cannot run", node.module),
         )
     })?;
     let expected = ctx.serials.get(route_id).cloned().unwrap_or_default();
-    let (record, server, t) = resolve(&ctx.app.state, &ctx.app.android, route_id).await?;
-    confirm_target(&record, &expected)?;
+    let (record, server, t) = resolve(&ctx.app.state, &ctx.app.android, route_id)
+        .await
+        .map_err(|e| Failure::new(device_kind(e.code), e.message))?;
+    // The phone on the route is not the one the user confirmed (ADR-018).
+    confirm_target(&record, &expected).fail_as(FailureKind::Precondition)?;
     let step_ctx = Ctx {
         app: ctx.app.clone(),
         run_id: ctx.run_id.clone(),
-        sink: ctx.sink.clone(),
+        sink: recipe_sink(ctx),
         cancel: ctx.cancel.clone(),
         server,
         t,
@@ -76,7 +100,14 @@ pub(crate) async fn run_node(ctx: &RunCtx, node: &CheckedNode) -> CmdResult<Outc
             params: params_json(node),
         },
     )
-    .await?;
+    .await
+    .map_err(|e| {
+        let kind = match e.code {
+            ErrorCode::Cancelled => FailureKind::Cancelled,
+            _ => FailureKind::Exit,
+        };
+        Failure::new(kind, e.message)
+    })?;
     Ok(Outcome {
         detail,
         changed: None,

@@ -12,18 +12,19 @@ mod node;
 mod script;
 
 pub(crate) use node::run_node;
+pub(super) use node::time_limit;
 pub(super) use script::{run_script, upload_module_files};
 
+use super::runner::{connect_kind, Failure, StepCtx};
 use super::RunCtx;
-use crate::state::CmdResult;
 use crate::workflows::catalog;
 use senvakara_adapters_ssh::sftp::{ensure_private_dir, remove};
 use senvakara_adapters_ssh::{ExecEnd, ExecLimits, Secret, SshConnection};
-use senvakara_core::{CoreError, ErrorCode};
 use senvakara_storage::SshAuth;
-use senvakara_workflow::Session;
+use senvakara_workflow::{FailureKind, Session};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -47,20 +48,58 @@ pub(super) struct HostRun {
     pub os: Option<(String, String)>,
 }
 
+/// The lane of one host: its state in this run, prepared by the first step
+/// that needs it. A step holds the lane's lock while it runs, so one host is
+/// never used by two steps at once and two hosts never share state.
+pub(super) type Lane = Arc<tokio::sync::Mutex<Option<HostRun>>>;
+
+/// The hosts of one run, one lane each.
 #[derive(Default)]
 pub(crate) struct Hosts {
-    pub(super) by_id: HashMap<String, HostRun>,
+    lanes: Mutex<HashMap<String, Lane>>,
     /// Scripts uploaded so far in this run, for unique file names.
-    pub(super) scripts: usize,
-    /// Guarded changes so far in this run, for unique timer names.
-    guards: usize,
+    scripts: AtomicUsize,
+    /// Guarded changes so far in this run, for unique timer names. Counted
+    /// over the whole run, so two Hosts entries for one machine never share
+    /// a timer name either.
+    guards: AtomicUsize,
 }
 
 impl Hosts {
+    /// The lane of `host_id`, created empty the first time.
+    pub(super) fn lane(&self, host_id: &str) -> Lane {
+        self.lanes
+            .lock()
+            .unwrap()
+            .entry(host_id.to_string())
+            .or_default()
+            .clone()
+    }
+
+    /// The number of the next script uploaded in this run, from 1.
+    pub(super) fn next_script(&self) -> usize {
+        self.scripts.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// The number of the next guarded change in this run, from 1.
+    pub(super) fn next_guard(&self) -> usize {
+        self.guards.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
     /// Removes each host's run folder. Best effort: a folder left behind holds
     /// only scripts, never secrets.
-    pub async fn clean_up(&mut self, ctx: &RunCtx) {
-        for host in self.by_id.values() {
+    pub async fn clean_up(&self, ctx: &RunCtx) {
+        let lanes: Vec<Lane> = self
+            .lanes
+            .lock()
+            .unwrap()
+            .drain()
+            .map(|(_, lane)| lane)
+            .collect();
+        for lane in lanes {
+            let Some(host) = lane.lock().await.take() else {
+                continue;
+            };
             match tokio::time::timeout(SFTP_TIMEOUT, remove(&host.sftp, &host.dir)).await {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => ctx.log(format!(
@@ -73,89 +112,89 @@ impl Hosts {
                 )),
             }
         }
-        self.by_id.clear();
     }
 }
 
-pub(super) fn err(code: ErrorCode, message: impl Into<String>) -> CoreError {
-    CoreError::new(code, message)
-}
-
+/// The host of a lane, connected and with its run folder made on first use.
 pub(super) async fn prepare<'a>(
-    ctx: &RunCtx,
-    by_id: &'a mut HashMap<String, HostRun>,
+    ctx: &StepCtx<'_>,
+    slot: &'a mut Option<HostRun>,
     host_id: &str,
-) -> CmdResult<&'a mut HostRun> {
-    if !by_id.contains_key(host_id) {
-        let conn = ctx.app.state.connection(host_id).await?;
-        let record = ctx
-            .app
-            .state
-            .db
-            .lock()
-            .unwrap()
-            .get_host(host_id)
-            .map_err(|e| crate::state::db_err("host", e))?;
-        let name = record.display_name.clone();
-        let ssh = record.ssh.ok_or_else(|| {
-            err(
-                ErrorCode::UnsupportedCapability,
-                "this host has no SSH endpoint",
-            )
-        })?;
-        let port = ctx
-            .app
-            .state
-            .paths
-            .lock()
-            .unwrap()
-            .get(host_id)
-            .map_or(ssh.port, |p| p.port);
-        let session = Session {
-            user: ssh.username.clone(),
-            port,
-            key_login: !matches!(ssh.auth, SshAuth::Password),
-        };
-        // A stalled connection must fail the step, not hold the run.
-        let setup = async {
-            let sftp = conn
-                .sftp()
-                .await
-                .map_err(|e| crate::state::to_core("open SFTP", e))?;
-            let home = sftp.canonicalize(".").await.map_err(|e| {
-                err(
-                    ErrorCode::InternalError,
-                    format!("find the home folder: {e}"),
-                )
-            })?;
-            let dir = format!("{home}/.cache/senvakara/run-{}", ctx.run_id);
-            ensure_private_dir(&sftp, &dir, 0o700)
-                .await
-                .map_err(|e| crate::state::to_core("create the run folder", e))?;
-            CmdResult::Ok((sftp, dir))
-        };
-        let (sftp, dir) = tokio::time::timeout(SFTP_TIMEOUT, setup)
-            .await
-            .map_err(|_| {
-                err(
-                    ErrorCode::Timeout,
-                    format!("{name} did not answer while preparing the run folder"),
-                )
-            })??;
-        by_id.insert(
-            host_id.to_string(),
-            HostRun {
-                conn,
-                sftp,
-                dir,
-                sudo_ok: None,
-                name,
-                session,
-                os: None,
-            },
-        );
+) -> Result<&'a mut HostRun, Failure> {
+    if slot.is_none() {
+        *slot = Some(open_host(ctx, host_id).await?);
     }
-    Ok(by_id.get_mut(host_id).expect("just inserted"))
+    Ok(slot.as_mut().expect("set just above"))
+}
+
+async fn open_host(ctx: &StepCtx<'_>, host_id: &str) -> Result<HostRun, Failure> {
+    let conn = ctx
+        .app
+        .state
+        .connection(host_id)
+        .await
+        .map_err(|e| Failure::new(connect_kind(e.code), e.message))?;
+    let record = ctx
+        .app
+        .state
+        .db
+        .lock()
+        .unwrap()
+        .get_host(host_id)
+        .map_err(|e| {
+            let e = crate::state::db_err("host", e);
+            Failure::new(FailureKind::Precondition, e.message)
+        })?;
+    let name = record.display_name.clone();
+    let ssh = record
+        .ssh
+        .ok_or_else(|| Failure::new(FailureKind::Unsupported, "this host has no SSH endpoint"))?;
+    let port = ctx
+        .app
+        .state
+        .paths
+        .lock()
+        .unwrap()
+        .get(host_id)
+        .map_or(ssh.port, |p| p.port);
+    let session = Session {
+        user: ssh.username.clone(),
+        port,
+        key_login: !matches!(ssh.auth, SshAuth::Password),
+    };
+    // A stalled connection must fail the step, not hold the run.
+    let unreachable = |message: String| Failure::new(ctx.transport_kind(), message);
+    let setup = async {
+        let sftp = conn
+            .sftp()
+            .await
+            .map_err(|e| unreachable(crate::state::to_core("open SFTP", e).message))?;
+        let home = sftp
+            .canonicalize(".")
+            .await
+            .map_err(|e| unreachable(format!("find the home folder: {e}")))?;
+        let dir = format!("{home}/.cache/senvakara/run-{}", ctx.run_id);
+        ensure_private_dir(&sftp, &dir, 0o700)
+            .await
+            .map_err(|e| unreachable(crate::state::to_core("create the run folder", e).message))?;
+        Ok::<_, Failure>((sftp, dir))
+    };
+    let (sftp, dir) = tokio::time::timeout(SFTP_TIMEOUT, setup)
+        .await
+        .map_err(|_| {
+            unreachable(format!(
+                "{name} did not answer while preparing the run folder"
+            ))
+        })??;
+    Ok(HostRun {
+        conn,
+        sftp,
+        dir,
+        sudo_ok: None,
+        name,
+        session,
+        os: None,
+    })
 }
 
 pub(super) fn password_line(sudo: &Option<Secret>) -> Option<Secret> {
@@ -170,13 +209,13 @@ fn never_cancelled() -> watch::Receiver<bool> {
 }
 
 /// Checks the sudo password once per host with a no-op.
-pub(super) async fn check_sudo(ctx: &RunCtx, host: &mut HostRun) -> CmdResult<()> {
+pub(super) async fn check_sudo(ctx: &StepCtx<'_>, host: &mut HostRun) -> Result<(), Failure> {
     if host.sudo_ok == Some(true) {
         return Ok(());
     }
     let line = password_line(&ctx.sudo).ok_or_else(|| {
-        err(
-            ErrorCode::Unauthorized,
+        Failure::new(
+            FailureKind::SudoAuth,
             "enter the sudo password for this run",
         )
     })?;
@@ -196,17 +235,27 @@ pub(super) async fn check_sudo(ctx: &RunCtx, host: &mut HostRun) -> CmdResult<()
             || async {},
         )
         .await
-        .map_err(|e| crate::state::to_core("check sudo", e))?;
+        .map_err(|e| {
+            Failure::new(
+                ctx.transport_kind(),
+                crate::state::to_core("check sudo", e).message,
+            )
+        })?;
     if report.end == ExecEnd::Exited(0) {
         host.sudo_ok = Some(true);
-        Ok(())
-    } else {
-        host.sudo_ok = Some(false);
-        Err(err(
-            ErrorCode::Unauthorized,
-            format!("{} did not accept the sudo password", host.name),
-        ))
+        return Ok(());
     }
+    host.sudo_ok = Some(false);
+    // Only an answer from sudo says the password was refused; a check that
+    // never finished says nothing about the password.
+    let kind = match report.end {
+        ExecEnd::Exited(_) => FailureKind::SudoAuth,
+        _ => ctx.transport_kind(),
+    };
+    Err(Failure::new(
+        kind,
+        format!("{} did not accept the sudo password", host.name),
+    ))
 }
 
 /// The text of one script file: the node's edit, else the bundled file.

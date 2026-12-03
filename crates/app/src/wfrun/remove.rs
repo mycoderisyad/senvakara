@@ -4,43 +4,47 @@
 
 use super::host::check_os;
 use super::remote::{
-    check_sudo, err, prepare, run_script, script_text, upload_module_files, Hosts,
+    check_sudo, prepare, run_script, script_text, time_limit, upload_module_files, Hosts,
 };
-use super::{secrets, Outcome, RunCtx};
+use super::runner::{FailAs, Failure, StepCtx, StepResult};
+use super::{secrets, Outcome};
 use crate::state::CmdResult;
 use crate::workflows::catalog;
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_workflow::{
-    preamble, session_exports, without_secrets, Binding, CheckedNode, Executor, Plan,
+    preamble, session_exports, without_secrets, Binding, CheckedNode, Executor, FailureKind, Plan,
 };
 use std::collections::BTreeMap;
-use std::time::Duration;
+
+fn precondition(message: impl Into<String>) -> Failure {
+    Failure::new(FailureKind::Precondition, message)
+}
 
 /// Runs the node's `remove.sh` after the user confirmed it, then reports
 /// what health says is left.
 pub(super) async fn remove_node(
-    ctx: &RunCtx,
-    hosts: &mut Hosts,
+    ctx: &StepCtx<'_>,
+    hosts: &Hosts,
     node: &CheckedNode,
-) -> CmdResult<Outcome> {
+) -> StepResult {
     let Binding::Host { host_id } = &node.target else {
-        return Err(err(
-            ErrorCode::InvalidInput,
-            "this step runs on an SSH host",
-        ));
+        return Err(precondition("this step runs on an SSH host"));
     };
     let module = catalog()
         .get(&node.module)
-        .ok_or_else(|| err(ErrorCode::InvalidInput, "this step's module is unknown"))?;
+        .ok_or_else(|| precondition("this step's module is unknown"))?;
     let body = script_text(&node.id, ctx, &node.module, "remove.sh")
-        .ok_or_else(|| err(ErrorCode::InvalidInput, "this node has nothing to remove"))?;
-    let secrets = secrets::resolve(ctx, node).await?;
-    let settings = preamble(&without_secrets(&node.params), &BTreeMap::new())
-        .map_err(|e| err(ErrorCode::InvalidInput, e))?;
-    let timeout = Duration::from_secs(module.manifest.timeout_secs.into());
-    let Hosts { by_id, scripts, .. } = hosts;
-    let host = prepare(ctx, by_id, host_id).await?;
-    check_os(host, module).await?;
+        .ok_or_else(|| precondition("this node has nothing to remove"))?;
+    let secrets = secrets::resolve(ctx, node)
+        .await
+        .fail_as(FailureKind::Precondition)?;
+    let settings =
+        preamble(&without_secrets(&node.params), &BTreeMap::new()).map_err(precondition)?;
+    let timeout = time_limit(node, module.manifest.timeout_secs);
+    let lane = hosts.lane(host_id);
+    let mut slot = lane.lock().await;
+    let host = prepare(ctx, &mut slot, host_id).await?;
+    check_os(ctx, host, module).await?;
     if node.needs_root {
         check_sudo(ctx, host).await?;
     }
@@ -53,8 +57,7 @@ pub(super) async fn remove_node(
         session_exports(&host.session, None)
     );
     let title = ctx.title(&node.id);
-    *scripts += 1;
-    let n = *scripts;
+    let n = hosts.next_script();
     let code = run_script(
         ctx,
         host,
@@ -70,8 +73,8 @@ pub(super) async fn remove_node(
     )
     .await?;
     if code != 0 {
-        return Err(err(
-            ErrorCode::InternalError,
+        return Err(Failure::exit(
+            code,
             format!("remove.sh failed with exit status {code}"),
         ));
     }

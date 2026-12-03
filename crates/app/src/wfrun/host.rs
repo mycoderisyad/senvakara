@@ -3,15 +3,9 @@
 //! guarded SSH port change, the port Hosts reaches it on.
 
 use super::remote::HostRun;
-use super::RunCtx;
-use crate::state::CmdResult;
-use senvakara_core::{CoreError, ErrorCode};
-use senvakara_workflow::{parse_os_release, CheckedNode, Guard, Module, ParamValue};
+use super::runner::{Failure, StepCtx};
+use senvakara_workflow::{parse_os_release, CheckedNode, FailureKind, Guard, Module, ParamValue};
 use std::time::Duration;
-
-fn err(code: ErrorCode, message: impl Into<String>) -> CoreError {
-    CoreError::new(code, message)
-}
 
 /// The SSH port a guarded module moves to, when it differs from the port in
 /// use.
@@ -25,7 +19,7 @@ pub(super) fn moved_port(node: &CheckedNode, guard: Option<&Guard>, current: u16
 
 /// sshd moved and Senvakara signed in on the new port: Hosts follows (the
 /// run's confirmation named the change), and later steps see the new port.
-pub(super) fn follow_port(ctx: &RunCtx, host_id: &str, host: &mut HostRun, port: u16) {
+pub(super) fn follow_port(ctx: &StepCtx<'_>, host_id: &str, host: &mut HostRun, port: u16) {
     let from = host.session.port;
     match ctx
         .app
@@ -48,7 +42,11 @@ pub(super) fn follow_port(ctx: &RunCtx, host_id: &str, host: &mut HostRun, port:
 }
 
 /// Refuses a module on a system it was not written for (ADR-029).
-pub(super) async fn check_os(host: &mut HostRun, module: &Module) -> CmdResult<()> {
+pub(super) async fn check_os(
+    ctx: &StepCtx<'_>,
+    host: &mut HostRun,
+    module: &Module,
+) -> Result<(), Failure> {
     if module.manifest.os.is_empty() {
         return Ok(());
     }
@@ -59,17 +57,22 @@ pub(super) async fn check_os(host: &mut HostRun, module: &Module) -> CmdResult<(
         )
         .await
         .map_err(|_| {
-            err(
-                ErrorCode::Timeout,
+            Failure::new(
+                ctx.transport_kind(),
                 format!("{} did not say which system it runs", host.name),
             )
         })?
-        .map_err(|e| crate::state::to_core("read /etc/os-release", e))?;
+        .map_err(|e| {
+            Failure::new(
+                ctx.transport_kind(),
+                crate::state::to_core("read /etc/os-release", e).message,
+            )
+        })?;
         host.os = parse_os_release(&out.stdout_str());
     }
     let Some((id, version)) = &host.os else {
-        return Err(err(
-            ErrorCode::UnsupportedCapability,
+        return Err(Failure::new(
+            FailureKind::Unsupported,
             format!(
                 "{} has no readable /etc/os-release, so it is not known to be a supported system",
                 host.name
@@ -79,8 +82,8 @@ pub(super) async fn check_os(host: &mut HostRun, module: &Module) -> CmdResult<(
     if module.manifest.supports_os(id, version) {
         Ok(())
     } else {
-        Err(err(
-            ErrorCode::UnsupportedCapability,
+        Err(Failure::new(
+            FailureKind::Unsupported,
             format!(
                 "{} is written for {}; {} runs {id} {version}",
                 module.manifest.name,
