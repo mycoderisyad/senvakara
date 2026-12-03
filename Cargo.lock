@@ -5225,7 +5225,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "senvakara"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -5248,7 +5248,7 @@ dependencies = [
 
 [[package]]
 name = "senvakara-adapters-adb"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "senvakara-core",
@@ -5258,7 +5258,7 @@ dependencies = [
 
 [[package]]
 name = "senvakara-adapters-github"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5268,7 +5268,7 @@ dependencies = [
 
 [[package]]
 name = "senvakara-adapters-pty"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "portable-pty",
@@ -5276,7 +5276,7 @@ dependencies = [
 
 [[package]]
 name = "senvakara-adapters-scrcpy"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "senvakara-adapters-adb",
@@ -5288,7 +5288,7 @@ dependencies = [
 
 [[package]]
 name = "senvakara-adapters-ssh"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "rand",
@@ -5302,7 +5302,7 @@ dependencies = [
 
 [[package]]
 name = "senvakara-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "png",
@@ -5331,7 +5331,7 @@ dependencies = [
 
 [[package]]
 name = "senvakara-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5340,14 +5340,14 @@ dependencies = [
 
 [[package]]
 name = "senvakara-metrics"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "senvakara-secrets"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "keyring-core",
  "thiserror 2.0.21",
@@ -5357,7 +5357,7 @@ dependencies = [
 
 [[package]]
 name = "senvakara-storage"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -5368,7 +5368,7 @@ dependencies = [
 
 [[package]]
 name = "senvakara-workflow"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",

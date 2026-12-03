@@ -11,22 +11,22 @@ on:
 permissions:
   contents: write # `gh release create`
 
+# One release run per tag or branch at a time; never cancelled half way.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      # Same toolchain as local builds and ci.yml.
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.100.0
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: release
 
+      # First, before the toolchain and the cache: a wrong tag fails in seconds.
       - name: Read version
         id: version
         run: |
@@ -36,6 +36,21 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match workspace version $version"
             exit 1
           fi
+
+      # Same toolchain as local builds and ci.yml.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release
+
+      - name: Check Cargo.lock
+        run: |
+          cargo metadata --locked --format-version 1 >/dev/null || {
+            echo "::error::Cargo.lock is out of step with Cargo.toml: run 'cargo update --workspace', commit Cargo.lock and move the tag"
+            exit 1
+          }
 
       - name: Build
         run: cargo build --release --locked -p senvakara

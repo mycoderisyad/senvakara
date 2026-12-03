@@ -19,7 +19,7 @@ key.sh (deploy modules) -> check (10) -> [guarded: prepare (0) -> arm] -> apply 
 | `lint.sh` | Static checks: syntax, shellcheck, the script contract, a case per module, version bumps. |
 | `images/Dockerfile`, `images/Dockerfile.rhel` | The stand-in for a fresh VPS, one image per system (Debian and Ubuntu; Rocky 9 and Fedora). |
 | `../../crates/workflow/examples/module_case/` | Turns cases into the exact files the app uploads (see "How it mirrors the app"). |
-| `../../.github/workflows/modules.yml` | CI: lint on every pull request, container tests when the catalog or harness changes. |
+| `../../.github/workflows/modules.yml` | CI: lint when a pull request touches the workflow crate, the launch code or the harness; container tests when the catalog or harness changes. |
 
 ## Running it
 
@@ -171,7 +171,7 @@ case and every case a module; with `--base <ref>`, a module whose files changed 
 
 `.github/workflows/modules.yml`:
 
-- `lint` on every pull request (about a minute: checkout, shellcheck image pull, lint).
+- `lint` on a pull request that touches `crates/workflow/`, `crates/app/src/wfrun/`, `tools/module-test/` or the workflow file (about a minute: checkout, shellcheck image pull, lint).
 - `containers` (matrix of the six systems, in parallel; a module is only tested on the systems its `os` list names) when a pull request touches the catalog,
   the harness, the example or the launch code, and by manual dispatch (optionally with module
   ids). A pull request that changes only some module folders tests only those modules. Each job

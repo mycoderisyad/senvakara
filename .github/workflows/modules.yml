@@ -1,16 +1,31 @@
 name: Modules
 
 # Bundled workflow modules (plan "Verifikasi", tools/module-test/README.md):
-# lint on every pull request; the container tests when a pull request touches
-# the catalog or the harness, and on demand.
+# lint when a pull request touches the workflow crate, the launch code or the
+# harness; the container tests when it touches the catalog or the harness, and
+# on demand. The paths below must cover every path the "scope" step looks at.
 on:
   pull_request:
+    paths:
+      - "crates/workflow/**"
+      - "crates/app/src/wfrun/**"
+      - "tools/module-test/**"
+      - ".github/workflows/modules.yml"
   workflow_dispatch:
     inputs:
       modules:
         description: "Module ids separated by spaces (empty: every module with a case)"
         required: false
         default: ""
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run still in progress (six jobs of
+# up to 150 minutes each); manual runs are left to finish.
+concurrency:
+  group: modules-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:

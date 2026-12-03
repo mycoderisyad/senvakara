@@ -1,14 +1,45 @@
 name: CI
 
+# Skipped when a change cannot affect the Rust build: docs, root Markdown, the
+# module test harness (modules.yml covers it) and the other workflows. Markdown
+# under crates/ and apps/ still runs CI: build scripts and tests read some of it.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+      - "LICENSE"
+      - ".claude/**"
+      - "skills-lock.json"
+      - "tools/module-test/**"
+      - ".github/workflows/modules.yml"
+      - ".github/workflows/release.yml"
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+      - "LICENSE"
+      - ".claude/**"
+      - "skills-lock.json"
+      - "tools/module-test/**"
+      - ".github/workflows/modules.yml"
+      - ".github/workflows/release.yml"
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run still in progress; runs on main
+# are never cancelled, so every commit there keeps its own result.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
     # Windows: the desktop client and ConPTY adapter target Windows first.
     runs-on: windows-latest
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -20,10 +51,15 @@ jobs:
         with:
           toolchain: 1.100.0
           components: rustfmt, clippy
+      # Only main writes the cache; pull requests read main's copy.
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Rust fmt
         run: cargo fmt --all --check
+      # `--locked`: a Cargo.lock that is out of step with a Cargo.toml (a version
+      # bump without the lock file) fails here, not later in release.yml.
       - name: Rust clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Rust tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
