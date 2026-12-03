@@ -56,6 +56,10 @@ if [ "$(cat "$file" 2>/dev/null)" != "$(cat "$tmp")" ]; then
 fi
 rm -f "$tmp"
 
+# docker-ce only requires "iptables". When no iptables is installed, dnf may pick iptables-legacy
+# (Fedora 44 did), which fails on kernels without the ip_tables module (dockerd: "Table does not
+# exist"). iptables-nft is the one Docker and the rest of the distribution use, so ask for it.
+if ! command -v iptables >/dev/null 2>&1; then dnf -y install iptables-nft; fi
 dnf -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 if ! systemctl enable --now docker; then
   echo "The docker service did not start. Its log and the container runtime's:" >&2
