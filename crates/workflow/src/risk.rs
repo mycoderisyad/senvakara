@@ -77,6 +77,7 @@ pub const REASON_REMOVE: &str = "removes the service; data is kept";
 pub const REASON_STOP: &str = "the service stays down until it is started again";
 pub const REASON_RESTART: &str = "the service is briefly unavailable";
 pub const REASON_READ_ONLY: &str = "only reads; changes nothing";
+pub const REASON_WRITES_FILES: &str = "writes files on the target host";
 
 /// Collects a level and its reasons, never lowering the level.
 struct Tally {
@@ -96,6 +97,13 @@ impl Tally {
 /// The risk of doing `action` to a node of `module`.
 pub fn risk(module: &Module, action: Action) -> RiskNote {
     let m = &module.manifest;
+    // Copy files is carried out by Senvakara, yet it writes on a host.
+    if m.id == crate::copy::COPY_FILES {
+        return RiskNote {
+            level: m.risk.unwrap_or(Risk::Medium),
+            reasons: vec![REASON_WRITES_FILES],
+        };
+    }
     let mut tally = Tally {
         level: Risk::Low,
         reasons: Vec::new(),

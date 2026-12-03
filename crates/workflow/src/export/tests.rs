@@ -490,3 +490,26 @@ fn a_file_with_root_and_shell_granted_imports_with_nothing_granted() {
     let plain = import(&export(&Workflow::default(), "x", &catalog), &catalog).unwrap();
     assert!(plain.notes.is_empty());
 }
+
+#[test]
+fn a_copy_nodes_from_host_follows_its_node_through_an_import() {
+    let catalog = catalog();
+    let mut src = node("src", "host.ssh", 0.0, 0.0);
+    src.binding = Some(Binding::Host {
+        host_id: HOST_ID.into(),
+    });
+    let mut copy = node("cp", "automation.copy_files", 0.0, 100.0);
+    copy.params.insert("from_host".into(), json!("src"));
+    let mut lost = node("cp2", "automation.copy_files", 0.0, 200.0);
+    lost.params.insert("from_host".into(), json!("gone"));
+    let wf = Workflow {
+        nodes: vec![copy, src, lost],
+        ..Workflow::default()
+    };
+    let imported = import(&export(&wf, "x", &catalog), &catalog).unwrap();
+    let nodes = &imported.workflow.nodes;
+    assert_eq!(nodes[1].id, "n2");
+    assert_eq!(nodes[0].params["from_host"], json!("n2"));
+    // A setting naming a node that is not in the file is emptied.
+    assert_eq!(nodes[2].params["from_host"], json!(""));
+}

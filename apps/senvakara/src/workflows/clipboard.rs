@@ -21,6 +21,10 @@ pub struct Fragment {
     /// "Runs on" links from a copied action to a machine that was not copied: (action,
     /// machine). A paste attaches the copy to that machine again while it exists.
     targets: Vec<(String, String)>,
+    /// (node, setting) of each copied node's `host_node` setting that has a value. A paste points
+    /// it at the copy of that SSH host node, or clears it when that node was not copied, so it
+    /// never names a node of another workflow (WF-PROD-35).
+    host_settings: Vec<(String, String)>,
     /// Where the top-left corner was, in world units.
     origin: (f32, f32),
 }
@@ -66,10 +70,23 @@ impl Fragment {
             .filter(|e| e.kind == EdgeKind::Target && inside(&e.from) && !inside(&e.to))
             .map(|e| (e.from.clone(), e.to.clone()))
             .collect();
+        let host_settings = picked
+            .iter()
+            .filter_map(|n| catalog.get(&n.module).map(|m| (n, m)))
+            .flat_map(|(n, m)| {
+                m.manifest
+                    .params
+                    .iter()
+                    .filter(|p| p.kind == ParamKind::HostNode)
+                    .filter(move |p| n.params.contains_key(&p.name))
+                    .map(move |p| (n.id.clone(), p.name.clone()))
+            })
+            .collect();
         Some(Fragment {
             nodes,
             edges,
             targets,
+            host_settings,
             origin: (left, top),
         })
     }
@@ -122,6 +139,27 @@ impl Fragment {
                     if let Some(new) = renamed.get(from) {
                         *source = format!("{new}.{key}");
                     }
+                }
+            }
+        }
+        for (old, setting) in &self.host_settings {
+            let Some(copy) = renamed
+                .get(old.as_str())
+                .and_then(|id| wf.nodes.iter_mut().find(|n| n.id == *id))
+            else {
+                continue;
+            };
+            let moved = copy
+                .params
+                .get(setting)
+                .and_then(|v| v.as_str())
+                .and_then(|host| renamed.get(host).cloned());
+            match moved {
+                Some(new) => {
+                    copy.params.insert(setting.clone(), serde_json::json!(new));
+                }
+                None => {
+                    copy.params.remove(setting);
                 }
             }
         }

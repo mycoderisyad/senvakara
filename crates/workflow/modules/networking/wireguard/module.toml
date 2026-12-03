@@ -2,7 +2,7 @@ id = "networking.wireguard"
 name = "WireGuard VPN server"
 category = "networking"
 summary = "Installs WireGuard from the distribution and brings up interface wg0 with a server key generated once on the host. Optionally adds one peer. The server public key is printed in the output for the client. Allow the listen port (default 51820/udp) in the firewall node yourself. No forwarding or NAT is changed."
-version = 2
+version = 3
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install", "network"]
@@ -38,6 +38,15 @@ kind = "text"
 max_len = 120
 help = "The address(es) the peer may use, comma separated, for example 10.8.0.2/32. Required when a peer key is set."
 
+[[outputs]]
+name = "public_key"
+summary = "The server public key, for the PublicKey line of a client."
+
+[[outputs]]
+name = "listen_port"
+summary = "The UDP port WireGuard listens on."
+
 [service]
 kind = "systemd"
 unit = "wg-quick@wg0"
+details = ["service", "ports", "journal"]

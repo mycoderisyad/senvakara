@@ -43,4 +43,7 @@ fi
 if ! systemctl is-enabled --quiet wg-quick@wg0 || ! systemctl is-active --quiet wg-quick@wg0; then
   echo "wg-quick@wg0 is not enabled and running."; exit 10
 fi
+# Outputs for later nodes (WF-PROD-34): never the private key.
+echo "SV_OUT public_key $(wg pubkey <"$dir/senvakara-server.key")"
+echo "SV_OUT listen_port $port"
 echo "WireGuard wg0 is up on UDP port $port."

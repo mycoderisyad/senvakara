@@ -44,6 +44,7 @@ pub mod terminal;
 mod wfapi;
 mod wfhistory;
 mod wfnode;
+mod wfoutputs;
 mod wfportable;
 pub mod wfrun;
 pub mod workflows;
@@ -71,10 +72,12 @@ pub use state::{ActivePath, AppState, CmdResult};
 pub use terminal::ShellRequest;
 pub use wfhistory::{LogChunk, RunDetailView, RunStepView, RunSummary, MAX_LOG_CHUNK};
 pub use wfnode::ResolvedScriptView;
+pub use wfoutputs::{OutputSpec, StepOutputView};
 pub use wfportable::{ExportedWorkflow, ImportedWorkflow, TemplateAdded};
 pub use wfrun::{
-    DryVerdict, NodeActionRequest, NodeStateView, PreflightRequest, RunEvent, RunMode, RunRequest,
-    RunStatus, StepStatus, WorkflowRemoveRequest, WorkflowRunRequest,
+    DryVerdict, NodeActionRequest, NodeDetailRequest, NodeDetailView, NodeStateView,
+    PreflightRequest, RunEvent, RunMode, RunRequest, RunStatus, StepStatus, WorkflowRemoveRequest,
+    WorkflowRunRequest,
 };
 pub use workflows::{catalog, workflow_problems, WorkflowView};
 
@@ -95,9 +98,9 @@ pub use senvakara_storage::{
 /// The workflow graph model, for front ends that edit graphs.
 pub use senvakara_workflow as workflow;
 pub use senvakara_workflow::{
-    ActionSpec, Catalog, HostFacts, Level as PreflightLevel, NodeAction, NodeRisk, NodeState,
-    PreflightItem, PreflightReport, Problem as WorkflowProblem, Risk, RiskNote, ScriptSource,
-    Variant, Workflow,
+    ActionSpec, Catalog, DetailKind, HostFacts, Level as PreflightLevel, NodeAction, NodeDetail,
+    NodeRisk, NodeState, PreflightItem, PreflightReport, Problem as WorkflowProblem, Risk,
+    RiskNote, ScriptSource, Variant, Workflow,
 };
 
 use anyhow::Context;

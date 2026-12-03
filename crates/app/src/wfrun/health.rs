@@ -14,9 +14,9 @@ use crate::App;
 use senvakara_adapters_ssh::{ExecEnd, ExecEvent, ExecLimits, SshConnection};
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_workflow::{
-    batch_script, host_exports, load_graph, parse_batch, parse_facts, probe_head, probes,
-    CheckedNode, FailureKind, Health, HealthState, HostFacts, PackageManager, Workflow,
-    FACTS_SCRIPT, PROBE_SECS,
+    batch_script, detail_batch, host_exports, load_graph, parse_batch, parse_detail_batch,
+    parse_facts, probe_head, probes, CheckedNode, DetailProbe, FailureKind, Health, HealthState,
+    HostFacts, NodeDetail, PackageManager, Workflow, DETAIL_SECS, FACTS_SCRIPT, PROBE_SECS,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -53,13 +53,35 @@ pub(crate) async fn run_batch_with_facts(
     wait_secs: u32,
     with_facts: bool,
 ) -> CmdResult<(Vec<Health>, Option<HostFacts>)> {
+    let (health, _, facts) = run_host_batch(conn, probes, &[], wait_secs, with_facts).await?;
+    Ok((health, facts))
+}
+
+/// What one host's batch found: health per probe, details per detail
+/// probe, and the facts when they were asked for.
+pub(crate) type HostBatch = (Vec<Health>, Vec<Vec<NodeDetail>>, Option<HostFacts>);
+
+/// [`run_batch_with_facts`] with the user-level detail probes of the host
+/// after the health probes (WF-PROD-33): still one exec.
+pub(crate) async fn run_host_batch(
+    conn: &SshConnection,
+    probes: &[(&str, &str)],
+    details: &[&DetailProbe],
+    wait_secs: u32,
+    with_facts: bool,
+) -> CmdResult<HostBatch> {
     let mut script = batch_script(probes, wait_secs);
     if with_facts {
         script = format!("(\n{FACTS_SCRIPT}\n) </dev/null\n{script}");
     }
+    if !details.is_empty() {
+        script.push_str(&detail_batch(details));
+    }
     let per = u64::from(PROBE_SECS + wait_secs + 3);
     let extra = if with_facts { FACTS_SECS } else { 0 };
-    let timeout = Duration::from_secs(per * probes.len() as u64 + 10 + extra).min(MAX_BATCH);
+    let detail_secs = u64::from(DETAIL_SECS + 3) * details.len() as u64;
+    let timeout =
+        Duration::from_secs(per * probes.len() as u64 + 10 + extra + detail_secs).min(MAX_BATCH);
     let mut stdout: Vec<u8> = Vec::new();
     let report = conn
         .exec_stream(
@@ -86,6 +108,7 @@ pub(crate) async fn run_batch_with_facts(
     let facts = with_facts
         .then(|| parse_facts(text.split("SV_NODE ").next().unwrap_or("")))
         .filter(|f| !f.is_empty());
+    let found = parse_detail_batch(&text, details.len());
     let mut results = parse_batch(&text, probes.len());
     if !matches!(report.end, ExecEnd::Exited(_)) {
         // Whatever finished before the cut still counts.
@@ -95,7 +118,7 @@ pub(crate) async fn run_batch_with_facts(
             }
         }
     }
-    Ok((results, facts))
+    Ok((results, found, facts))
 }
 
 /// Host id → package manager, for [`probes`], from cached facts.

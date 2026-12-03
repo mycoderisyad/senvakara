@@ -5,16 +5,17 @@
 //! exactly as the serial engine did. Tests use a scripted fake.
 
 use super::event::{DryVerdict, RunEvent};
+use super::outputs::Capture;
 use super::remote::{self, Hosts};
-use super::{device, github, remove, secrets, Outcome, RunCtx, ScriptFacts};
+use super::{copy, device, github, outputs, remove, secrets, Outcome, RunCtx, ScriptFacts};
 use crate::state::CmdResult;
 use crate::workflows::catalog;
 use senvakara_core::ErrorCode;
-use senvakara_workflow::{CheckedNode, Executor, FailureKind, ParamValue};
+use senvakara_workflow::{CheckedNode, Collected, Executor, FailureKind, ParamValue, COPY_FILES};
 use std::future::Future;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// One attempt of one step.
@@ -86,6 +87,8 @@ pub(crate) struct StepCtx<'a> {
     pub ordinal: usize,
     node_id: &'a str,
     started: AtomicBool,
+    /// `SV_OUT` lines of this attempt's scripts (WF-PROD-34).
+    capture: Mutex<Capture>,
 }
 
 impl<'a> StepCtx<'a> {
@@ -95,7 +98,38 @@ impl<'a> StepCtx<'a> {
             ordinal,
             node_id,
             started: AtomicBool::new(false),
+            capture: Mutex::default(),
         }
+    }
+
+    /// Whether this step's output is read for `SV_OUT` lines: only in a
+    /// real apply, never in a dry run, a node action or a Remove.
+    pub fn captures(&self) -> bool {
+        !self.run.dry_run && self.run.service_op.is_none() && self.run.removing.is_none()
+    }
+
+    /// Takes a chunk of a script's standard output.
+    pub fn capture_stdout(&self, bytes: &[u8]) {
+        if self.captures() {
+            self.capture.lock().unwrap().push(bytes);
+        }
+    }
+
+    /// Ends the last line of a script that just ended.
+    pub fn capture_end(&self) {
+        self.capture.lock().unwrap().end_line();
+    }
+
+    /// Takes an output line the engine itself makes (a built-in node).
+    pub fn capture_line(&self, line: &str) {
+        if self.captures() {
+            self.capture.lock().unwrap().line(line);
+        }
+    }
+
+    /// The outputs collected so far.
+    pub fn take_outputs(&self) -> Collected {
+        self.capture.lock().unwrap().take()
     }
 
     pub fn node_id(&self) -> &str {
@@ -242,10 +276,15 @@ impl NodeRunner for LiveRunner {
         if let Some(action) = ctx.service_op {
             return super::action::run_node(&ctx, &self.hosts, node, action).await;
         }
+        if node.module == COPY_FILES && ctx.removing.is_none() {
+            let result = copy::run_node(&ctx, node).await;
+            outputs::store(&ctx);
+            return result;
+        }
         if ctx.dry_run {
             return dry_run(&ctx, &self.hosts, node, route(executor, false)).await;
         }
-        match route(executor, ctx.removing.is_some()) {
+        let result = match route(executor, ctx.removing.is_some()) {
             Route::Remove => remove::remove_node(&ctx, &self.hosts, node).await,
             Route::Remote => remote::run_node(&ctx, &self.hosts, node).await,
             Route::Device => device::run_node(&ctx, node).await,
@@ -255,7 +294,9 @@ impl NodeRunner for LiveRunner {
                 FailureKind::Unsupported,
                 format!("{} cannot run", node.module),
             )),
-        }
+        };
+        outputs::store(&ctx);
+        result
     }
 
     async fn clean_up(&self) {

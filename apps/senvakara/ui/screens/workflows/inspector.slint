@@ -21,6 +21,10 @@ import { WatchSection } from "inspector/watch.slint";
 import { ImportNotes } from "manage.slint";
 // node actions
 import { ActionsSection, SystemSection, SudoHostsSection } from "inspector/actions.slint";
+// contextual monitoring and values between nodes (WF-PROD-33, -34)
+import { WfLive } from "live-model.slint";
+import { LiveSection } from "inspector/live.slint";
+import { OutputsSection, InputsSection } from "inspector/io.slint";
 
 export component WorkflowInspector inherits Rectangle {
     private property <bool> node: Workflows.selected != "";
@@ -78,6 +82,8 @@ export component WorkflowInspector inherits Rectangle {
 
             if root.node && Workflows.actions-shown: ActionsSection { }
 
+            if root.node && WfLive.live-shown && !Workflows.system-shown: LiveSection { }
+
             if root.node && Workflows.security-shown: SecuritySection { }
 
             if root.node && Workflows.service-shown: ServiceSection { }
@@ -87,6 +93,10 @@ export component WorkflowInspector inherits Rectangle {
             if root.node: NodeSection { }
 
             if root.node && Workflows.fields.length > 0: SettingsSection { }
+
+            if root.node && WfLive.outputs-shown: OutputsSection { }
+
+            if root.node && WfLive.inputs-shown: InputsSection { }
 
             if root.node: ConnectionsSection { }
 

@@ -24,13 +24,13 @@ component OutlineRow inherits Rectangle {
     private property <bool> ctrl;
     private property <bool> shift;
 
-    height: 52px;
+    height: node.summary == "" ? 52px : 68px;
     border-radius: Theme.radius;
     border-width: focus.has-focus ? 1px : node.selected ? 1px : 0px;
     border-color: Theme.accent;
     background: node.selected ? Theme.surface-selected : touch.has-hover || focus.has-focus ? Theme.surface-hover : Theme.surface;
     accessible-role: list-item;
-    accessible-label: node.title + ", " + node.kind + ", " + node.detail + ", " + node.state-text;
+    accessible-label: node.title + ", " + node.kind + ", " + node.detail + ", " + node.state-text + (node.summary == "" ? "" : ", " + node.summary);
     accessible-item-selectable: true;
     accessible-item-selected: node.selected;
     accessible-action-default => {
@@ -102,6 +102,14 @@ component OutlineRow inherits Rectangle {
             }
             Text {
                 text: node.detail == "" ? node.kind : node.kind + " · " + node.detail;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+            // What its service is doing (WF-PROD-33); Rust leaves it empty unless the node is
+            // Running or Degraded and no run is going.
+            if node.summary != "": Text {
+                text: node.summary;
                 color: Theme.text-muted;
                 font-size: Theme.text-small;
                 overflow: elide;

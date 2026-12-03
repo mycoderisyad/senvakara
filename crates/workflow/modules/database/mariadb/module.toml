@@ -2,7 +2,7 @@ id = "database.mariadb"
 name = "MariaDB"
 category = "database"
 summary = "Installs MariaDB Server from the MariaDB Foundation apt repository for the long-term-support series you choose; it listens on localhost only."
-version = 2
+version = 3
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]
 needs = ["root", "install"]
@@ -20,3 +20,4 @@ help = "All three are long-term-support series. Switching series later upgrades 
 [service]
 kind = "systemd"
 unit = "mariadb"
+details = ["service", "db", "journal", "res"]

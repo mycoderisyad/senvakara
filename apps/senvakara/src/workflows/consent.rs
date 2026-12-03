@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 
-use senvakara_app::workflow::{Binding, Risk};
+use senvakara_app::workflow::{host_of_node, Binding, ParamValue, Risk, COPY_FILES};
 
 use super::notes;
 use super::preflight::CheckRow;
@@ -302,6 +302,28 @@ impl App {
                 "GitHub".into(),
                 notes::deploy_key_line(&title(&step.id), repo.as_deref()),
             ));
+        }
+        // A Copy files step moves files between two hosts through this PC (WF-PROD-35): both
+        // hosts are named, and that it is verified.
+        for step in steps.iter().filter(|s| s.module == COPY_FILES) {
+            let from = match step.params.get("from_host") {
+                Some(ParamValue::Text(anchor)) => host_of_node(graph, anchor),
+                _ => None,
+            };
+            let from = from.map_or_else(
+                || "a host that is not chosen".to_string(),
+                |host| {
+                    self.machine_name(&Binding::Host {
+                        host_id: host.to_string(),
+                    })
+                },
+            );
+            let (key, text) = super::copy_node::copy_fact(
+                &title(&step.id),
+                &from,
+                &self.machine_name(&step.target),
+            );
+            facts.push((key, text));
         }
         // A step whose service upstream was not running at its last check (WF-IMPL-09).
         let upstream = self.workflows_upstream(graph);

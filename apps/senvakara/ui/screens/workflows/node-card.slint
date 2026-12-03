@@ -18,6 +18,9 @@ export component NodeCard inherits Rectangle {
     // Under the marquee being drawn: a partial overlap counts, as in Rust's hit test.
     private property <bool> swept: WfCanvas.marquee-shown && root.x < WfCanvas.marquee-x + WfCanvas.marquee-w && root.x + root.width > WfCanvas.marquee-x && root.y < WfCanvas.marquee-y + WfCanvas.marquee-h && root.y + root.height > WfCanvas.marquee-y;
     private property <bool> pans: WfCanvas.space-held || WfCanvas.hand;
+    // contextual monitoring (WF-PROD-33): one more muted line from zoom 100 %, never while a run
+    // of the workflow goes (the run's words own the card then). The lines below it make room.
+    private property <bool> has-summary: root.node.summary != "" && root.zoom >= 1.0 && !Workflows.bar-active;
     // Pressed: the canvas takes keyboard focus so Delete and the arrows reach it.
     callback grabbed();
     // A right press, at canvas (x, y): Rust selects the card unless it is already selected.
@@ -34,7 +37,7 @@ export component NodeCard inherits Rectangle {
     border-color: node.selected ? Theme.accent : root.swept ? Theme.accent-hover : Theme.hairline-strong;
 
     accessible-role: list-item;
-    accessible-label: node.title + ", " + node.kind + ", " + node.state-text;
+    accessible-label: node.title + ", " + node.kind + ", " + node.state-text + (root.has-summary ? ", " + node.summary : "");
     accessible-item-selectable: true;
     accessible-item-selected: node.selected;
     accessible-action-default => {
@@ -106,7 +109,7 @@ export component NodeCard inherits Rectangle {
 
     Text {
         x: 50px * zoom;
-        y: 10px * zoom;
+        y: (root.has-summary ? 8px : 10px) * zoom;
         width: parent.width - 62px * zoom;
         text: node.title;
         color: Theme.text;
@@ -118,9 +121,20 @@ export component NodeCard inherits Rectangle {
     // Less detail when zoomed out: only the title and the state stay.
     if zoom >= 0.67: Text {
         x: 50px * zoom;
-        y: 30px * zoom;
+        y: (root.has-summary ? 26px : 30px) * zoom;
         width: parent.width - 62px * zoom;
         text: node.detail == "" ? node.kind : node.kind + " · " + node.detail;
+        color: Theme.text-muted;
+        font-size: Theme.text-small * zoom;
+        overflow: elide;
+    }
+
+    // The details' one-line summary, elided so it never widens the card.
+    if root.has-summary: Text {
+        x: 50px * zoom;
+        y: 41px * zoom;
+        width: parent.width - 62px * zoom;
+        text: node.summary;
         color: Theme.text-muted;
         font-size: Theme.text-small * zoom;
         overflow: elide;
@@ -129,7 +143,7 @@ export component NodeCard inherits Rectangle {
     // State: a shape plus a word (DESIGN.md §8), scaled with the card.
     Rectangle {
         x: 14px * zoom;
-        y: 61px * zoom;
+        y: (root.has-summary ? 67px : 61px) * zoom;
         width: 8px * zoom;
         height: 8px * zoom;
         border-radius: node.tone == "attention" ? 1px : 4px * zoom;
@@ -140,7 +154,7 @@ export component NodeCard inherits Rectangle {
 
     Text {
         x: 28px * zoom;
-        y: 56px * zoom;
+        y: (root.has-summary ? 62px : 56px) * zoom;
         width: parent.width - 40px * zoom - root.pill-room;
         text: node.custom ? node.state-text + " · Custom script" : node.state-text;
         color: node.tone == "idle" ? Theme.text-muted : root.ink;
@@ -206,7 +220,7 @@ export component NodeCard inherits Rectangle {
 
     if root.pill-shown: Rectangle {
         x: parent.width - 74px * root.zoom;
-        y: 52px * root.zoom;
+        y: (root.has-summary ? 58px : 52px) * root.zoom;
         width: 64px * root.zoom;
         height: 22px * root.zoom;
         border-radius: 11px * root.zoom;

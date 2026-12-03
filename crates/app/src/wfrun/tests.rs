@@ -164,6 +164,9 @@ async fn a_normal_workflow_is_not_held_back_by_the_review_rule() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+mod copy;
+mod detail;
 mod fake_host;
+mod flow;
 mod node;
 mod ssh;

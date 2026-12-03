@@ -35,6 +35,9 @@ export struct WfNode {
     // module the catalog does not know, which keeps the icon chosen by `icon`.
     glyph: image,
     has-glyph: bool,
+    // contextual monitoring (WF-PROD-33): one muted line ("listening on 80, 443") while the node
+    // is Running or Degraded and no run is going; "" otherwise.
+    summary: string,
 }
 
 // One connection, drawn by a Path placed on its own box: the piece of the curve inside the
@@ -70,7 +73,7 @@ export struct WfModule {
 export struct WfField {
     name: string,
     label: string,
-    // "text" | "multiline" | "bool" | "choice" | "secret"
+    // "text" | "multiline" | "bool" | "choice" | "secret" (a host node setting is a "choice")
     kind: string,
     value: string,
     checked: bool,
@@ -79,6 +82,10 @@ export struct WfField {
     help: string,
     // "file" | "folder": a path on this PC with a Browse button; "" otherwise.
     browse: string,
+    // The setting can take its value from an input (Copy files: Source path), and where it
+    // does ("Build image, value path"); "" when it holds its own value.
+    bindable: bool,
+    bound: string,
 }
 
 // A connection of the selected node, worded from its side.

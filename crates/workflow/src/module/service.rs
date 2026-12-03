@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 
 /// Folder every bundled Docker app lives in (modules README, "Docker apps").
 pub const APPS_DIR: &str = "/opt/senvakara/apps/";
-/// Words `details` may hold: kinds of detail probe reserved for a later
-/// task (ADR-038). Parsed and checked only.
+/// Words `details` may hold: the kinds of detail probe a node offers
+/// (ADR-038, `crate::detail`).
 pub const DETAIL_KINDS: [&str; 7] = [
     "service",
     "ports",
@@ -51,7 +51,7 @@ pub struct Service {
     /// The app's folder (`kind = "compose"`), `/opt/senvakara/apps/<name>`.
     #[serde(default)]
     pub dir: Option<String>,
-    /// Detail probes the node offers (reserved, ADR-038).
+    /// Detail probes the node offers (ADR-038).
     #[serde(default)]
     pub details: Vec<String>,
 }

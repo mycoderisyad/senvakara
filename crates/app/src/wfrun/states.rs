@@ -1,18 +1,19 @@
 //! Node states (ADR-038): what each node of a workflow is doing on one
-//! host, with the actions that state allows. Built on the per-host health
-//! batch: at most one exec per host per call (the facts probe joins the
-//! batch when the host has no cached facts), and none without an open
-//! connection unless the caller asks to connect. The last health result of
-//! each node is kept in memory, never in a table.
+//! host, with the actions that state allows and its details (WF-PROD-33).
+//! Built on the per-host health batch: at most one exec per host per call
+//! (the facts probe and the user-level detail probes join the batch), and
+//! none without an open connection unless the caller asks to connect. The
+//! last health and details of each node are kept in memory, never in a
+//! table. Root-only details never join: see `detail.rs`.
 
-use super::health::{pkgs_of, run_batch_with_facts, saved_graph};
+use super::health::{pkgs_of, run_host_batch, saved_graph};
 use crate::state::CmdResult;
 use crate::workflows::catalog;
 use crate::App;
 use senvakara_storage::Db;
 use senvakara_workflow::{
-    actions_for, derive_state, host_exports, probes, ActionSpec, Binding, CheckVerdict, EdgeKind,
-    Executor, Health, NodeState, Workflow,
+    actions_for, derive_state, detail_probes, detail_summary, host_exports, probes, ActionSpec,
+    BindKind, Binding, CheckVerdict, EdgeKind, Executor, Health, NodeDetail, NodeState, Workflow,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -32,16 +33,27 @@ pub struct NodeStateView {
     /// `None` when never.
     pub checked_at: Option<u64>,
     pub actions: Vec<ActionSpec>,
+    /// What the user-level detail probes found last (WF-PROD-33); empty
+    /// when none ran. A host node carries its resources here.
+    #[serde(default)]
+    pub details: Vec<NodeDetail>,
+    /// One line about the details for the card, such as "listening on 80,
+    /// 443".
+    #[serde(default)]
+    pub summary: Option<String>,
 }
 
 /// The last health of one host's nodes by (workflow, node), with when it
 /// was read.
 type HostHealth = HashMap<(String, String), (Health, u64)>;
+/// The last details of one host's nodes by (workflow, node).
+type HostDetails = HashMap<(String, String), Vec<NodeDetail>>;
 
-/// The last health of each node, by host.
+/// The last health and details of each node, by host.
 #[derive(Debug, Default)]
 pub(crate) struct NodeHealthCache {
     hosts: Mutex<HashMap<String, HostHealth>>,
+    details: Mutex<HashMap<String, HostDetails>>,
 }
 
 pub(crate) fn now_ms() -> u64 {
@@ -71,9 +83,34 @@ impl NodeHealthCache {
         hosts.get(host_id)?.get(&key).cloned()
     }
 
+    /// Keeps the details (node id, details) of `workflow_id` on `host_id`.
+    pub(crate) fn store_details(
+        &self,
+        host_id: &str,
+        workflow_id: &str,
+        found: Vec<(String, Vec<NodeDetail>)>,
+    ) {
+        let mut hosts = self.details.lock().unwrap();
+        let host = hosts.entry(host_id.to_string()).or_default();
+        for (node_id, details) in found {
+            host.insert((workflow_id.to_string(), node_id), details);
+        }
+    }
+
+    fn details(&self, host_id: &str, workflow_id: &str, node_id: &str) -> Vec<NodeDetail> {
+        let hosts = self.details.lock().unwrap();
+        let key = (workflow_id.to_string(), node_id.to_string());
+        hosts
+            .get(host_id)
+            .and_then(|h| h.get(&key))
+            .cloned()
+            .unwrap_or_default()
+    }
+
     /// Forgets everything known about the nodes on `host_id`.
     pub(crate) fn drop_host(&self, host_id: &str) {
         self.hosts.lock().unwrap().remove(host_id);
+        self.details.lock().unwrap().remove(host_id);
     }
 }
 
@@ -166,10 +203,13 @@ pub(crate) async fn workflow_node_states(
         app.state.live(&host_id)
     };
     if let Some(conn) = conn {
-        let (all, skipped) = probes(&graph, catalog(), &pkgs_of(&host_id, facts.as_ref()));
+        let pkgs = pkgs_of(&host_id, facts.as_ref());
+        let (all, skipped) = probes(&graph, catalog(), &pkgs);
         let mine: Vec<_> = all.into_iter().filter(|p| p.host_id == host_id).collect();
+        let found = detail_probes(&graph, catalog(), &pkgs);
+        let details: Vec<_> = found.iter().filter(|p| p.host_id == host_id).collect();
         let need_facts = facts.is_none();
-        if !mine.is_empty() || need_facts {
+        if !mine.is_empty() || !details.is_empty() || need_facts {
             let system = host_exports(facts.as_ref());
             let heads: Vec<String> = mine.iter().map(|p| format!("{system}{}", p.head)).collect();
             let pairs: Vec<(&str, &str)> = heads
@@ -177,7 +217,8 @@ pub(crate) async fn workflow_node_states(
                 .zip(&mine)
                 .map(|(head, p)| (head.as_str(), p.body.as_str()))
                 .collect();
-            let (results, probed) = run_batch_with_facts(&conn, &pairs, 0, need_facts).await?;
+            let (results, read, probed) =
+                run_host_batch(&conn, &pairs, &details, 0, need_facts).await?;
             if let Some(probed) = probed {
                 // Saved before the health is kept, so a new machine id
                 // clears the older results, not these.
@@ -190,6 +231,14 @@ pub(crate) async fn workflow_node_states(
             app.state
                 .node_health
                 .store_all(&host_id, &workflow_id, &fresh);
+            let read = details
+                .iter()
+                .map(|p| p.node_id.clone())
+                .zip(read)
+                .collect();
+            app.state
+                .node_health
+                .store_details(&host_id, &workflow_id, read);
         }
         // Skipped nodes carry no host; keep those on this host only.
         let skipped: Vec<(String, Health)> = skipped
@@ -214,13 +263,54 @@ pub(crate) async fn workflow_node_states(
             health,
             checks.get(&node.id).copied(),
         );
+        let details = app
+            .state
+            .node_health
+            .details(&host_id, &workflow_id, &node.id);
         out.push(NodeStateView {
             node_id: node.id.clone(),
             state,
             detail,
             checked_at: known.map(|(_, at)| at),
             actions: actions_for(state, module),
+            summary: detail_summary(&details),
+            details,
         });
     }
+    out.extend(anchor_views(app, &graph, &workflow_id, &host_id));
     Ok(out)
+}
+
+/// The host nodes bound to `host_id` that have details: state Unknown and
+/// never checked, so a card shows no health word for them, only the
+/// details and their summary.
+fn anchor_views(
+    app: &App,
+    graph: &Workflow,
+    workflow_id: &str,
+    host_id: &str,
+) -> Vec<NodeStateView> {
+    let bound = |n: &&senvakara_workflow::Node| {
+        matches!(&n.binding, Some(Binding::Host { host_id: h }) if h == host_id)
+            && catalog()
+                .get(&n.module)
+                .is_some_and(|m| m.manifest.binds == Some(BindKind::Host))
+    };
+    graph
+        .nodes
+        .iter()
+        .filter(bound)
+        .filter_map(|n| {
+            let details = app.state.node_health.details(host_id, workflow_id, &n.id);
+            (!details.is_empty()).then(|| NodeStateView {
+                node_id: n.id.clone(),
+                state: NodeState::Unknown,
+                detail: String::new(),
+                checked_at: None,
+                actions: Vec::new(),
+                summary: detail_summary(&details),
+                details,
+            })
+        })
+        .collect()
 }

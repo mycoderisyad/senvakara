@@ -7,6 +7,8 @@
 //! recorded in `workflow_steps`, and old runs are pruned after each run.
 
 mod action;
+mod copy;
+mod detail;
 mod device;
 mod engine;
 mod event;
@@ -15,6 +17,7 @@ mod guard;
 pub(crate) mod health;
 mod host;
 mod log;
+mod outputs;
 mod preflight;
 mod record;
 mod remote;
@@ -27,6 +30,8 @@ pub(crate) mod sudo_cache;
 
 pub use action::NodeActionRequest;
 pub(crate) use action::{workflow_node_action, Op};
+pub(crate) use detail::workflow_node_detail_root;
+pub use detail::{NodeDetailRequest, NodeDetailView};
 pub use event::{DryVerdict, RunEvent, RunStatus, StepStatus};
 pub(crate) use log::file_name as log_file_name;
 pub(crate) use preflight::workflow_preflight;
@@ -154,6 +159,9 @@ pub(crate) struct RunCtx {
     pub service_op: Option<NodeAction>,
     /// A dry run: only the read-only checks run (ADR-036).
     pub dry_run: bool,
+    /// Inputs may come from an earlier run too: the run does not cover the
+    /// whole workflow (WF-PROD-34).
+    pub reuse_outputs: bool,
     /// The script that decided each step, by ordinal.
     pub scripts: std::sync::Mutex<HashMap<usize, ScriptFacts>>,
     /// Secret values of this run (and the sudo password), masked in every
@@ -488,6 +496,7 @@ async fn start(
         removing,
         service_op,
         dry_run,
+        reuse_outputs: op.is_some() || req.mode != RunMode::Full,
         scripts: Default::default(),
         masks: std::sync::Mutex::new(masks),
     });

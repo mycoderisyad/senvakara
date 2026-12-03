@@ -121,6 +121,8 @@ impl App {
                         let live = self.workflows_live_word(&o.graph, &o.id, &n.id, &mut shape);
                         let (tone, text) = status_line(live, own.clone());
                         bases.insert(n.id.clone(), own);
+                        // What its service is doing, one line (WF-PROD-33).
+                        row.summary = self.workflows_card_summary(&n.id).into();
                         row.tone = tone.into();
                         row.state_text = text.into();
                         row
@@ -360,6 +362,7 @@ impl App {
         // node actions (ADR-038): a selected node's states are read again when old.
         if changed {
             self.workflows_states_on_select();
+            self.workflows_outputs_on_select();
         }
     }
 

@@ -247,6 +247,14 @@ fn check_one(spec: &ParamSpec, v: &Value) -> Result<ParamValue, String> {
             git::git_branch(label, s)?;
             Ok(ParamValue::Text(s.into()))
         }
+        ParamKind::HostNode => {
+            let s = text(spec, v)?.trim();
+            if crate::graph::valid_id(s) {
+                Ok(ParamValue::Text(s.into()))
+            } else {
+                Err(format!("{label} must name a host node of this workflow"))
+            }
+        }
         ParamKind::Secret => {
             let s = text(spec, v)?.trim();
             if s.starts_with("secret-") && single_line(spec, s, 128).is_ok() {

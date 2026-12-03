@@ -6,9 +6,9 @@ use crate::params::shell_quote;
 
 /// Names a module parameter may not take, because the engine sets
 /// `SV_SESSION_*`, `SV_GUARD_*`, `SV_MODULE_DIR`, `SV_HEALTH_WAIT`,
-/// `SV_SOURCE_*` and `SV_HOST_*` (ADR-035) itself, and reads
-/// `SV_DEPLOY_KEY` from `key.sh`.
-pub(crate) const RESERVED_PREFIXES: [&str; 7] = [
+/// `SV_SOURCE_*`, `SV_HOST_*` (ADR-035) and `SV_IN_*` (inputs, WF-PROD-34)
+/// itself, reads `SV_DEPLOY_KEY` from `key.sh`, and keeps `out_` for outputs.
+pub(crate) const RESERVED_PREFIXES: [&str; 9] = [
     "session_",
     "guard_",
     "module_",
@@ -16,6 +16,8 @@ pub(crate) const RESERVED_PREFIXES: [&str; 7] = [
     "source_",
     "deploy_key",
     "host_",
+    "in_",
+    "out_",
 ];
 
 /// The SSH session a run uses on one host.
@@ -89,5 +91,25 @@ mod tests {
             }
         }
         assert!(RESERVED_PREFIXES.contains(&"host_"));
+    }
+
+    #[test]
+    fn input_and_output_names_are_reserved_and_no_bundled_module_uses_them() {
+        for prefix in ["in_", "out_"] {
+            assert!(RESERVED_PREFIXES.contains(&prefix));
+        }
+        let catalog = crate::Catalog::bundled().unwrap();
+        for list in catalog.by_category().values() {
+            for module in list {
+                for param in &module.manifest.params {
+                    let name = param.name.as_str();
+                    assert!(
+                        !name.starts_with("in_") && !name.starts_with("out_"),
+                        "{}: {name}",
+                        module.manifest.id
+                    );
+                }
+            }
+        }
     }
 }

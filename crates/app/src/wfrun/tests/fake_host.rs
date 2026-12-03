@@ -1,14 +1,17 @@
 //! An in-process SSH host for runner tests (WF-PROD-08): russh answers the
 //! commands a run sends from a script of replies, keeps uploaded files in
-//! memory through a small SFTP server, and records every command.
+//! memory through a small SFTP server (`disk`), and records every command.
+//! [`Knobs`] change what it does while it runs: extra output, a failing
+//! apply, damaged writes, slow reads.
 
+mod disk;
+
+use disk::{absolute, Disk};
 use russh::keys::{Algorithm, HashAlg, PrivateKey};
 use russh::server::{self, Server as _};
 use russh::{Channel, ChannelId};
-use russh_sftp::protocol::{
-    Attrs, File, FileAttributes, Handle, Name, OpenFlags, Status, StatusCode, Version,
-};
 use senvakara_adapters_ssh::{Auth, ConnectParams, HostKeyPolicy, Secret, SshConnection};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -90,12 +93,27 @@ pub(crate) struct Seen {
 
 pub(crate) type Shared = Arc<Mutex<Seen>>;
 
+/// What a test changes while the host runs.
+#[derive(Debug, Default)]
+pub(crate) struct Knobs {
+    /// Standard output of every exec whose command (or `bash -s` input)
+    /// holds the needle: (needle, text).
+    pub print: Vec<(String, String)>,
+    /// Replaces [`Replies::apply`] while set.
+    pub apply: Option<Ends>,
+    /// Every byte written over SFTP is flipped, as a damaged transfer.
+    pub corrupt_writes: bool,
+    /// Each SFTP read waits this long; the first one tells `hanging`.
+    pub read_delay: Option<Duration>,
+}
+
 /// A running fake host.
 pub(crate) struct FakeHost {
     pub seen: Shared,
     /// Told whenever a hanging script started.
     pub hanging: Arc<Notify>,
     pub conn: Arc<SshConnection>,
+    pub knobs: Arc<Mutex<Knobs>>,
 }
 
 impl FakeHost {
@@ -105,6 +123,48 @@ impl FakeHost {
         let found = seen.commands.iter().filter(|c| c.contains(needle));
         found.cloned().collect()
     }
+
+    /// Prints `text` for every exec that holds `needle`.
+    pub fn print_on(&self, needle: &str, text: &str) {
+        let print = &mut self.knobs.lock().unwrap().print;
+        print.push((needle.to_string(), text.to_string()));
+    }
+
+    /// Puts a file (and its folders) on the host.
+    pub fn put_file(&self, path: &str, bytes: &[u8]) {
+        let mut seen = self.seen.lock().unwrap();
+        let mut dir = path.rsplit_once('/').map_or("", |(d, _)| d).to_string();
+        while !dir.is_empty() {
+            seen.dirs.insert(dir.clone());
+            dir = dir.rsplit_once('/').map_or("", |(d, _)| d).to_string();
+        }
+        seen.files.insert(path.to_string(), bytes.to_vec());
+    }
+}
+
+/// What `sha256sum` prints for `path` on the host, and its exit status: one
+/// line ending in `-` for a file, `./relative` lines for a folder.
+fn sums(seen: &Seen, path: &str) -> (u32, String) {
+    let hex = |bytes: &[u8]| -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    if let Some(bytes) = seen.files.get(path) {
+        return (0, format!("{}  -\n", hex(bytes)));
+    }
+    if !seen.dirs.contains(path) {
+        return (4, String::new());
+    }
+    let prefix = format!("{path}/");
+    let lines: String = seen
+        .files
+        .iter()
+        .filter_map(|(p, bytes)| p.strip_prefix(&prefix).map(|rel| (rel, bytes)))
+        .map(|(rel, bytes)| format!("{}  ./{rel}\n", hex(bytes)))
+        .collect();
+    (0, lines)
 }
 
 /// Starts a host on a loopback port and signs in to it.
@@ -119,10 +179,12 @@ pub(crate) async fn start(replies: Replies) -> FakeHost {
     });
     let seen: Shared = Arc::default();
     let hanging = Arc::new(Notify::new());
+    let knobs: Arc<Mutex<Knobs>> = Arc::default();
     let mut host = Host {
         replies: Arc::new(replies),
         seen: seen.clone(),
         hanging: hanging.clone(),
+        knobs: knobs.clone(),
         channels: HashMap::new(),
         pending: HashMap::new(),
         stdin: HashMap::new(),
@@ -145,6 +207,7 @@ pub(crate) async fn start(replies: Replies) -> FakeHost {
         seen,
         hanging,
         conn,
+        knobs,
     }
 }
 
@@ -153,6 +216,7 @@ struct Host {
     replies: Arc<Replies>,
     seen: Shared,
     hanging: Arc<Notify>,
+    knobs: Arc<Mutex<Knobs>>,
     /// Channels opened and not yet used, kept for an SFTP subsystem.
     channels: HashMap<ChannelId, Arc<Mutex<Option<Channel<server::Msg>>>>>,
     /// Commands that answer once their stdin ended.
@@ -215,9 +279,12 @@ impl server::Handler for Host {
                 session.channel_success(channel)?;
                 let disk = Disk {
                     seen: self.seen.clone(),
+                    knobs: self.knobs.clone(),
+                    hanging: self.hanging.clone(),
                     handles: HashMap::new(),
                     listed: BTreeSet::new(),
                     next: 0,
+                    read_once: false,
                 };
                 russh_sftp::server::run(opened.into_stream(), disk).await;
             }
@@ -279,6 +346,16 @@ impl server::Handler for Host {
         let stdin =
             String::from_utf8_lossy(&self.stdin.remove(&channel).unwrap_or_default()).into_owned();
         // A facts probe, a health batch, or both in one exec.
+        let printed: String = {
+            let knobs = self.knobs.lock().unwrap();
+            let hit = |needle: &str| command.contains(needle) || stdin.contains(needle);
+            knobs
+                .print
+                .iter()
+                .filter(|(needle, _)| hit(needle))
+                .map(|(_, text)| text.as_str())
+                .collect()
+        };
         if command == "bash -s" {
             let mut out = String::new();
             if stdin.contains("SV_FACT") {
@@ -287,9 +364,23 @@ impl server::Handler for Host {
             if stdin.contains("SV_DONE") {
                 out.push_str(self.replies.health);
             }
+            out.push_str(&printed);
             self.seen.lock().unwrap().batches.push(stdin);
             session.data(channel, out.into_bytes())?;
             return finish(session, channel, 0);
+        }
+        if command.contains("sv-sum") {
+            let last = command.rsplit(' ').next().unwrap_or("");
+            let path = absolute(last.trim_matches('\''));
+            let (code, out) = sums(&self.seen.lock().unwrap(), &path);
+            session.data(channel, out.into_bytes())?;
+            return finish(session, channel, code);
+        }
+        if command.contains("sv-detail") && !self.replies.sudo_accepts {
+            return finish(session, channel, 1);
+        }
+        if !printed.is_empty() {
+            session.data(channel, printed.into_bytes())?;
         }
         let ends = if command.contains("sv-kill") {
             for hung in std::mem::take(&mut self.hung) {
@@ -300,7 +391,11 @@ impl server::Handler for Host {
         } else if command.contains("setsid") && command.contains("-check.sh") {
             self.replies.check
         } else if command.contains("setsid") && command.contains("-apply.sh") {
-            self.replies.apply
+            self.knobs
+                .lock()
+                .unwrap()
+                .apply
+                .unwrap_or(self.replies.apply)
         } else if command.contains("sudo") && command.ends_with("true") {
             Ends::Exit(if self.replies.sudo_accepts { 0 } else { 1 })
         } else {
@@ -315,216 +410,5 @@ impl server::Handler for Host {
                 Ok(())
             }
         }
-    }
-}
-
-/// The SFTP side: folders and files in memory, recorded in [`Seen`].
-struct Disk {
-    seen: Shared,
-    handles: HashMap<String, String>,
-    listed: BTreeSet<String>,
-    next: u32,
-}
-
-fn absolute(path: &str) -> String {
-    let joined = if path.starts_with('/') {
-        path.to_string()
-    } else {
-        format!("{HOME}/{path}")
-    };
-    let parts: Vec<&str> = joined
-        .split('/')
-        .filter(|p| !p.is_empty() && *p != ".")
-        .collect();
-    format!("/{}", parts.join("/"))
-}
-
-fn ok(id: u32) -> Status {
-    Status {
-        id,
-        status_code: StatusCode::Ok,
-        error_message: "Ok".into(),
-        language_tag: "en-US".into(),
-    }
-}
-
-fn attrs(dir: bool, size: u64) -> FileAttributes {
-    FileAttributes {
-        size: Some(size),
-        permissions: Some(if dir { 0o040700 } else { 0o100700 }),
-        ..FileAttributes::empty()
-    }
-}
-
-impl Disk {
-    fn is_dir(&self, path: &str) -> bool {
-        ["/", "/home", HOME].contains(&path) || self.seen.lock().unwrap().dirs.contains(path)
-    }
-
-    fn stat(&self, id: u32, path: &str) -> Result<Attrs, StatusCode> {
-        let path = absolute(path);
-        if self.is_dir(&path) {
-            return Ok(Attrs {
-                id,
-                attrs: attrs(true, 0),
-            });
-        }
-        let seen = self.seen.lock().unwrap();
-        let file = seen.files.get(&path).ok_or(StatusCode::NoSuchFile)?;
-        Ok(Attrs {
-            id,
-            attrs: attrs(false, file.len() as u64),
-        })
-    }
-
-    fn handle(&mut self, id: u32, path: String) -> Handle {
-        self.next += 1;
-        let handle = format!("h{}", self.next);
-        self.handles.insert(handle.clone(), path);
-        Handle { id, handle }
-    }
-}
-
-impl russh_sftp::server::Handler for Disk {
-    type Error = StatusCode;
-
-    fn unimplemented(&self) -> Self::Error {
-        StatusCode::OpUnsupported
-    }
-
-    async fn init(&mut self, _: u32, _: HashMap<String, String>) -> Result<Version, Self::Error> {
-        Ok(Version::new())
-    }
-
-    async fn realpath(&mut self, id: u32, path: String) -> Result<Name, Self::Error> {
-        Ok(Name {
-            id,
-            files: vec![File::dummy(absolute(&path))],
-        })
-    }
-
-    async fn stat(&mut self, id: u32, path: String) -> Result<Attrs, Self::Error> {
-        Disk::stat(self, id, &path)
-    }
-
-    async fn lstat(&mut self, id: u32, path: String) -> Result<Attrs, Self::Error> {
-        Disk::stat(self, id, &path)
-    }
-
-    async fn mkdir(
-        &mut self,
-        id: u32,
-        path: String,
-        _: FileAttributes,
-    ) -> Result<Status, Self::Error> {
-        self.seen.lock().unwrap().dirs.insert(absolute(&path));
-        Ok(ok(id))
-    }
-
-    async fn setstat(
-        &mut self,
-        id: u32,
-        _: String,
-        _: FileAttributes,
-    ) -> Result<Status, Self::Error> {
-        Ok(ok(id))
-    }
-
-    async fn open(
-        &mut self,
-        id: u32,
-        filename: String,
-        flags: OpenFlags,
-        _: FileAttributes,
-    ) -> Result<Handle, Self::Error> {
-        let path = absolute(&filename);
-        {
-            let mut seen = self.seen.lock().unwrap();
-            let exists = seen.files.contains_key(&path);
-            if exists && flags.contains(OpenFlags::EXCLUDE) {
-                return Err(StatusCode::Failure);
-            }
-            if !exists {
-                seen.files.insert(path.clone(), Vec::new());
-                seen.uploads.push(path.clone());
-            }
-        }
-        Ok(self.handle(id, path))
-    }
-
-    async fn write(
-        &mut self,
-        id: u32,
-        handle: String,
-        offset: u64,
-        data: Vec<u8>,
-    ) -> Result<Status, Self::Error> {
-        let path = self.handles.get(&handle).ok_or(StatusCode::Failure)?;
-        let mut seen = self.seen.lock().unwrap();
-        let file = seen.files.get_mut(path).ok_or(StatusCode::NoSuchFile)?;
-        let end = offset as usize + data.len();
-        if file.len() < end {
-            file.resize(end, 0);
-        }
-        file[offset as usize..end].copy_from_slice(&data);
-        Ok(ok(id))
-    }
-
-    async fn close(&mut self, id: u32, handle: String) -> Result<Status, Self::Error> {
-        if let Some(path) = self.handles.remove(&handle) {
-            let mut seen = self.seen.lock().unwrap();
-            if let Some(text) = seen.files.get(&path).cloned() {
-                seen.written.insert(path, text);
-            }
-        }
-        Ok(ok(id))
-    }
-
-    async fn opendir(&mut self, id: u32, path: String) -> Result<Handle, Self::Error> {
-        let path = absolute(&path);
-        if !self.is_dir(&path) {
-            return Err(StatusCode::NoSuchFile);
-        }
-        Ok(self.handle(id, path))
-    }
-
-    async fn readdir(&mut self, id: u32, handle: String) -> Result<Name, Self::Error> {
-        let dir = self
-            .handles
-            .get(&handle)
-            .ok_or(StatusCode::Failure)?
-            .clone();
-        if !self.listed.insert(handle) {
-            return Err(StatusCode::Eof);
-        }
-        let prefix = format!("{dir}/");
-        let seen = self.seen.lock().unwrap();
-        let child = |path: &String| {
-            path.strip_prefix(&prefix)
-                .filter(|n| !n.is_empty() && !n.contains('/'))
-                .map(str::to_string)
-        };
-        let mut files: Vec<File> = seen
-            .dirs
-            .iter()
-            .filter_map(|p| child(p).map(|n| File::new(n, attrs(true, 0))))
-            .collect();
-        files.extend(seen.files.iter().filter_map(|(p, bytes)| {
-            child(p).map(|n| File::new(n, attrs(false, bytes.len() as u64)))
-        }));
-        if files.is_empty() {
-            return Err(StatusCode::Eof);
-        }
-        Ok(Name { id, files })
-    }
-
-    async fn remove(&mut self, id: u32, filename: String) -> Result<Status, Self::Error> {
-        let removed = self.seen.lock().unwrap().files.remove(&absolute(&filename));
-        removed.map(|_| ok(id)).ok_or(StatusCode::NoSuchFile)
-    }
-
-    async fn rmdir(&mut self, id: u32, path: String) -> Result<Status, Self::Error> {
-        self.seen.lock().unwrap().dirs.remove(&absolute(&path));
-        Ok(ok(id))
     }
 }

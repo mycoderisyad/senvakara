@@ -19,3 +19,4 @@ help = "Members of the docker group can start containers that mount the whole di
 [service]
 kind = "systemd"
 unit = "docker"
+details = ["service", "journal", "res"]

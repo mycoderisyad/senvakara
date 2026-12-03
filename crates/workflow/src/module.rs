@@ -5,6 +5,7 @@ mod icon;
 mod service;
 
 pub use icon::IconKey;
+pub(crate) use service::{valid_app_dir, valid_project};
 pub use service::{valid_unit, Service, ServiceKind, APPS_DIR, DETAIL_KINDS};
 
 use serde::Deserialize;
@@ -92,6 +93,10 @@ pub struct Manifest {
     /// resolves it and falls back to the category's icon (WF-PROD-32).
     #[serde(default)]
     pub icon: Option<String>,
+    /// Values the scripts print as `SV_OUT` lines, offered as inputs of
+    /// later nodes (WF-PROD-34).
+    #[serde(default)]
+    pub outputs: Vec<crate::outputs::OutputDecl>,
 }
 
 /// Anti-lockout for a change to SSH or the firewall (plan WF §4): before
@@ -300,6 +305,8 @@ pub enum ParamKind {
     GithubRepo,
     /// A git branch name such as `main` or `release/2.0`.
     GitBranch,
+    /// The id of an SSH host node of the same workflow (WF-PROD-35).
+    HostNode,
 }
 
 /// A manifest with the files that ship next to it.
@@ -409,6 +416,7 @@ pub(crate) fn check_manifest(m: &Manifest, files: &BTreeMap<String, String>) -> 
     icon::check(m)?;
     crate::source::check_manifest(m, files)?;
     crate::preflight::check_manifest(m)?;
+    crate::outputs::check_decls(&m.id, &m.outputs)?;
     let runs_nothing = m.guard.is_none()
         && m.root_switch.is_none()
         && !m.user_scripts
