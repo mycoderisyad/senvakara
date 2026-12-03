@@ -3,7 +3,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icon, IconButton } from "../components/controls.slint";
-import { Button, SearchField, SidebarItem, ItemCard, GroupTitle, Notice, StatusMark, MeterRow, DetailRow, ActionList, CardGrid, Card, SectionHeader, EmptyState, PageToolbar, ToolButton } from "../components/widgets.slint";
+import { Button, SearchField, SidebarItem, ItemCard, GroupTitle, Notice, StatusMark, MeterRow, DetailRow, ActionList, CardGrid, Card, EmptyState, PageToolbar, ToolButton } from "../components/widgets.slint";
 import { DevicePanel } from "../components/device-panel.slint";
 import { HostFormPanel, NetworkPaths, HostForm } from "../components/host-form.slint";
 import { JobList, Jobs } from "../components/jobs.slint";
@@ -397,6 +397,7 @@ component InventoryPage inherits VerticalLayout {
             Inventory.search(text);
         }
         refresh-label: "Refresh hosts, phones and local shells";
+        detail: Inventory.summary;
         search-accepted => {
             if (root.hosts && Inventory.can-connect) {
                 Inventory.quick-connect();
@@ -434,11 +435,6 @@ component InventoryPage inherits VerticalLayout {
             padding-bottom: Theme.space-6;
             spacing: Theme.space-5;
 
-            SectionHeader {
-                title: root.hosts ? "Hosts" : "Devices";
-                detail: Inventory.summary;
-            }
-
             if Inventory.error != "": Notice {
                 kind: "danger";
                 text: Inventory.error;
@@ -450,15 +446,6 @@ component InventoryPage inherits VerticalLayout {
                 icon: Inventory.can-connect ? @image-url("../icons/terminal.svg") : @image-url("../icons/server.svg");
                 title: Inventory.can-connect ? "Connect to " + Inventory.connect-target : Inventory.query != "" ? "No host matches \"\{Inventory.query}\"" : "No hosts yet";
                 body: Inventory.can-connect ? "No saved host matches this address. Press Enter or Connect to start a quick SSH connection." : Inventory.query != "" ? "Search looks through names, addresses, user names, groups and tags." : "Add a computer you reach over SSH or Remote Desktop with New host. Its terminal, files, desktop and phones are then one click away.";
-            }
-
-            if !root.hosts && Inventory.adb-sources.length > 0: InspectorCard {
-                title: "ADB on each host";
-                gap: Theme.space-2;
-
-                for source in Inventory.adb-sources: DetailRow {
-                    item: source;
-                }
             }
 
             if !root.hosts && Inventory.devices.length > 0: DeviceGrid { }

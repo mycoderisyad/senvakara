@@ -6,11 +6,15 @@
 //! A pane that is not on screen decodes nothing (ADR-024, rule 8 of `docs/AGENTS.md`): its
 //! packets are read and dropped so the phone never blocks, and coming back asks the phone for a
 //! new key frame ("reset video") and resumes from it.
+//!
+//! The Rotate button turns the view, not the phone ([`turn`]): frames are turned on the decode
+//! thread, and touches on the turned picture are mapped back to the phone's screen.
 
 mod gate;
+mod turn;
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU8, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Instant;
 
@@ -26,7 +30,13 @@ use gate::{Admit, Gate};
 const FINGER: u64 = 1;
 
 struct Shared {
-    frame: Mutex<Option<SharedPixelBuffer<Rgba8Pixel>>>,
+    /// The newest frame to show, already turned, with the quarter turns it was turned by.
+    frame: Mutex<Option<(SharedPixelBuffer<Rgba8Pixel>, u8)>>,
+    /// The newest decoded frame as the phone sent it, so a turn can be shown without waiting
+    /// for the phone (a still screen sends no frames).
+    raw: Mutex<Option<SharedPixelBuffer<Rgba8Pixel>>>,
+    /// Clockwise quarter turns of the view (0 to 3). Only the UI thread changes it.
+    quarters: AtomicU8,
     ended: Mutex<Option<String>>,
     dirty: AtomicBool,
     /// Decoded frames since the pane started.
@@ -48,6 +58,25 @@ impl Shared {
             (self.notify)();
         }
     }
+
+    /// Show the newest frame turned by the current view rotation: `decoded` when given, else the
+    /// last one decoded. Blocking: turning copies the frame, so never call it on the UI thread.
+    fn show(&self, decoded: Option<SharedPixelBuffer<Rgba8Pixel>>) {
+        // Held while turning, so the decoder and a Rotate press cannot publish out of order:
+        // whichever runs last shows the newest frame with the newest rotation.
+        let mut raw = self.raw.lock().unwrap();
+        if decoded.is_some() {
+            *raw = decoded;
+        }
+        let Some(frame) = raw.as_ref() else {
+            return;
+        };
+        let quarters = self.quarters.load(Ordering::Acquire);
+        let turned = turn::turn(frame, quarters);
+        *self.frame.lock().unwrap() = Some((turned, quarters));
+        drop(raw);
+        self.mark();
+    }
 }
 
 /// What the view should show now.
@@ -64,8 +93,11 @@ pub struct MirrorPane {
     pub hue: i32,
     backend: Arc<senvakara_app::App>,
     shared: Arc<Shared>,
-    /// Size of the last frame: touches must carry it or the server ignores them.
+    /// Size of the last frame as the phone sent it: touches must carry it or the server ignores
+    /// them.
     size: Cell<(u16, u16)>,
+    /// Quarter turns of the frame on screen, to map touches on it back to the phone.
+    shown: Cell<u8>,
     fps_mark: Cell<(Instant, u32)>,
     pub fps: Cell<u32>,
     pub error: std::cell::RefCell<String>,
@@ -87,6 +119,8 @@ impl MirrorPane {
     ) -> Self {
         let shared = Arc::new(Shared {
             frame: Mutex::new(None),
+            raw: Mutex::new(None),
+            quarters: AtomicU8::new(0),
             ended: Mutex::new(None),
             dirty: AtomicBool::new(false),
             frames: AtomicU32::new(0),
@@ -140,6 +174,7 @@ impl MirrorPane {
             backend,
             shared,
             size: Cell::new((0, 0)),
+            shown: Cell::new(0),
             fps_mark: Cell::new((Instant::now(), 0)),
             fps: Cell::new(0),
             error: Default::default(),
@@ -163,11 +198,19 @@ impl MirrorPane {
     /// Take what changed since the last call. UI thread only.
     pub fn take(&self) -> Update {
         self.shared.dirty.store(false, Ordering::Release);
-        let frame = self.shared.frame.lock().unwrap().take();
-        if let Some(frame) = &frame {
-            self.size.set((frame.width() as u16, frame.height() as u16));
+        let shown = self.shared.frame.lock().unwrap().take();
+        let frame = shown.map(|(frame, quarters)| {
+            let (width, height) = (frame.width() as u16, frame.height() as u16);
+            // A quarter or three-quarter turn swapped the sides of the phone's frame.
+            self.size.set(if quarters % 2 == 1 {
+                (height, width)
+            } else {
+                (width, height)
+            });
+            self.shown.set(quarters);
             *self.last.borrow_mut() = Some(frame.clone());
-        }
+            frame
+        });
         let ended = self.shared.ended.lock().unwrap().take();
         if let Some(reason) = &ended {
             self.ended.set(true);
@@ -191,17 +234,32 @@ impl MirrorPane {
         }
     }
 
-    /// action: 0 down, 1 up, 2 move. `x`, `y` are fractions of the frame.
-    pub fn touch(&self, action: u8, x: f32, y: f32) {
+    /// The phone's frame size and the point in it under (`x`, `y`), fractions of the picture on
+    /// screen. `None` before the first frame.
+    fn point(&self, x: f32, y: f32) -> Option<(u16, u16, i32, i32)> {
         let (width, height) = self.size.get();
         if width == 0 {
-            return;
+            return None;
         }
+        let (x, y) = turn::to_device(x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), self.shown.get());
+        Some((
+            width,
+            height,
+            (x * width as f32).round() as i32,
+            (y * height as f32).round() as i32,
+        ))
+    }
+
+    /// action: 0 down, 1 up, 2 move. `x`, `y` are fractions of the picture on screen.
+    pub fn touch(&self, action: u8, x: f32, y: f32) {
+        let Some((width, height, x, y)) = self.point(x, y) else {
+            return;
+        };
         self.send(Input::Touch {
             action,
             pointer_id: FINGER,
-            x: (x.clamp(0.0, 1.0) * width as f32).round() as i32,
-            y: (y.clamp(0.0, 1.0) * height as f32).round() as i32,
+            x,
+            y,
             width,
             height,
             pressure: if action == 1 { 0.0 } else { 1.0 },
@@ -209,17 +267,17 @@ impl MirrorPane {
     }
 
     pub fn wheel(&self, x: f32, y: f32, up: bool) {
-        let (width, height) = self.size.get();
-        if width == 0 {
+        let Some((width, height, x, y)) = self.point(x, y) else {
             return;
-        }
+        };
+        let (h, v) = turn::scroll_to_device(if up { 1.0 } else { -1.0 }, self.shown.get());
         self.send(Input::Scroll {
-            x: (x.clamp(0.0, 1.0) * width as f32).round() as i32,
-            y: (y.clamp(0.0, 1.0) * height as f32).round() as i32,
+            x,
+            y,
             width,
             height,
-            h: 0.0,
-            v: if up { 1.0 } else { -1.0 },
+            h,
+            v,
         });
     }
 
@@ -281,9 +339,21 @@ impl MirrorPane {
             "volume-down" => self.press(25),
             "volume-up" => self.press(24),
             "notifications" => self.send(Input::ExpandNotifications),
-            "rotate" => self.send(Input::Rotate),
+            "rotate" => self.turn_view(),
             _ => {}
         }
+    }
+
+    /// Turn the view a quarter clockwise. The last frame is shown turned at once, off the UI
+    /// thread, because a still phone screen sends no new frame.
+    fn turn_view(&self) {
+        let quarters = (self.shared.quarters.load(Ordering::Acquire) + 1) % 4;
+        self.shared.quarters.store(quarters, Ordering::Release);
+        let shared = self.shared.clone();
+        std::thread::Builder::new()
+            .name(format!("mirror-turn-{}", self.id))
+            .spawn(move || shared.show(None))
+            .ok();
     }
 }
 
@@ -360,9 +430,8 @@ fn decode_loop(inbox: mpsc::Receiver<MirrorEvent>, shared: &Shared) {
                     let mut buffer =
                         SharedPixelBuffer::<Rgba8Pixel>::new(width as u32, height as u32);
                     picture.write_rgba8(buffer.make_mut_bytes());
-                    *shared.frame.lock().unwrap() = Some(buffer);
                     shared.frames.fetch_add(1, Ordering::Relaxed);
-                    shared.mark();
+                    shared.show(Some(buffer));
                 }
             }
             MirrorEvent::Ended(reason) => {

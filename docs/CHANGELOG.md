@@ -4,6 +4,13 @@ Changes to documentation and (later) shipped product are tracked separately. For
 
 ## [Unreleased]
 
+### Changed — Phone screen and page headers
+
+- **Rotate turns the view, not the phone**: each press turns the phone's picture a quarter clockwise in its pane, and touches and the wheel follow the turned picture. Asking the phone itself to rotate changed nothing on screen whenever the app in front locks its orientation (the MIUI launcher is portrait only).
+- The phone's buttons under the screen (Back, Home, Recents, Notifications, Rotate, Volume down, Volume up, Power) are icon buttons, and all eight show at any pane width.
+- **"ADB on each host" removed** from Devices: a plugged-in phone shows up as a card by itself.
+- Hosts, Devices, Keychain and Workspaces no longer repeat the page name as a heading; the line of state ("1 of 4 hosts reachable") sits in the toolbar after the search field.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added — Workflows canvas (WF-IMPL-01, in progress)
