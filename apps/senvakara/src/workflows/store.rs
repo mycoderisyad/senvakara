@@ -48,8 +48,10 @@ impl App {
         let was = self.wf.open.borrow().as_ref().map(|o| o.id.clone());
         if pick.map(|w| &w.id) != was.as_ref() {
             self.wf.selected.borrow_mut().clear();
+            self.wf.drag.take();
             self.wf.script.set(0);
             self.wf.health.borrow_mut().clear();
+            self.workflows_health_changed();
             self.workflows_repo_clear();
             self.workflows_account_leave();
             self.workflows_watch_off();

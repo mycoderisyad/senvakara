@@ -1,9 +1,9 @@
-//! The canvas callbacks: each Slint callback of the `Workflows` global is handed to the `App`
-//! method that handles it.
+//! The canvas callbacks: each Slint callback of the `Workflows` and `WfCanvas` globals is handed
+//! to the `App` method that handles it.
 
 use std::rc::Rc;
 
-use crate::{App, Workflows};
+use crate::{App, WfCanvas, Workflows};
 
 impl App {
     /// Connects every callback of the `Workflows` global to its handler.
@@ -29,10 +29,9 @@ impl App {
             .workflows_wheel(dx, dy, x, y, zoom));
         wire!(on_zoom_step, |app, by| app.workflows_zoom_step(by));
         wire!(on_zoom_reset, |app| app.workflows_zoom_reset());
-        wire!(on_node_pressed, |app, id| app.workflows_select(&id));
-        wire!(on_node_dragged, |app, id, dx, dy| app
-            .workflows_drag(&id, dx, dy));
-        wire!(on_node_released, |app, id| app.workflows_dropped(&id));
+        wire!(on_node_pressed, |app, id| app.workflows_lift(&id));
+        // Every lifted card is dropped, whichever one the pointer held.
+        wire!(on_node_released, |app, _id| app.workflows_drop());
         wire!(on_link_dragged, |app, from, x, y| app
             .workflows_link_drag(&from, x, y));
         wire!(on_link_released, |app, from, x, y| app
@@ -83,5 +82,13 @@ impl App {
         wire!(on_watch_toggled, |app, on| app.workflows_watch_toggle(on));
         wire!(on_watch_picked, |app, index| app
             .workflows_watch_pick(index));
+    }
+
+    /// Connects the callbacks of the `WfCanvas` global: the card drag (WF-PROD-10).
+    pub(super) fn workflows_wire_canvas(self: &Rc<Self>, c: &WfCanvas<'_>) {
+        let app = self.clone();
+        c.on_drag_live(move |dx, dy| app.workflows_drag_live(dx, dy));
+        let app = self.clone();
+        c.on_drag_cancelled(move || app.workflows_drag_cancel());
     }
 }

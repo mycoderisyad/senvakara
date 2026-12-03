@@ -4,14 +4,14 @@
 import { Theme } from "../theme.slint";
 import { IconButton } from "../components/controls.slint";
 import { Button, EmptyState, Notice, PageToolbar, Reason, Segmented, Select, ToolButton } from "../components/widgets.slint";
-import { Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl } from "workflows/model.slint";
+import { WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl } from "workflows/model.slint";
 import { GithubAccount } from "workflows/account.slint";
 import { WorkflowCanvas } from "workflows/canvas.slint";
 import { ModulePalette } from "workflows/palette.slint";
 import { WorkflowOutline } from "workflows/outline.slint";
 import { WorkflowInspector } from "workflows/inspector.slint";
 
-export { GithubAccount, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl }
+export { GithubAccount, WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl }
 
 export component WorkflowsPage inherits VerticalLayout {
     // The width the page has, given by the screen (see `HomeScreen.window-width`).

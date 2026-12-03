@@ -1,10 +1,11 @@
 // One card on the workflow canvas (ADR-028): the icon tile, title, state and the two ports. Its
-// position and size arrive in screen pixels from Rust; the card only reports presses, drags and
-// link drags to the Workflows global.
+// position and size arrive in screen pixels from Rust; the card reports presses, releases and
+// link drags to the Workflows global. While Rust has it lifted, the card follows the pointer
+// through `WfCanvas.drag-dx/dy` alone, so a move does not call Rust for the card (WF-PROD-10).
 
 import { Theme } from "../../theme.slint";
 import { Icon } from "../../components/controls.slint";
-import { Workflows, WfNode } from "model.slint";
+import { WfCanvas, Workflows, WfNode } from "model.slint";
 
 export component NodeCard inherits Rectangle {
     in property <WfNode> node;
@@ -14,8 +15,9 @@ export component NodeCard inherits Rectangle {
     // Pressed: the canvas takes keyboard focus so Delete and the arrows reach it.
     callback grabbed();
 
-    x: node.x;
-    y: node.y;
+    // Only a lifted card reads the drag offset, so a drag re-evaluates no other card.
+    x: node.lifted ? node.x + WfCanvas.drag-dx : node.x;
+    y: node.lifted ? node.y + WfCanvas.drag-dy : node.y;
     width: node.w;
     height: node.h;
     border-radius: Theme.radius * zoom;
@@ -39,12 +41,16 @@ export component NodeCard inherits Rectangle {
                 Workflows.node-pressed(node.id);
             } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
                 Workflows.node-released(node.id);
+            } else if event.kind == PointerEventKind.cancel {
+                WfCanvas.drag-cancelled();
             }
         }
         moved => {
-            if self.pressed {
+            if self.pressed && node.lifted {
                 // The card follows each step, so the offset from the press point is the step.
-                Workflows.node-dragged(node.id, self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+                WfCanvas.drag-dx += self.mouse-x - self.pressed-x;
+                WfCanvas.drag-dy += self.mouse-y - self.pressed-y;
+                WfCanvas.drag-live(WfCanvas.drag-dx, WfCanvas.drag-dy);
             }
         }
     }

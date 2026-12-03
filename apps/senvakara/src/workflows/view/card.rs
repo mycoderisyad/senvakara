@@ -39,7 +39,7 @@ pub fn target_of<'a>(wf: &'a Workflow, id: &str) -> Option<&'a Node> {
         .and_then(|e| wf.node(&e.to))
 }
 
-/// One card: title, category, machine and state in words.
+/// One card: title, category, machine and state in words. It is not lifted; a drag marks that.
 pub fn node_row(
     wf: &Workflow,
     node: &Node,
@@ -47,7 +47,7 @@ pub fn node_row(
     machines: &Machines,
     problems: &HashMap<String, Vec<String>>,
     view: &View,
-    selected: &str,
+    selected: bool,
 ) -> WfNode {
     let module = catalog.get(&node.module);
     let anchor = module.is_some_and(|m| m.is_anchor());
@@ -105,7 +105,8 @@ pub fn node_row(
         y: r.y,
         w: r.w,
         h: r.h,
-        selected: node.id == selected,
+        selected,
+        lifted: false,
         tone: tone.into(),
         state_text: state.into(),
         custom: module.is_some_and(|m| !m.manifest.user_scripts) && !node.scripts.is_empty(),
@@ -137,12 +138,12 @@ mod tests {
         let (mut wf, catalog, machines) = setup();
         let none = HashMap::new();
         let view = View::default();
-        let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, "");
+        let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, false);
         assert_eq!(
             (host.detail.as_str(), host.state_text.as_str()),
             ("Not chosen", "Needs setup")
         );
-        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, "n2");
+        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, true);
         assert_eq!(action.detail, "Not connected to a machine");
         assert!(action.selected);
         assert_eq!(
@@ -154,19 +155,19 @@ mod tests {
             host_id: "h1".into(),
         });
         connect(&mut wf, &catalog, "n2", "n1").unwrap();
-        let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, "");
+        let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, false);
         assert_eq!(
             (host.tone.as_str(), host.state_text.as_str(), host.hue),
             ("live", "Connected", 3)
         );
-        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, "");
+        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, false);
         assert_eq!(
             (action.detail.as_str(), action.state_text.as_str()),
             ("Fedora", "Not run yet")
         );
         // Connected to a host node whose machine is not chosen: it says which node.
         wf.nodes[0].binding = None;
-        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, "");
+        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &none, &view, false);
         assert_eq!(action.detail, "On SSH host");
         wf.nodes[0].binding = Some(Binding::Host {
             host_id: "h1".into(),
@@ -177,7 +178,15 @@ mod tests {
             "n2".to_string(),
             vec!["Write the apply script.".to_string()],
         );
-        let action = node_row(&wf, &wf.nodes[1], &catalog, &machines, &problems, &view, "");
+        let action = node_row(
+            &wf,
+            &wf.nodes[1],
+            &catalog,
+            &machines,
+            &problems,
+            &view,
+            false,
+        );
         assert_eq!(
             (action.tone.as_str(), action.state_text.as_str()),
             ("attention", "Needs setup")
@@ -187,7 +196,7 @@ mod tests {
         wf.nodes[0].binding = Some(Binding::Host {
             host_id: "gone".into(),
         });
-        let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, "");
+        let host = node_row(&wf, &wf.nodes[0], &catalog, &machines, &none, &view, false);
         assert_eq!(host.detail, "No longer in the inventory");
     }
 
@@ -199,7 +208,7 @@ mod tests {
         let view = View::default();
         let card = |wf: &Workflow| {
             let node = wf.node(&id).unwrap();
-            node_row(wf, node, &catalog, &machines, &none, &view, "")
+            node_row(wf, node, &catalog, &machines, &none, &view, false)
         };
         let row = card(&wf);
         assert_eq!(
