@@ -107,6 +107,10 @@ mod tests {
             params: Default::default(),
             needs_root: true,
             source: None,
+            timeout_secs: None,
+            retry: None,
+            continue_on_error: false,
+            inputs: Default::default(),
         };
         let guard = Guard {
             rollback_secs: 180,

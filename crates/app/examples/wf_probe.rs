@@ -56,6 +56,7 @@ fn node(id: &str, module: &str, x: f32) -> Node {
         params: BTreeMap::new(),
         binding: None,
         scripts: BTreeMap::new(),
+        ..Default::default()
     }
 }
 
@@ -77,6 +78,7 @@ fn edge(from: &str, to: &str, kind: EdgeKind) -> Edge {
         from: from.into(),
         to: to.into(),
         kind,
+        when: Default::default(),
     }
 }
 

@@ -17,6 +17,7 @@ fn node(id: &str, module: &str, params: &[(&str, &str)]) -> Node {
             .collect::<BTreeMap<_, _>>(),
         binding: None,
         scripts: Default::default(),
+        ..Default::default()
     }
 }
 

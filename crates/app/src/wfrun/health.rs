@@ -11,8 +11,8 @@ use crate::App;
 use senvakara_adapters_ssh::{ExecEnd, ExecEvent, ExecLimits, SshConnection};
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_workflow::{
-    batch_script, parse_batch, probe_head, probes, CheckedNode, Health, HealthState, Workflow,
-    PROBE_SECS,
+    batch_script, load_graph, parse_batch, probe_head, probes, CheckedNode, Health, HealthState,
+    Workflow, PROBE_SECS,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -87,7 +87,7 @@ pub(crate) async fn workflow_health(
         .unwrap()
         .get_workflow(&workflow_id)
         .map_err(|e| db_err("workflow", e))?;
-    let graph: Workflow = serde_json::from_value(record.graph).map_err(|e| {
+    let graph = load_graph(record.graph).map_err(|e| {
         CoreError::new(
             ErrorCode::InvalidInput,
             format!("this workflow could not be read: {e}"),

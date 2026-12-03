@@ -104,13 +104,14 @@ pub(super) fn plan_for(plan: Plan, node_id: &str) -> CmdResult<Plan> {
     Ok(Plan {
         steps: vec![step],
         waits_for: vec![Vec::new()],
+        incoming: vec![Vec::new()],
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use senvakara_workflow::{Binding, CheckedNode};
+    use senvakara_workflow::{Binding, CheckedNode, When};
     use std::collections::BTreeMap;
 
     fn step(id: &str, module: &str) -> CheckedNode {
@@ -123,6 +124,10 @@ mod tests {
             params: BTreeMap::new(),
             needs_root: true,
             source: None,
+            timeout_secs: None,
+            retry: None,
+            continue_on_error: false,
+            inputs: Default::default(),
         }
     }
 
@@ -131,6 +136,7 @@ mod tests {
         let plan = Plan {
             steps: vec![step("a", "security.fail2ban"), step("b", "app.adminer")],
             waits_for: vec![Vec::new(), vec![0]],
+            incoming: vec![Vec::new(), vec![(0, When::Success)]],
         };
         let one = plan_for(plan.clone(), "b").unwrap();
         assert_eq!(one.steps.len(), 1);

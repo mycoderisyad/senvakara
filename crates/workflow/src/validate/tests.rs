@@ -17,6 +17,7 @@ fn node(id: &str, module: &str) -> Node {
         params: BTreeMap::new(),
         binding: None,
         scripts: BTreeMap::new(),
+        ..Default::default()
     }
 }
 
@@ -39,6 +40,7 @@ fn edge(from: &str, to: &str, kind: EdgeKind) -> Edge {
         from: from.into(),
         to: to.into(),
         kind,
+        when: Default::default(),
     }
 }
 
@@ -294,4 +296,47 @@ fn a_stored_graph_round_trips_through_json() {
     // An empty object is a valid, empty workflow of the current version.
     let empty: Workflow = serde_json::from_str("{}").unwrap();
     assert_eq!(empty, Workflow::default());
+}
+
+#[test]
+fn a_node_id_with_a_path_character_is_rejected() {
+    for bad in ["../x", "a/b", r"a\b", "a.b", "a b", "", &"x".repeat(65)] {
+        let wf = Workflow {
+            nodes: vec![host(bad, "host-1")],
+            ..Workflow::default()
+        };
+        let m = messages(&wf);
+        assert!(
+            m.iter().any(|m| m.contains("a node id must be")),
+            "{bad:?}: {m:?}"
+        );
+    }
+    let wf = Workflow {
+        nodes: vec![host("Web-1_a", "host-1")],
+        ..Workflow::default()
+    };
+    assert!(validate(&wf, &catalog()).is_ok());
+}
+
+#[test]
+fn version_2_rules_reach_the_canvas_and_the_plan() {
+    let mut s = script("s", "echo");
+    s.timeout_secs = Some(5);
+    s.continue_on_error = true;
+    let wf = Workflow {
+        nodes: vec![host("h", "host-1"), s],
+        edges: vec![edge("s", "h", EdgeKind::Target)],
+        permissions: shell_only(),
+        ..Workflow::default()
+    };
+    let problems = validate(&wf, &catalog()).unwrap_err();
+    assert!(problems
+        .iter()
+        .any(|p| p.node.as_deref() == Some("s") && p.message.contains("timeout")));
+
+    let mut ok = wf.clone();
+    ok.nodes[1].timeout_secs = Some(90);
+    let checked = validate(&ok, &catalog()).unwrap();
+    assert_eq!(checked[0].timeout_secs, Some(90));
+    assert!(checked[0].continue_on_error);
 }

@@ -217,6 +217,7 @@ pub(crate) fn checked_node(
         params,
         binding,
         scripts,
+        ..Default::default()
     };
     let mut wf = Workflow {
         permissions: Permissions {
@@ -247,6 +248,7 @@ pub(crate) fn checked_node(
         from: NODE_ID.into(),
         to: HOST_NODE.into(),
         kind: EdgeKind::Target,
+        when: Default::default(),
     });
     if let Some(source) = &module.manifest.source {
         wf.nodes.push(node(
@@ -260,6 +262,7 @@ pub(crate) fn checked_node(
             from: SOURCE_NODE.into(),
             to: NODE_ID.into(),
             kind: EdgeKind::DependsOn,
+            when: Default::default(),
         });
     } else if !case.source.is_empty() {
         return Err(format!("{} takes no source; drop `source`", case.module));

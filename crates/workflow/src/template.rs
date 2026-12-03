@@ -40,6 +40,7 @@ fn node(id: String, module: &str, x: f32, y: f32, binding: Option<Binding>) -> N
         params: Default::default(),
         binding,
         scripts: Default::default(),
+        ..Default::default()
     }
 }
 
@@ -82,12 +83,14 @@ pub fn add_vps_baseline(
             from: id.clone(),
             to: host_id.clone(),
             kind: EdgeKind::Target,
+            when: Default::default(),
         });
         if let Some(prev) = previous.replace(id.clone()) {
             wf.edges.push(Edge {
                 from: prev,
                 to: id.clone(),
                 kind: EdgeKind::After,
+                when: Default::default(),
             });
         }
         added.push(id);

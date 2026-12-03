@@ -181,6 +181,7 @@ mod tests {
             from: from.into(),
             to: to.into(),
             kind,
+            when: Default::default(),
         };
         Workflow {
             nodes: vec![host, deploy, repo],

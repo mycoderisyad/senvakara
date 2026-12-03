@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 pub const MAX_SCRIPT_LEN: usize = 64 * 1024;
 const DEFAULT_TIMEOUT_SECS: u32 = 600;
-const MAX_TIMEOUT_SECS: u32 = 3 * 60 * 60;
+pub(crate) const MAX_TIMEOUT_SECS: u32 = 3 * 60 * 60;
 
 /// Script files a module may carry, in the order a run uses them.
 /// `key.sh` belongs to modules with a [`Manifest::source`]: it makes the

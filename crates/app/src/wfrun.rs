@@ -26,7 +26,7 @@ use crate::workflows::catalog;
 use crate::App;
 use senvakara_adapters_ssh::Secret;
 use senvakara_core::{CoreError, ErrorCode};
-use senvakara_workflow::{plan, Binding, CheckedNode, Executor, Workflow};
+use senvakara_workflow::{load_graph, plan, Binding, CheckedNode, Executor, Workflow};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -182,7 +182,7 @@ async fn start(
         .unwrap()
         .get_workflow(&req.workflow_id)
         .map_err(|e| db_err("workflow", e))?;
-    let graph: Workflow = serde_json::from_value(record.graph)
+    let graph = load_graph(record.graph)
         .map_err(|e| invalid(format!("this workflow could not be read: {e}")))?;
     let plan = plan(&graph, catalog()).map_err(|problems| {
         let first = problems

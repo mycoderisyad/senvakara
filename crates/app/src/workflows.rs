@@ -8,7 +8,9 @@ use crate::state::{db_err, CmdResult};
 use crate::App;
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_storage::{Db, WorkflowRecord, WorkflowSave};
-use senvakara_workflow::{from_recipe, validate, Catalog, Problem, RecipeStepIn, Workflow};
+use senvakara_workflow::{
+    from_recipe, load_graph, validate, Catalog, Problem, RecipeStepIn, Workflow, GRAPH_VERSION,
+};
 use std::sync::OnceLock;
 
 /// A saved workflow with its graph parsed.
@@ -30,7 +32,7 @@ pub fn catalog() -> &'static Catalog {
 }
 
 fn view(record: WorkflowRecord) -> CmdResult<WorkflowView> {
-    let graph: Workflow = serde_json::from_value(record.graph).map_err(|e| {
+    let graph = load_graph(record.graph).map_err(|e| {
         CoreError::new(
             ErrorCode::InvalidInput,
             format!("workflow {} could not be read: {e}", record.name),
@@ -77,7 +79,12 @@ pub(crate) fn workflow_save(
 }
 
 fn save(db: &Db, id: Option<String>, name: String, graph: &Workflow) -> CmdResult<WorkflowView> {
-    let graph = serde_json::to_value(graph)
+    // Whatever version came in, what is written is the current one.
+    let current = Workflow {
+        version: GRAPH_VERSION,
+        ..graph.clone()
+    };
+    let graph = serde_json::to_value(&current)
         .map_err(|e| CoreError::internal(format!("encode workflow: {e}")))?;
     let record = db
         .save_workflow(&WorkflowSave { id, name, graph })
@@ -204,6 +211,7 @@ mod tests {
             params: Default::default(),
             binding: None,
             scripts: Default::default(),
+            ..Default::default()
         });
         let saved = save(&db, None, "Draft".into(), &graph).unwrap();
         assert_eq!(saved.graph, graph);

@@ -3,7 +3,7 @@
 //! machine run one at a time (one package manager, one sudo prompt), while
 //! different machines may run side by side.
 
-use crate::graph::{Binding, Workflow};
+use crate::graph::{Binding, When, Workflow};
 use crate::validate::{validate, CheckedNode, Problem};
 use crate::Catalog;
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,6 +14,11 @@ pub struct Plan {
     pub steps: Vec<CheckedNode>,
     /// For each step (same index), the steps that must finish first.
     pub waits_for: Vec<Vec<usize>>,
+    /// For each step (same index), the steps it waits for together with the
+    /// `when` of the connection to each. The steps are those of `waits_for`;
+    /// a pair of steps joined by several connections appears once per
+    /// distinct `when`.
+    pub incoming: Vec<Vec<(usize, When)>>,
 }
 
 /// Validates the workflow and orders its actions.
@@ -38,8 +43,34 @@ pub fn plan(wf: &Workflow, catalog: &Catalog) -> Result<Plan, Vec<Problem>> {
             w
         })
         .collect();
-    let steps = order.into_iter().map(|i| checked[i].clone()).collect();
-    Ok(Plan { steps, waits_for })
+    let steps: Vec<CheckedNode> = order.into_iter().map(|i| checked[i].clone()).collect();
+    let incoming = incoming(wf, &steps);
+    Ok(Plan {
+        steps,
+        waits_for,
+        incoming,
+    })
+}
+
+/// The order connections between `steps`, as (earlier step, `when`) per step.
+fn incoming(wf: &Workflow, steps: &[CheckedNode]) -> Vec<Vec<(usize, When)>> {
+    let position: BTreeMap<&str, usize> = steps
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.id.as_str(), i))
+        .collect();
+    let mut out: Vec<Vec<(usize, When)>> = vec![Vec::new(); steps.len()];
+    for e in wf.edges.iter().filter(|e| e.kind.orders()) {
+        if let (Some(&a), Some(&b)) = (position.get(e.from.as_str()), position.get(e.to.as_str())) {
+            if a != b && !out[b].iter().any(|&(p, w)| p == a && w == e.when) {
+                out[b].push((a, e.when));
+            }
+        }
+    }
+    for list in &mut out {
+        list.sort_by_key(|&(p, w)| (p, w as u8));
+    }
+    out
 }
 
 impl Plan {
