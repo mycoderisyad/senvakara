@@ -1,0 +1,34 @@
+id = "postgres_host"
+name = "PostgreSQL host"
+summary = "Updates the server, installs PostgreSQL (local connections only) and turns on the firewall."
+category = "Server setup"
+
+# The machine every step runs on. Choose a host after adding the template.
+[[nodes]]
+key = "host"
+module = "host.ssh"
+
+[[nodes]]
+key = "update"
+module = "security.system_update"
+on = "host"
+
+[[nodes]]
+key = "postgres"
+module = "database.postgresql"
+on = "host"
+
+[[nodes]]
+key = "firewall"
+module = "networking.firewall"
+on = "host"
+
+[[edges]]
+from = "update"
+to = "postgres"
+kind = "after"
+
+[[edges]]
+from = "postgres"
+to = "firewall"
+kind = "after"

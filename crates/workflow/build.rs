@@ -1,5 +1,6 @@
 //! Embeds the bundled module catalog: every `modules/<category>/<id>/`
 //! folder that holds a `module.toml` becomes one entry with all its files.
+//! It also embeds the workflow templates: every `templates/*.toml` file.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -13,7 +14,36 @@ fn sorted_dirs(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// `templates.rs`: `(file name, text)` of every `templates/*.toml`.
+fn embed_templates() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("templates");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut code = String::from(
+        "pub(crate) static BUNDLED_TEMPLATES: &[(&str, &str)] = &[
+",
+    );
+    for file in sorted_dirs(&dir) {
+        if !file.is_file() || file.extension().is_none_or(|e| e != "toml") {
+            continue;
+        }
+        println!("cargo:rerun-if-changed={}", file.display());
+        let _ = writeln!(
+            code,
+            "    ({:?}, include_str!({:?})),",
+            file.file_name().unwrap().to_string_lossy(),
+            file.display().to_string()
+        );
+    }
+    code.push_str(
+        "];
+",
+    );
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("templates.rs");
+    std::fs::write(out, code).expect("write templates.rs");
+}
+
 fn main() {
+    embed_templates();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("modules");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut code = String::from("pub(crate) static BUNDLED: &[BundledModule] = &[\n");
