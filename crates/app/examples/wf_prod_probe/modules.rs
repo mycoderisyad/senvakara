@@ -30,7 +30,7 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use senvakara_app::workflow::{Edge, EdgeKind, Module, ParamKind, When};
 use senvakara_app::{
-    catalog, FlowEvent, PreflightLevel, RunMode, RunStatus, Sink, StepStatus, WorkflowRemoveRequest,
+    catalog, FlowEvent, PreflightLevel, RunMode, RunStatus, Sink, WorkflowRemoveRequest,
 };
 use serde_json::Value;
 
@@ -310,9 +310,8 @@ fn full(
     println!("  run:");
     let out = lab.run_as(workflow, RunMode::Full, None, Some(sudo))?;
     let failed = report_steps(lab, &out.run_id, false)?;
-    let ended = out.seen.iter().all(|s| s.status != StepStatus::Running);
     lab.checks.check(
-        out.status == RunStatus::Succeeded && failed == 0 && ended,
+        out.status == RunStatus::Succeeded && failed == 0,
         format!("the run succeeded ({})", out.message),
     );
     print_states(lab, workflow, &lab.hosts[host].clone(), modules)

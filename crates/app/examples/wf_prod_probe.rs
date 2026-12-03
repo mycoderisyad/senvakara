@@ -95,9 +95,7 @@ fn modules_mode(args: impl Iterator<Item = String>) -> Result<()> {
     let Lab { backend, app, .. } = lab;
     drop(app);
     backend.shutdown_background();
-    if let Err(e) = std::fs::remove_dir_all(&scratch) {
-        println!("could not delete {}: {e}", scratch.display());
-    }
+    remove_scratch(&scratch);
     result?;
     if failed > 0 {
         bail!("{failed} check(s) failed");
@@ -184,12 +182,27 @@ fn main() -> Result<()> {
     let Lab { backend, app, .. } = lab;
     drop(app);
     backend.shutdown_background();
-    if let Err(e) = std::fs::remove_dir_all(&scratch) {
-        println!("could not delete {}: {e}", scratch.display());
-    }
+    remove_scratch(&scratch);
     if failed > 0 {
         bail!("{failed} check(s) failed");
     }
     println!("== all checks passed");
     Ok(())
+}
+
+/// Deletes the scratch data folder. It holds a copy of the app database, so
+/// it must not stay behind; the runtime may need a moment to let go of it.
+fn remove_scratch(scratch: &std::path::Path) {
+    let mut last = None;
+    for _ in 0..40 {
+        match std::fs::remove_dir_all(scratch) {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => last = Some(e),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    if let Some(e) = last {
+        println!("could not delete {}: {e}", scratch.display());
+    }
 }
