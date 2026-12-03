@@ -56,6 +56,7 @@ impl App {
             self.wf.drag.take();
             self.wf.script.set(0);
             self.wf.health.borrow_mut().clear();
+            self.workflows_states_clear();
             self.workflows_health_changed();
             self.workflows_repo_clear();
             self.workflows_account_leave();
@@ -83,6 +84,9 @@ impl App {
         // History first: the cards show how their steps went in the last run.
         self.workflows_runs_reload();
         self.workflows_postures_load();
+        // The cached system of each SSH host: card lines, variants and the palette (ADR-035).
+        self.workflows_facts_load();
+        self.workflows_palette();
         self.workflows_refresh(true);
         self.workflows_postures_auto(false);
         self.workflows_health_auto(false);

@@ -2,6 +2,7 @@ id = "monitoring.http"
 name = "HTTP endpoint"
 category = "monitoring"
 summary = "Asks an http:// or https:// address once, from the host itself, and compares the status code and, if you give one, a piece of text in the answer. Sends no credentials and installs nothing; uses curl, or wget when curl is missing."
+icon = "own:network"
 version = 1
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]

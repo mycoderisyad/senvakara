@@ -1,11 +1,8 @@
-//! Whether the open workflow can run: the sudo password for the next run (memory only, never
-//! saved), the plan, and why Run or Check only cannot be pressed. Starting a run is in
-//! `launch.rs`, its confirmation in `consent.rs`.
-
-use std::rc::Rc;
+//! Whether the open workflow can run: the plan, and why Run or Check only cannot be pressed.
+//! Starting a run is in `launch.rs`, its confirmation in `consent.rs`; a sudo password is asked
+//! for when the run starts (`sudo.rs`, ADR-037).
 
 use senvakara_app::workflow::{plan, Binding, Plan};
-use senvakara_app::Secret;
 
 use crate::App;
 
@@ -16,8 +13,6 @@ struct RunFacts {
     unreviewed: usize,
     /// Steps of the plan; `None` when there is no plan.
     steps: Option<usize>,
-    needs_root: bool,
-    has_sudo: bool,
     /// A run of this workflow is going.
     active: bool,
 }
@@ -44,20 +39,11 @@ fn run_reason(facts: &RunFacts) -> String {
         Some(_) if facts.active => {
             "A run of this workflow is going. Cancel it in the bar under the canvas, or wait for it to end.".into()
         }
-        Some(_) if facts.needs_root && !facts.has_sudo => {
-            "Enter the sudo password in the workflow panel: some steps run as root.".into()
-        }
         Some(_) => String::new(),
     }
 }
 
 impl App {
-    /// The sudo password typed for the next run.
-    pub(super) fn workflows_sudo(self: &Rc<Self>, text: &str) {
-        *self.wf.sudo.borrow_mut() = (!text.is_empty()).then(|| Secret::new(text.to_string()));
-        self.workflows_refresh(false);
-    }
-
     /// The plan of the open graph, when it has no problems.
     pub(super) fn workflows_plan(&self) -> Option<Plan> {
         let open = self.wf.open.borrow();
@@ -66,16 +52,15 @@ impl App {
 
     /// Why Run cannot be pressed, or "" when it can.
     pub(super) fn workflows_run_reason(&self, problems: usize) -> String {
-        self.workflows_reason(problems, true)
+        self.workflows_reason(problems)
     }
 
-    /// Why Check only, a node run or a retry cannot start, or "" when it can. The sudo password
-    /// is not asked for here: the preflight says whether these steps need it.
+    /// Why Check only, a node run or a retry cannot start, or "" when it can.
     pub(super) fn workflows_check_reason(&self, problems: usize) -> String {
-        self.workflows_reason(problems, false)
+        self.workflows_reason(problems)
     }
 
-    fn workflows_reason(&self, problems: usize, full: bool) -> String {
+    fn workflows_reason(&self, problems: usize) -> String {
         let unreviewed = self
             .wf
             .open
@@ -88,8 +73,6 @@ impl App {
             unreviewed,
             // `None`: the plan could not be made, which the problems already explain.
             steps: plan.as_ref().map(|p| p.steps.len()),
-            needs_root: full && plan.as_ref().is_some_and(Plan::needs_root),
-            has_sudo: self.wf.sudo.borrow().is_some(),
             active: self.workflows_live_active(),
         })
     }
@@ -113,8 +96,6 @@ mod tests {
             problems: 0,
             unreviewed: 0,
             steps: Some(2),
-            needs_root: false,
-            has_sudo: false,
             active: false,
         }
     }
@@ -129,12 +110,6 @@ mod tests {
         let facts = RunFacts {
             unreviewed: 1,
             ..ready()
-        };
-        assert!(run_reason(&facts).starts_with("Review the custom scripts first"));
-        // Not even a missing sudo password is asked for until they are read.
-        let facts = RunFacts {
-            needs_root: true,
-            ..facts
         };
         assert!(run_reason(&facts).starts_with("Review the custom scripts first"));
     }
@@ -167,7 +142,6 @@ mod tests {
     fn a_workflow_runs_once_at_a_time() {
         let facts = RunFacts {
             active: true,
-            needs_root: true,
             ..ready()
         };
         assert!(run_reason(&facts).starts_with("A run of this workflow is going."));
@@ -180,17 +154,9 @@ mod tests {
     }
 
     #[test]
-    fn root_steps_need_the_sudo_password_and_no_plan_says_nothing() {
-        let facts = RunFacts {
-            needs_root: true,
-            ..ready()
-        };
-        assert!(run_reason(&facts).starts_with("Enter the sudo password"));
-        let facts = RunFacts {
-            has_sudo: true,
-            ..facts
-        };
-        assert_eq!(run_reason(&facts), "");
+    fn root_steps_ask_for_sudo_when_the_run_starts_and_no_plan_says_nothing() {
+        // The password is asked for in a prompt once Run is pressed, never as a reason here.
+        assert_eq!(run_reason(&ready()), "");
         let facts = RunFacts {
             steps: None,
             ..ready()

@@ -71,7 +71,6 @@ impl App {
         wire!(on_set_permission, |app, which, on| app
             .workflows_set_permission(&which, on));
         wire!(on_run, |app| app.workflows_launch(Scope::Full));
-        wire!(on_sudo_edited, |app, text| app.workflows_sudo(&text));
         wire!(on_posture_refresh, |app| app.workflows_posture_refresh());
         wire!(on_posture_fix, |app, control| app
             .workflows_posture_fix(&control));
@@ -122,6 +121,15 @@ impl App {
         wire!(on_bar_dismiss, |app| app.workflows_bar_dismiss());
         wire!(on_open_run, |app, index| app.workflows_open_run(index));
         wire!(on_check_picked, |app, node| app.workflows_select(&node));
+        // node actions (WF-PROD-26, -27, -28, -29)
+        wire!(on_node_action, |app, node, action| app
+            .workflows_node_action(&node, &action));
+        // The typed password becomes a Secret in the handler; the dialog empties its field.
+        wire!(on_sudo_submit, |app, text| app.workflows_sudo_submit(&text));
+        wire!(on_sudo_cancel, |app| app.workflows_sudo_cancel());
+        wire!(on_sudo_forget, |app, host| app.workflows_sudo_forget(&host));
+        wire!(on_sudo_forget_all, |app| app.workflows_sudo_forget_all());
+        wire!(on_system_refresh, |app| app.workflows_facts_refresh());
     }
 
     /// Connects the callbacks of the `WfCanvas` global: the card drag (WF-PROD-10).

@@ -2,6 +2,7 @@ id = "monitoring.certificate"
 name = "TLS certificate"
 category = "monitoring"
 summary = "Reports how many days are left on the TLS certificate a host and port present, asked from the host itself: Degraded below your warning limit, Stopped when it has expired or does not match the name. Needs openssl on the host (Unknown if it is missing). Sends no credentials and installs nothing."
+icon = "own:certificate"
 version = 1
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]

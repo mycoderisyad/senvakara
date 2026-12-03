@@ -218,9 +218,11 @@ export component WorkflowCanvas inherits Rectangle {
         stroke-width: 2px;
     }
 
-    for node in Workflows.nodes: NodeCard {
+    for node[index] in Workflows.nodes: NodeCard {
         node: node;
         zoom: Workflows.zoom;
+        // node actions: the card's pill, kept beside the nodes in the same order.
+        pill: Workflows.pills[index];
         grabbed => {
             keys.focus();
         }

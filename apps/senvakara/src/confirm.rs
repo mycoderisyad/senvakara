@@ -103,6 +103,9 @@ pub enum Pending {
     RemoveWorkflowNode(String),
     /// Remove the saved GitHub sign-in from this PC (ADR-032).
     GithubSignOut,
+    // node actions
+    /// Run this action on this node of the open workflow (ADR-038).
+    NodeAction(String, senvakara_app::workflow::NodeAction),
 }
 
 impl App {
@@ -260,6 +263,8 @@ impl App {
             Pending::RunWorkflow(scope) => self.workflows_start(scope),
             Pending::RemoveWorkflowNode(id) => self.workflows_remove_start(id),
             Pending::GithubSignOut => self.workflows_account_sign_out(),
+            // node actions
+            Pending::NodeAction(node, action) => self.workflows_action_confirmed(node, action),
         }
     }
 }

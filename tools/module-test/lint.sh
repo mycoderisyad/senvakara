@@ -39,6 +39,7 @@ ALLOW=(
   crates/workflow/modules/networking/wireguard/apply.sh:SC2015
   # "^$file[[:space:]]" is a regular expression, not an array index.
   crates/workflow/modules/security/swap_file/apply.sh:SC1087
+  crates/workflow/modules/security/swap_file/apply.dnf.sh:SC1087
   crates/workflow/modules/security/swap_file/check.sh:SC1087
 )
 

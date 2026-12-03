@@ -2,6 +2,7 @@ id = "app.forgejo"
 name = "Forgejo"
 category = "app"
 summary = "Forgejo, a self-hosted Git forge (repositories, issues, pull requests) with a SQLite database, run as a Docker container. Needs the Docker Engine node first."
+icon = "own:folder"
 version = 2
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]

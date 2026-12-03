@@ -33,6 +33,11 @@
 //!   copies the database into a new folder, saves one "Probe demo" workflow
 //!   and exits; nothing runs, no host is contacted, the folder is kept (start
 //!   the app on it with `SENVAKARA_DATA_DIR=<folder>`).
+//! Modules: cargo run -p senvakara-app --example wf_prod_probe -- modules
+//!   <os-id> <dry|run|remove> <module id>... [--set module.param=value]...
+//!   dry-runs, runs or removes bundled modules, chained in the given order
+//!   with their default settings, on the `vps-test-*` host that reports that
+//!   system (see `wf_prod_probe/modules.rs`).
 
 #[path = "wf_prod_probe/dry_run.rs"]
 mod dry_run;
@@ -46,6 +51,8 @@ mod graphs;
 mod history;
 #[path = "wf_prod_probe/lab.rs"]
 mod lab;
+#[path = "wf_prod_probe/modules.rs"]
+mod modules;
 #[path = "wf_prod_probe/preflight.rs"]
 mod preflight;
 #[path = "wf_prod_probe/redaction.rs"]
@@ -69,13 +76,47 @@ fn scenario<T>(lab: &mut Lab, title: &str, body: impl FnOnce(&mut Lab) -> Result
     }
 }
 
+/// `modules <os-id> <dry|run|remove> <module id>...`: one chained workflow of
+/// bundled modules on one test host, on a scratch copy of the database.
+fn modules_mode(args: impl Iterator<Item = String>) -> Result<()> {
+    let request = modules::parse(args)?;
+    let scratch =
+        std::env::temp_dir().join(format!("senvakara-wf-prod-probe-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch)?;
+    let mut lab = match Lab::start_with(&scratch, 1) {
+        Ok(lab) => lab,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&scratch);
+            return Err(e);
+        }
+    };
+    let result = modules::run(&mut lab, &request);
+    let failed = lab.checks.failed;
+    let Lab { backend, app, .. } = lab;
+    drop(app);
+    backend.shutdown_background();
+    if let Err(e) = std::fs::remove_dir_all(&scratch) {
+        println!("could not delete {}: {e}", scratch.display());
+    }
+    result?;
+    if failed > 0 {
+        bail!("{failed} check(s) failed");
+    }
+    println!("== done");
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some("seed") {
-        let Some(folder) = args.next() else {
-            bail!("usage: wf_prod_probe seed <folder>");
-        };
-        return seed::seed(std::path::Path::new(&folder));
+    match args.next().as_deref() {
+        Some("seed") => {
+            let Some(folder) = args.next() else {
+                bail!("usage: wf_prod_probe seed <folder>");
+            };
+            return seed::seed(std::path::Path::new(&folder));
+        }
+        Some("modules") => return modules_mode(args),
+        _ => {}
     }
     let scratch =
         std::env::temp_dir().join(format!("senvakara-wf-prod-probe-{}", std::process::id()));

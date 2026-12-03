@@ -2,6 +2,7 @@ id = "android.uninstall_package"
 name = "Uninstall app"
 category = "android"
 summary = "Removes an app from the device by its package name."
+icon = "own:trash"
 version = 1
 executor = "adb"
 needs = ["install"]

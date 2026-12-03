@@ -1,0 +1,30 @@
+# A stand-in for a fresh Rocky Linux 9 or Fedora VPS, booted with systemd as PID 1.
+# Build once per system (run.sh does it, taking the base from the system name):
+#   docker build -f tools/module-test/images/Dockerfile.rhel --build-arg BASE=rockylinux:9 \
+#     -t senvakara-module-test:rocky-9 tools/module-test/images
+#   docker build -f tools/module-test/images/Dockerfile.rhel --build-arg BASE=fedora:44 \
+#     -t senvakara-module-test:fedora-44 tools/module-test/images
+#
+# Same idea as the Debian image (README "The test image"): what a server image has and the
+# app relies on (sshd, sudo, systemd with D-Bus so the user can ask `systemctl`), and nothing a
+# module should install itself. gnupg2 is left out on purpose (the Docker and nginx modules
+# install it when `gpg` is missing); curl comes with the base images, as on cloud images.
+# The dnf metadata cache is empty, like a long-lived VPS with stale metadata, so a module
+# must let dnf fetch it. Fedora is pinned to a release tag, never `latest` or rawhide.
+ARG BASE=rockylinux:9
+FROM ${BASE}
+
+ENV container=docker
+# --setopt works with dnf 4 (Rocky 9) and dnf5 (Fedora 41 and later).
+RUN dnf -y --setopt=install_weak_deps=False install \
+      systemd systemd-pam dbus \
+      sudo openssh-server passwd shadow-utils \
+      tzdata iproute procps-ng kmod util-linux findutils gawk which \
+ && dnf clean all \
+ && rm -rf /var/cache/dnf /var/cache/libdnf5 \
+ && systemctl enable sshd.service \
+ && systemctl mask getty@tty1.service console-getty.service systemd-firstboot.service
+
+# systemd stops cleanly on this signal (`docker stop`).
+STOPSIGNAL SIGRTMIN+3
+CMD ["/usr/sbin/init"]

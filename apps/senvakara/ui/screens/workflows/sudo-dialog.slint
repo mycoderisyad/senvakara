@@ -1,0 +1,69 @@
+// The sudo password prompt of Workflows (ADR-037, WF-PROD-28), opened by Rust through
+// `Workflows.dialog == "sudo"` when a root step or node action needs a password the app does not
+// remember for that host. Enter submits, Esc or Cancel cancels. The field's text is handed to
+// Rust and emptied at once: no property keeps it after submit.
+
+import { Theme } from "../../theme.slint";
+import { DialogFrame } from "../../components/dialogs.slint";
+import { Button, Hint, Notice, TextField } from "../../components/widgets.slint";
+import { Workflows } from "model.slint";
+
+export component SudoDialog inherits DialogFrame {
+    title: "Sudo password for " + Workflows.sudo-host;
+    panel-width: 440px;
+    take-focus: false;
+    dismissed => {
+        field.text = "";
+        Workflows.sudo-cancel();
+    }
+
+    function submit() {
+        Workflows.sudo-submit(field.text);
+        field.text = "";
+        field.focus-input();
+    }
+
+    if Workflows.sudo-step != "": Hint {
+        text: Workflows.sudo-step;
+    }
+
+    field := TextField {
+        label: "Sudo password for " + Workflows.sudo-host;
+        secret: true;
+        accepted => {
+            root.submit();
+        }
+        init => {
+            self.focus-input();
+        }
+    }
+
+    Hint {
+        text: Workflows.sudo-note;
+    }
+
+    if Workflows.dialog-error != "": Notice {
+        kind: "danger";
+        text: Workflows.dialog-error;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-2;
+        Button {
+            text: "Cancel";
+            clicked => {
+                field.text = "";
+                Workflows.sudo-cancel();
+            }
+        }
+
+        Button {
+            text: "Continue";
+            kind: "primary";
+            clicked => {
+                root.submit();
+            }
+        }
+    }
+}

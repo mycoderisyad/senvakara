@@ -2,6 +2,7 @@ id = "app.vaultwarden"
 name = "Vaultwarden"
 category = "app"
 summary = "Vaultwarden, a lightweight Bitwarden-compatible password server, run as a Docker container. Needs the Docker Engine node first. The web vault only works over HTTPS, so put Caddy in front of it."
+icon = "own:lock"
 version = 2
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]

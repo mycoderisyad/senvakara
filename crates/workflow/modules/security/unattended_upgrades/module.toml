@@ -1,10 +1,11 @@
 id = "security.unattended_upgrades"
 name = "Automatic security updates"
 category = "security"
-summary = "Installs unattended-upgrades and switches on the daily package list refresh and security updates, as the distribution configures them by default."
-version = 1
+icon = "own:update"
+summary = "Installs unattended-upgrades and switches on the daily package list refresh and security updates, as the distribution configures them by default. On Fedora and the RHEL family it uses dnf-automatic and a daily timer that installs security updates only."
+version = 2
 executor = "ssh_script"
-os = ["debian>=12", "ubuntu>=22.04"]
+os = ["debian>=12", "ubuntu>=22.04", "fedora>=41", "rocky>=9", "almalinux>=9", "rhel>=9"]
 needs = ["root", "install"]
 timeout_secs = 1200
 docs_url = "https://wiki.debian.org/UnattendedUpgrades"

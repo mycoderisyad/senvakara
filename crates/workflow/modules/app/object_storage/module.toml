@@ -2,6 +2,7 @@ id = "app.object_storage"
 name = "S3 object storage (SeaweedFS)"
 category = "app"
 summary = "An S3-compatible object store (SeaweedFS with its S3 gateway) run as a Docker container, for buckets used by apps and backups. Needs the Docker Engine node first. MinIO's community edition is archived, so this uses SeaweedFS."
+icon = "own:drive"
 version = 2
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]

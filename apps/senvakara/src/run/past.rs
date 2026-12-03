@@ -107,6 +107,8 @@ impl RunPane {
             cancelling: Cell::new(false),
             workflow_id: detail.run.workflow_id.clone(),
             dry,
+            // Node actions and removes are one-step runs of mode "action": no Retry failed.
+            retry: detail.run.mode != "action",
             live: RefCell::new(None),
             ended: Cell::new(false),
             past: Some(Past {

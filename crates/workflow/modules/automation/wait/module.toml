@@ -2,6 +2,7 @@ id = "automation.wait"
 name = "Wait"
 category = "automation"
 summary = "Pauses this branch of the workflow for a number of seconds."
+icon = "own:clock"
 version = 1
 executor = "builtin"
 timeout_secs = 310

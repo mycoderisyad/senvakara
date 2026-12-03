@@ -2,6 +2,7 @@ id = "monitoring.systemd_unit"
 name = "Systemd service"
 category = "monitoring"
 summary = "Reports whether a systemd unit on the host is active, as systemctl sees it. Installs nothing and needs no sudo; connect it with \"uses the service of\" to mark the nodes that rely on it."
+icon = "own:settings"
 version = 1
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]

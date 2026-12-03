@@ -1,10 +1,10 @@
 id = "database.postgresql"
 name = "PostgreSQL"
 category = "database"
-summary = "Installs PostgreSQL from the PostgreSQL project's own apt repository (PGDG) for the major version you choose; it listens on localhost only."
-version = 3
+summary = "Installs PostgreSQL from the PostgreSQL project's own apt repository (PGDG) for the major version you choose; it listens on localhost only. On Fedora and the RHEL family it uses the PGDG yum repository (Fedora 44 and later only), initialises the cluster and runs the postgresql-<major> unit."
+version = 4
 executor = "ssh_script"
-os = ["debian>=12", "ubuntu>=22.04"]
+os = ["debian>=12", "ubuntu>=22.04", "fedora>=44", "rocky>=9", "almalinux>=9", "rhel>=9"]
 needs = ["root", "install"]
 timeout_secs = 1200
 docs_url = "https://www.postgresql.org/download/linux/debian/"
@@ -20,3 +20,6 @@ help = "Pick a version PostgreSQL still supports. 18 is the default; 19 is the n
 [service]
 kind = "systemd"
 unit = "postgresql"
+# PGDG on dnf hosts names the unit after the major version. A static name can only follow the
+# default (18); for another major, Start/Stop/Restart act on postgresql-18, not on that one.
+units = { dnf = "postgresql-18" }

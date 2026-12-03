@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use senvakara_app::workflow::{Binding, EdgeKind, Executor, Node, ParamKind, SCRIPT_FILES};
+use senvakara_app::workflow::{Binding, EdgeKind, Node, ParamKind};
 use senvakara_app::{Catalog, Workflow};
 use slint::{Model, ModelRc, SharedString, VecModel};
 
@@ -44,23 +44,6 @@ fn machine_choices(app: &App, module: &str) -> Vec<(Binding, String)> {
     };
     out.sort_by_key(|(_, name)| name.to_lowercase());
     out
-}
-
-/// Script files the inspector offers for a node.
-fn script_files(catalog: &Catalog, node: &Node) -> Vec<&'static str> {
-    let Some(m) = catalog.get(&node.module) else {
-        return Vec::new();
-    };
-    if m.manifest.executor != Executor::SshScript {
-        return Vec::new();
-    }
-    if m.manifest.user_scripts {
-        return vec!["apply.sh", "check.sh"];
-    }
-    SCRIPT_FILES
-        .into_iter()
-        .filter(|f| m.files.contains_key(*f))
-        .collect()
 }
 
 fn field_rows(catalog: &Catalog, node: &Node) -> Vec<WfField> {
@@ -197,12 +180,15 @@ impl App {
                 v.set_allow_install(perms.install);
                 v.set_allow_network(perms.network);
             });
+            self.workflows_fill_sudo_hosts();
             return;
         };
         let module = catalog.get(&node.module);
         self.workflows_fill_security(&node);
         self.workflows_fill_service(&node);
         self.workflows_fill_repo(&node);
+        self.workflows_fill_system(&node);
+        self.workflows_fill_node_actions(&node);
         self.with_view(|v| {
             if let Some(row) = row {
                 v.set_sel(row);
@@ -233,22 +219,6 @@ impl App {
             .and_then(|b| choices.iter().position(|(c, _)| c == b))
             .map_or(0, |i| i as i32 + 1);
         self.wf.fields.set_vec(field_rows(catalog, &node));
-        let files = script_files(catalog, &node);
-        let shown = self.wf.script.get().min(files.len().saturating_sub(1));
-        let (text, custom) = match files.get(shown) {
-            Some(f) => {
-                let edited = node.scripts.get(*f);
-                let bundled = module.and_then(|m| m.files.get(*f));
-                let user = module.is_some_and(|m| m.manifest.user_scripts);
-                (
-                    edited.or(bundled).cloned().unwrap_or_default(),
-                    edited.is_some() && !user,
-                )
-            }
-            None => (String::new(), false),
-        };
-        let script_names: Vec<SharedString> =
-            files.iter().map(|f| SharedString::from(*f)).collect();
         let (connect_ids, connect_names) = self.connect_choices(&node.id);
         *self.wf.connect_ids.borrow_mut() = connect_ids;
         self.with_view(|v| {
@@ -257,12 +227,9 @@ impl App {
             v.set_machine_label(label.into());
             v.set_machines(ModelRc::new(VecModel::from(names)));
             v.set_machine_index(index);
-            v.set_scripts(ModelRc::new(VecModel::from(script_names)));
-            v.set_script_index(shown as i32);
-            v.set_script_text(text.into());
-            v.set_script_custom(custom);
             v.set_connect_options(ModelRc::new(VecModel::from(connect_names)));
         });
+        self.workflows_fill_script(&node);
     }
 
     /// Other nodes, by title, for the "Connect to" picker: (ids, names after a first
@@ -356,7 +323,11 @@ impl App {
             .then(|| choices.get(index as usize - 1).map(|(b, _)| b.clone()))
             .flatten();
         self.workflows_edit(|wf| edit::set_binding(wf, &id, binding));
+        // A new host brings its system and its nodes' states (ADR-035, ADR-038).
+        self.workflows_facts_load();
+        self.workflows_palette();
         self.workflows_refresh(true);
+        self.workflows_health_auto(false);
     }
 
     pub(super) fn workflows_field_text(self: &Rc<Self>, name: &str, text: &str) {
@@ -450,58 +421,6 @@ impl App {
                 self.pick_folder(dialog, store);
             }
         }
-    }
-
-    pub(super) fn workflows_pick_script(self: &Rc<Self>, index: i32) {
-        self.wf.script.set(index.max(0) as usize);
-        self.workflows_fill_inspector(true);
-    }
-
-    fn shown_script(&self, id: &str) -> Option<&'static str> {
-        let open = self.wf.open.borrow();
-        let node = open.as_ref()?.graph.node(id)?;
-        let files = script_files(senvakara_app::catalog(), node);
-        files.get(self.wf.script.get()).copied()
-    }
-
-    pub(super) fn workflows_script_edited(self: &Rc<Self>, text: &str) {
-        let Some(id) = self.selected_node() else {
-            return;
-        };
-        let Some(file) = self.shown_script(&id) else {
-            return;
-        };
-        self.workflows_edit_as(Some(&format!("script:{id}:{file}")), |wf| {
-            edit::set_script(wf, senvakara_app::catalog(), &id, file, text)
-        });
-        let custom = {
-            let open = self.wf.open.borrow();
-            open.as_ref()
-                .and_then(|o| o.graph.node(&id))
-                .is_some_and(|n| {
-                    n.scripts.contains_key(file)
-                        && senvakara_app::catalog()
-                            .get(&n.module)
-                            .is_some_and(|m| !m.manifest.user_scripts)
-                })
-        };
-        self.with_view(|v| v.set_script_custom(custom));
-        self.workflows_refresh(false);
-    }
-
-    pub(super) fn workflows_script_reset(self: &Rc<Self>) {
-        let Some(id) = self.selected_node() else {
-            return;
-        };
-        let Some(file) = self.shown_script(&id) else {
-            return;
-        };
-        self.workflows_edit(|wf| {
-            if let Some(n) = wf.nodes.iter_mut().find(|n| n.id == id) {
-                n.scripts.remove(file);
-            }
-        });
-        self.workflows_refresh(true);
     }
 
     pub(super) fn workflows_link_remove(self: &Rc<Self>, from: &str, to: &str) {

@@ -125,6 +125,7 @@ mod tests {
             listens: Vec::new(),
             risk: None,
             service: None,
+            icon: None,
         };
         let module = |executor, files: &[(&str, &str)]| Module {
             manifest: manifest(executor),
@@ -164,7 +165,16 @@ mod tests {
                 continue;
             }
             let id = &m.manifest.id;
-            assert_eq!(m.manifest.os, ["debian>=12", "ubuntu>=22.04"], "{id}");
+            // Debian and Ubuntu first; a module ported to the RHEL family (ADR-035)
+            // adds only dnf-family systems after them.
+            assert_eq!(m.manifest.os[..2], ["debian>=12", "ubuntu>=22.04"], "{id}");
+            for extra in &m.manifest.os[2..] {
+                let (os_id, _) = extra.split_once(">=").unwrap_or((extra.as_str(), ""));
+                assert!(
+                    crate::DNF_FAMILY.contains(&os_id),
+                    "{id} lists {extra}, which is not a dnf-family system"
+                );
+            }
             assert!(m.files.contains_key("check.sh"), "{id} has no check");
             assert!(
                 m.manifest.needs.contains(&crate::Permission::Root),
@@ -178,7 +188,13 @@ mod tests {
             assert!(m.files.contains_key("rollback.sh"), "{id} rolls back");
         }
         let ssh = catalog.get("security.ssh_hardening").unwrap();
-        assert_eq!(ssh.manifest.os_text(), "Debian 12+, Ubuntu 22.04+");
+        // Ported to the RHEL family (ADR-035): the Debian pair still comes first.
+        let systems = ssh.manifest.os_text();
+        assert!(
+            systems.starts_with("Debian 12+, Ubuntu 22.04+"),
+            "{systems}"
+        );
+        assert!(systems.contains("Fedora"), "{systems}");
         assert_eq!(
             ssh.manifest.guard.as_ref().unwrap().port_param.as_deref(),
             Some("port")
@@ -373,6 +389,7 @@ mod tests {
             listens: Vec::new(),
             risk: None,
             service: None,
+            icon: None,
         };
         Module {
             manifest,

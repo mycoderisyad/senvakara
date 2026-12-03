@@ -1,0 +1,125 @@
+// The Actions section of a selected node (ADR-038): its state on its host as a word and a shape,
+// why, and its actions (Install or Apply, Start, Stop, Restart, Test) as lines of buttons packed
+// by Rust, with a sentence for each that cannot be used. Stop, Restart and Install ask first.
+
+import { Theme } from "../../../theme.slint";
+import { Button, Hint, StatusMark } from "../../../components/widgets.slint";
+import { Workflows } from "../model.slint";
+import { Section } from "parts.slint";
+
+export component ActionsSection inherits Section {
+    title: "Actions";
+    HorizontalLayout {
+        alignment: start;
+        StatusMark {
+            alignment: start;
+            tone: Workflows.action-state-tone;
+            text: Workflows.action-state;
+        }
+    }
+
+    if Workflows.action-detail != "": Hint {
+        text: Workflows.action-detail;
+    }
+
+    for line in Workflows.action-lines: HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-2;
+        for a in line.items: Button {
+            text: a.label;
+            kind: "secondary";
+            enabled: a.reason == "";
+            reason: a.reason;
+            clicked => {
+                Workflows.node-action(Workflows.selected, a.id);
+            }
+        }
+    }
+
+    for reason in Workflows.action-reasons: Hint {
+        text: reason;
+    }
+}
+
+// The System section of a selected SSH host node (ADR-035): what the read-only facts probe found,
+// when, and Refresh.
+export component SystemSection inherits Section {
+    title: "System";
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: Workflows.system-state;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
+
+        Button {
+            text: Workflows.system-busy ? "Checking..." : "Refresh";
+            kind: "ghost";
+            enabled: !Workflows.system-busy;
+            clicked => {
+                Workflows.system-refresh();
+            }
+        }
+    }
+
+    for row in Workflows.system-rows: HorizontalLayout {
+        spacing: Theme.space-2;
+        Text {
+            width: 112px;
+            text: row.label;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: row.value;
+            color: Theme.text;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// The hosts whose sudo password is remembered for 15 minutes of use (ADR-037), with Forget.
+export component SudoHostsSection inherits Section {
+    title: "Remembered sudo passwords";
+    Hint {
+        text: "Kept in memory only, for 15 minutes of use, and forgotten when you leave Workflows.";
+    }
+
+    for host in Workflows.sudo-hosts: HorizontalLayout {
+        spacing: Theme.space-2;
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: host.name;
+            color: Theme.text;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+
+        Button {
+            text: "Forget";
+            kind: "ghost";
+            accessible-label: "Forget the sudo password for " + host.name;
+            clicked => {
+                Workflows.sudo-forget(host.id);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        Button {
+            text: "Forget all";
+            clicked => {
+                Workflows.sudo-forget-all();
+            }
+        }
+    }
+}

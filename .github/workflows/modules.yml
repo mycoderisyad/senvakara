@@ -77,6 +77,12 @@ jobs:
             slug: ubuntu-22.04
           - system: "ubuntu:24.04"
             slug: ubuntu-24.04
+          # The RHEL family (ADR-035): Rocky 9 and a pinned Fedora release, built from
+          # tools/module-test/images/Dockerfile.rhel. Modules that do not list them are skipped.
+          - system: "rocky:9"
+            slug: rocky-9
+          - system: "fedora:44"
+            slug: fedora-44
     steps:
       - uses: actions/checkout@v4
       # Same toolchain as ci.yml; only the module_case example is built.

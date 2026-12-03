@@ -56,8 +56,8 @@ pub use layout::{auto_layout, Placed, LAYOUT_GAP_X, LAYOUT_GAP_Y, LAYOUT_LANE_GA
 pub use legacy::{from_recipe, RecipeStepIn};
 pub use load::{load_graph, load_graph_str, LoadError};
 pub use module::{
-    parse_os_release, valid_unit, BindKind, Category, Executor, Guard, Manifest, Module, ParamKind,
-    ParamSpec, Permission, Service, ServiceKind, APPS_DIR, DETAIL_KINDS, GUARD_SECS,
+    parse_os_release, valid_unit, BindKind, Category, Executor, Guard, IconKey, Manifest, Module,
+    ParamKind, ParamSpec, Permission, Service, ServiceKind, APPS_DIR, DETAIL_KINDS, GUARD_SECS,
     MAX_SCRIPT_LEN, SCRIPT_FILES,
 };
 pub use node_state::{

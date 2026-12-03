@@ -2,6 +2,7 @@ id = "monitoring.tcp_port"
 name = "TCP port"
 category = "monitoring"
 summary = "Checks from the host that a TCP port accepts a connection, then closes it again without sending anything. Installs nothing and needs no sudo."
+icon = "own:network"
 version = 1
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04"]

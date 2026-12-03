@@ -72,7 +72,8 @@ fn every_state_comes_from_facts_health_and_the_last_check() {
 
 #[test]
 fn a_host_outside_the_modules_systems_is_unsupported_before_any_check() {
-    let nginx = module("networking.nginx");
+    // Redis is not ported to the RHEL family (ADR-035).
+    let nginx = module("database.redis");
     let fedora = parse_facts(FEDORA);
     let (state, detail) = derive_state(
         Some(&fedora),

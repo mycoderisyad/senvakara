@@ -16,6 +16,7 @@ import { Launcher, LaunchItem } from "components/new-tab.slint";
 import { Settings } from "screens/settings.slint";
 import { GithubAccount, WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl } from "screens/workflows.slint";
 import { WfManageItem, WfTemplate, RenameDialog, TemplatesDialog } from "screens/workflows.slint";
+import { SudoDialog } from "screens/workflows/sudo-dialog.slint";
 import { HomeScreen, Nav } from "screens/home.slint";
 import { Confirm, ConfirmDialog } from "components/dialogs.slint";
 import { DeviceTools } from "components/device-panel.slint";
@@ -142,6 +143,9 @@ export component MainWindow inherits Window {
         if Workflows.dialog == "rename": RenameDialog { }
 
         if Workflows.dialog == "templates": TemplatesDialog { }
+
+        // node actions: the sudo password prompt (ADR-037).
+        if Workflows.dialog == "sudo": SudoDialog { }
 
         if Palette.open: PaletteOverlay { }
 

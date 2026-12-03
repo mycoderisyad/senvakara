@@ -149,6 +149,13 @@ in the docker group.
   `/etc/apt/sources.list.d/<vendor>.sources` with `Signed-By:`, written only when its text
   differs (so a second apply changes nothing). Pin the versions the vendor lets you pin
   (a major-version choice, an image tag), never `latest`.
+- dnf (Fedora and the RHEL family, `*.dnf.sh` variants): `export LC_ALL=C`, `dnf -y`, package checks with `rpm -q`
+  (never `dnf` in `check`). Vendor repositories are a `.repo` file in `/etc/yum.repos.d/` written only when its text
+  differs, with `gpgcheck=1`; the signing key is downloaded, its fingerprint compared with the one on the vendor's
+  page, then imported with `rpmkeys --import`, so dnf never asks. Scripts work with dnf 4 (RHEL family 9) and dnf5
+  (Fedora 41 and later): global options only (`--refresh`, `--cacheonly`, `-y`), `check-update` or `check-upgrade`
+  chosen by `dnf --version`. SELinux stays enforcing and is never switched; a script that needs a boolean or a port label
+  says so in its output instead of changing it. No script opens a firewall port.
 - Docker apps (category `app`): Docker Engine with the compose plugin must already be there
   (`runtime.docker`; `check.sh` exits 2 with that sentence otherwise). The app lives in
   `/opt/senvakara/apps/<id>/` (0755): `compose.yml` copied from `$SV_MODULE_DIR` (0644) and
@@ -159,6 +166,30 @@ in the docker group.
 - Scripts run with `set -euo pipefail`; messages are plain sentences, no colours.
 - Under `pipefail` a failing command inside `$(...)` ends the script silently. `sshd -T` can fail (for example before `/run/sshd` exists), so give it `|| true` or an explicit message when its output is only a hint (`networking.firewall` and `security.fail2ban` read the extra ports as `{ sshd -T 2>/dev/null || true; } | awk …`; the session's own port is always included).
 - Guarded modules (`rollback.sh`, ADR-031) are `security.ssh_hardening`, `networking.firewall` and `networking.tailscale`.
+  The guard picks `rollback.dnf.sh` on a dnf host like any other variant, and its arm, disarm and
+  undo scripts use only bash, coreutils, `find` and `systemd-run`/`systemctl`, so they are the same
+  on both families. On the RHEL family (WF-PROD-30):
+  - `security.ssh_hardening`: the drop-in `00-senvakara-hardening.conf` sorts before
+    `50-redhat.conf` (first value wins). A port move is refused while `sshd.socket` is active
+    (its port lives in the unit), when SELinux is on and `semanage` is missing, when SELinux
+    gives the port to another type, when firewalld is enabled but stopped, and when no firewalld
+    zone opens the session's port by port or service (a rich rule cannot be copied). Otherwise the
+    port is labelled `ssh_port_t` and opened (runtime and permanent) in every zone that opens the
+    session's port, all before sshd reloads; `rollback.dnf.sh` reloads sshd with the old files
+    first, then removes only the firewalld rules and the SELinux label it recorded in
+    `$SV_GUARD_DIR`.
+  - `networking.firewall`: firewalld, with the SSH ports and then the asked ports added to the
+    runtime and the permanent configuration of the default zone and every active zone (no
+    `--reload`, no `--runtime-to-permanent`, so runtime-only rules of fail2ban or Docker are
+    neither dropped nor saved). A default zone with target `ACCEPT` is refused, not changed. When
+    firewalld is stopped, SSH is first written into the saved zones with `firewall-offline-cmd`,
+    then the service starts. `rollback.dnf.sh` restores `/etc/firewalld` from its copy in
+    `$SV_GUARD_DIR` and the service's previous running and enabled state.
+- `security.fail2ban` on Rocky and AlmaLinux turns on CRB and EPEL (`epel-release` from the
+  distribution's own repository) as a visible step; RHEL itself is not listed, because EPEL there
+  needs a subscription-managed CRB repository. Its jail names the ban action:
+  `firewallcmd-rich-rules` while firewalld runs, `nftables-multiport` otherwise, so it never
+  installs firewalld.
 
 ## Tests
 

@@ -11,9 +11,14 @@
 //! JSON. `emit-all` checks every case (unknown keys, settings through
 //! `check_params` and the graph rules through `validate`) and fails on the
 //! first bad one; then it writes, per case, `<out>/<module id>/` with the
-//! script texts, the health batch, the secret block and `meta.env`, plus
-//! `<out>/app/` with the launchers copied out of the app's sources and
-//! `<out>/missing.txt` naming host modules that have no case.
+//! secret block, the module's files and `meta.env`, and, for each harness
+//! system the module's `os` list accepts, `<out>/<module id>/<system>/`
+//! (`debian-12`, `rocky-9`, ...) with the script texts and the health batch
+//! as the app would send them to a host of that system: the script
+//! `resolve_script` picks for the system's package manager, behind the
+//! `SV_HOST_*` lines the app adds. Plus `<out>/app/` with the launchers
+//! copied out of the app's sources and `<out>/missing.txt` naming host
+//! modules that have no case.
 //!
 //! Script heads are assembled with the crate's own `preamble`,
 //! `without_secrets`, `session_exports`, `source_exports`, `probe_head`,
@@ -30,8 +35,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use senvakara_workflow::{
-    batch_script, preamble, probe_head, secret_block, secret_refs, session_exports, shell_quote,
-    without_secrets, Catalog, Executor, Module, Session, AFTER_APPLY_WAIT_SECS,
+    batch_script, host_exports, preamble, probe_head, secret_block, secret_refs, session_exports,
+    shell_quote, without_secrets, Catalog, CheckedNode, Executor, HostFacts, Module,
+    PackageManager, Session, AFTER_APPLY_WAIT_SECS,
 };
 use serde_json::{json, Value};
 
@@ -256,41 +262,23 @@ fn emit(
             shell_quote(&layout.module_dir())
         )
     };
-    let session = layout.session();
     let guarded = module.manifest.guard.is_some();
-    for run in 1..=RUNS {
-        let unit = guarded.then(|| layout.guard_unit(run));
-        let guard_dir = unit
-            .as_ref()
-            .map(|u| format!("/var/lib/senvakara/guard/{u}"));
-        let head = format!(
-            "{settings}{source}{}{module_dir}",
-            session_exports(&session, guard_dir.as_deref())
-        );
-        let dir = out.join(format!("run{run}"));
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        for file in ["key.sh", "check.sh", "apply.sh", "rollback.sh"] {
-            if let Some(body) = script_text(case, module, file) {
-                write(&dir.join(file), &format!("{head}{body}"))?;
-            }
-        }
-    }
-    let remove_head = format!(
-        "{settings}{source}{}{module_dir}",
-        session_exports(&session, None)
-    );
-    if let Some(body) = script_text(case, module, "remove.sh") {
-        write(&out.join("remove.sh"), &format!("{remove_head}{body}"))?;
-    }
-    // As `wfrun/health.rs` `health_after` sends one probe to `bash -s`.
-    if let Some(body) = script_text(case, module, "health.sh") {
-        for (name, wait) in [
-            ("health-0.stdin", 0),
-            ("health-after.stdin", AFTER_APPLY_WAIT_SECS),
-        ] {
-            let head = probe_head(&node.params, wait);
-            write(&out.join(name), &batch_script(&[(&head, body)], wait))?;
-        }
+    let heads = Heads {
+        settings: &settings,
+        source: &source,
+        module_dir: &module_dir,
+    };
+    for (os_id, os_version, pkg) in SYSTEMS
+        .iter()
+        .filter(|(id, v, _)| module.manifest.supports_os(id, v))
+    {
+        let system = System {
+            os_id,
+            os_version,
+            pkg: *pkg,
+        };
+        let dir = out.join(system.slug());
+        emit_system(case, module, &node, layout, &heads, &system, &dir)?;
     }
     for (name, text) in &extra {
         write(&out.join("files").join(name), text)?;
@@ -316,12 +304,13 @@ fn emit(
     let words = |items: &[String]| shell_quote(&items.join(" "));
     let supported: Vec<String> = SYSTEMS
         .iter()
-        .filter(|(id, v)| module.manifest.supports_os(id, v))
-        .map(|(id, v)| format!("{id}:{v}"))
+        .filter(|(id, v, _)| module.manifest.supports_os(id, v))
+        .map(|(id, v, _)| format!("{id}:{v}"))
         .collect();
+    // A variant needs its base file, so the base names say which scripts exist.
     let scripts: Vec<String> = ["key", "check", "apply", "health", "remove", "rollback"]
         .iter()
-        .filter(|s| script_text(case, module, &format!("{s}.sh")).is_some())
+        .filter(|s| script_text(case, module, &format!("{s}.sh"), PackageManager::Apt).is_some())
         .map(|s| s.to_string())
         .collect();
     let needs: Vec<String> = case.needs.iter().map(|n| need_id(n)).collect();
@@ -369,6 +358,98 @@ fn emit(
     set("NEEDS", words(&needs));
     set("NOTES", shell_quote(&case.notes));
     write(&out.join("meta.env"), &meta)
+}
+
+/// The settings, source and module-folder lines every script of a node gets.
+struct Heads<'a> {
+    settings: &'a str,
+    source: &'a str,
+    module_dir: &'a str,
+}
+
+/// A harness system: what `facts.sh` would report for its container.
+struct System<'a> {
+    os_id: &'a str,
+    os_version: &'a str,
+    pkg: PackageManager,
+}
+
+impl System<'_> {
+    /// The folder name and the image tag suffix: `debian-12`, `rocky-9`.
+    fn slug(&self) -> String {
+        format!("{}-{}", self.os_id, self.os_version)
+    }
+
+    /// The `SV_HOST_*` lines the app puts in every script head
+    /// (`wfrun/remote/node.rs`, `wfrun/remove.rs`, `wfrun/health.rs`).
+    fn exports(&self) -> String {
+        let facts = HostFacts {
+            os_id: Some(self.os_id.into()),
+            os_version: Some(self.os_version.into()),
+            pkg: Some(self.pkg),
+            init: Some("systemd".into()),
+            ..HostFacts::default()
+        };
+        host_exports(Some(&facts))
+    }
+}
+
+/// The scripts and health batches of one case for one system, in `dir`.
+fn emit_system(
+    case: &Case,
+    module: &Module,
+    node: &CheckedNode,
+    layout: &Layout,
+    heads: &Heads<'_>,
+    system: &System<'_>,
+    dir: &Path,
+) -> Result<(), String> {
+    let session = layout.session();
+    let guarded = module.manifest.guard.is_some();
+    let host = system.exports();
+    let text = |file: &str| script_text(case, module, file, system.pkg);
+    for run in 1..=RUNS {
+        let unit = guarded.then(|| layout.guard_unit(run));
+        let guard_dir = unit
+            .as_ref()
+            .map(|u| format!("/var/lib/senvakara/guard/{u}"));
+        let head = format!(
+            "{}{}{}{host}{}",
+            heads.settings,
+            heads.source,
+            session_exports(&session, guard_dir.as_deref()),
+            heads.module_dir
+        );
+        let run_dir = dir.join(format!("run{run}"));
+        std::fs::create_dir_all(&run_dir).map_err(|e| e.to_string())?;
+        for file in ["key.sh", "check.sh", "apply.sh", "rollback.sh"] {
+            if let Some(body) = text(file) {
+                write(&run_dir.join(file), &format!("{head}{body}"))?;
+            }
+        }
+    }
+    let remove_head = format!(
+        "{}{}{}{host}{}",
+        heads.settings,
+        heads.source,
+        session_exports(&session, None),
+        heads.module_dir
+    );
+    if let Some(body) = text("remove.sh") {
+        write(&dir.join("remove.sh"), &format!("{remove_head}{body}"))?;
+    }
+    // As `wfrun/health.rs` `health_after` sends one probe to `bash -s`: the
+    // system lines first, then the settings and the wait.
+    if let Some(body) = text("health.sh") {
+        for (name, wait) in [
+            ("health-0.stdin", 0),
+            ("health-after.stdin", AFTER_APPLY_WAIT_SECS),
+        ] {
+            let head = format!("{host}{}", probe_head(&node.params, wait));
+            write(&dir.join(name), &batch_script(&[(&head, &body)], wait))?;
+        }
+    }
+    Ok(())
 }
 
 /// A fresh marker token for the secret block, like the app's UUID.

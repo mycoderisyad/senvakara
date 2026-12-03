@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use senvakara_app::workflow::{covers, Plan, RunMode as Schedule};
+use senvakara_app::workflow::{covers, NodeAction, Plan, RunMode as Schedule};
 use senvakara_app::RunMode;
 
 /// What the user asked to run.
@@ -30,6 +30,8 @@ pub enum Mode {
     Node,
     FromHere,
     Retry,
+    /// A node action (ADR-038): Install, Start, Stop, Restart or Test of one node.
+    Action(NodeAction),
 }
 
 impl Mode {
@@ -41,6 +43,16 @@ impl Mode {
             Mode::Node => "Node",
             Mode::FromHere => "From here",
             Mode::Retry => "Retry",
+            Mode::Action(_) => "Action",
+        }
+    }
+
+    /// What the run bar starts with: the mode's word, and for a node action its name
+    /// ("Action · Stop").
+    pub fn label(self) -> String {
+        match self {
+            Mode::Action(action) => format!("Action · {}", action_word(action)),
+            mode => mode.word().to_string(),
         }
     }
 
@@ -51,9 +63,20 @@ impl Mode {
             "node" => Mode::Node.word(),
             "from_here" => Mode::FromHere.word(),
             "retry" => Mode::Retry.word(),
-            "action" => "Remove",
+            "action" => Mode::Action(NodeAction::Test).word(),
             _ => Mode::Run.word(),
         }
+    }
+}
+
+/// The name of a node action as the run bar and the run tab say it.
+pub fn action_word(action: NodeAction) -> &'static str {
+    match action {
+        NodeAction::Install => "Install",
+        NodeAction::Start => "Start",
+        NodeAction::Stop => "Stop",
+        NodeAction::Restart => "Restart",
+        NodeAction::Test => "Test",
     }
 }
 
@@ -143,8 +166,16 @@ mod tests {
     fn a_stored_run_mode_reads_as_the_run_bar_word() {
         assert_eq!(Mode::of_stored("dry_run"), "Check only");
         assert_eq!(Mode::of_stored("from_here"), "From here");
-        assert_eq!(Mode::of_stored("action"), "Remove");
+        // Removes and node actions are both one-step runs of mode "action".
+        assert_eq!(Mode::of_stored("action"), "Action");
         assert_eq!(Mode::of_stored("full"), "Run");
         assert_eq!(Mode::of_stored("something new"), "Run");
+    }
+
+    #[test]
+    fn a_node_action_names_itself_in_the_run_bar() {
+        assert_eq!(Mode::Action(NodeAction::Stop).label(), "Action · Stop");
+        assert_eq!(Mode::Action(NodeAction::Install).word(), "Action");
+        assert_eq!(Mode::Check.label(), "Check only");
     }
 }

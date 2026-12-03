@@ -8,6 +8,7 @@ use senvakara_app::{Catalog, Workflow};
 
 use super::Machines;
 use crate::workflows::geometry::{node_rect, View};
+use crate::workflows::icons;
 use crate::workflows::review::{card_state, pending, review_rows};
 use crate::WfNode;
 
@@ -92,6 +93,8 @@ pub fn node_row(
         ("idle", "Not run yet".into())
     };
     let r = node_rect(view, node.x, node.y);
+    // node icons (WF-PROD-32): a module the catalog does not know keeps the old icon by kind.
+    let glyph = module.map(|m| icons::image(icons::resolve(&m.manifest)));
     WfNode {
         id: node.id.clone().into(),
         title: title_of(node, catalog).into(),
@@ -119,6 +122,9 @@ pub fn node_row(
             && !node.scripts.is_empty()
             && !unreviewed,
         review,
+        // node icons (WF-PROD-32)
+        has_glyph: glyph.is_some(),
+        glyph: glyph.unwrap_or_default(),
     }
 }
 

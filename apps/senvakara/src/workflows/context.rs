@@ -8,7 +8,9 @@ use std::rc::Rc;
 use super::geometry::node_rect;
 use super::groups::{self, TITLE_H};
 use super::hit::nearest_edge;
-use super::menu::{action, items, Action, Facts, Target, NOT_A_STEP, NOT_READY, RUN_GOING};
+use super::menu::{
+    action, items, with_node_actions, Action, Facts, Target, NOT_A_STEP, NOT_READY, RUN_GOING,
+};
 use super::scope::Scope;
 use super::view::{edge_ends, title_of};
 use crate::{App, WfMenuItem};
@@ -70,7 +72,13 @@ impl App {
             return false;
         };
         let facts = self.workflows_menu_facts();
-        let rows: Vec<WfMenuItem> = items(target, &facts)
+        let mut list = items(target, &facts);
+        // node actions (ADR-038): the node's own actions after its run items.
+        if target == Target::Node {
+            let node = self.workflows_selected();
+            list = with_node_actions(list, self.workflows_menu_actions(&node));
+        }
+        let rows: Vec<WfMenuItem> = list
             .into_iter()
             .map(|item| WfMenuItem {
                 id: item.id.into(),
@@ -207,6 +215,13 @@ impl App {
             Action::ShowLog => {
                 let node = self.workflows_selected();
                 self.workflows_show_log(&node);
+            }
+            Action::Node(node_action) => {
+                let node = self.workflows_selected();
+                if !node.is_empty() {
+                    let id = super::node_state::action_id(node_action);
+                    self.workflows_node_action(&node, id);
+                }
             }
             Action::UsesService(on) => {
                 let edge = self

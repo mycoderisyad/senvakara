@@ -20,7 +20,9 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use senvakara_app::{FlowEvent, RunEvent, RunRequest, Sink, WorkflowRemoveRequest};
+use senvakara_app::{
+    FlowEvent, NodeActionRequest, RunEvent, RunRequest, Sink, WorkflowRemoveRequest,
+};
 use slint::{Model, SharedString, VecModel};
 
 use crate::RunStep;
@@ -36,6 +38,9 @@ pub enum Job {
     Execute(RunRequest),
     /// One node's remove script, after the user confirmed it.
     WorkflowRemove(WorkflowRemoveRequest),
+    // node actions
+    /// One node action (ADR-038): a one-step run with typed events.
+    NodeAction(NodeActionRequest),
 }
 
 /// What the tab shows above its steps.
@@ -123,6 +128,8 @@ pub struct RunPane {
     workflow_id: Option<String>,
     /// A dry run: steps say what they found instead of Done.
     dry: bool,
+    /// The run can offer Retry failed (not a node action or a remove).
+    retry: bool,
     live: RefCell<Option<LiveBatch>>,
     /// The run ended and the Workflows section has not been told yet.
     ended: Cell<bool>,
@@ -148,7 +155,10 @@ impl RunPane {
                 request.mode == senvakara_app::RunMode::DryRun,
             ),
             Job::WorkflowRemove(_) => (None, false),
+            Job::NodeAction(request) => (Some(request.workflow_id.clone()), false),
         };
+        // Retry failed would run a node action's node again as an apply.
+        let retry = matches!(job, Job::Execute(_));
         let rows: Vec<RunStep> = steps
             .iter()
             .enumerate()
@@ -179,6 +189,14 @@ impl RunPane {
                             true
                         });
                         backend.workflow_remove(request, sink).await
+                    }
+                    Job::NodeAction(request) => {
+                        let feed = shared.clone();
+                        let sink: Sink<RunEvent> = Arc::new(move |event| {
+                            feed.push(Signal::Typed(event));
+                            true
+                        });
+                        backend.workflow_node_action(request, sink).await
                     }
                 };
                 shared.push(match started {
@@ -214,6 +232,7 @@ impl RunPane {
             cancelling: Cell::new(false),
             workflow_id,
             dry,
+            retry,
             live: RefCell::new(live),
             ended: Cell::new(false),
             past: None,
@@ -400,6 +419,7 @@ impl RunPane {
     fn offers_retry(&self) -> bool {
         let failed = self.steps.iter().any(|s| s.state == "failed");
         self.workflow_id.is_some()
+            && self.retry
             && !self.dry
             && !self.running()
             && self.run_id.borrow().is_some()

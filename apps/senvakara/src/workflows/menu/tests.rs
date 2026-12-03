@@ -248,3 +248,27 @@ fn a_node_that_cannot_run_or_has_no_log_says_why() {
         .label
         .contains("only this one"));
 }
+
+// node actions (ADR-038)
+#[test]
+fn a_node_menu_lists_its_actions_after_the_run_items_with_their_reasons() {
+    let base = items(Target::Node, &Facts::default());
+    let rows = vec![
+        ("node-start".to_string(), "Start".to_string(), None),
+        (
+            "node-stop".to_string(),
+            "Stop".to_string(),
+            Some("It is not running.".to_string()),
+        ),
+    ];
+    let all = with_node_actions(base.clone(), node_action_items(&rows));
+    let ids: Vec<&str> = all.iter().map(|i| i.id.as_str()).collect();
+    let log = ids.iter().position(|i| *i == "show-log").unwrap();
+    assert_eq!(&ids[log + 1..log + 3], ["node-start", "node-stop"]);
+    assert_eq!(all.len(), base.len() + 2);
+    let stop = &all[log + 2];
+    assert!(!stop.enabled && stop.reason == "It is not running.");
+    assert!(all[log + 1].divider);
+    assert_eq!(action("node-stop"), Some(Action::Node(NodeAction::Stop)));
+    assert_eq!(action("node-purge"), None);
+}

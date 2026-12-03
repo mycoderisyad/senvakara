@@ -1,10 +1,11 @@
 id = "networking.firewall"
-name = "Firewall (ufw)"
+name = "Firewall"
 category = "networking"
-summary = "Turns on ufw: incoming connections denied by default, outgoing allowed. The SSH port in use is allowed before the firewall starts. Guarded: the host undoes it by itself unless Senvakara signs in again afterwards."
-version = 3
+icon = "own:firewall"
+summary = "Turns on the host firewall (ufw on Debian and Ubuntu, firewalld on Fedora, Rocky, AlmaLinux and RHEL): incoming connections are refused unless allowed, outgoing ones are allowed. Every SSH port in use is allowed before the firewall starts. Guarded: the host undoes it by itself unless Senvakara signs in again afterwards."
+version = 4
 executor = "ssh_script"
-os = ["debian>=12", "ubuntu>=22.04"]
+os = ["debian>=12", "ubuntu>=22.04", "fedora>=41", "rocky>=9", "almalinux>=9", "rhel>=9"]
 needs = ["root", "install", "network"]
 timeout_secs = 600
 docs_url = "https://manpages.debian.org/bookworm/ufw/ufw.8.en.html"
@@ -16,4 +17,4 @@ rollback_secs = 180
 name = "allow"
 label = "Also allow (ports)"
 kind = "port_list"
-help = "For example 80/tcp, 443/tcp for a web server. SSH is always allowed. Note that Docker publishes container ports past ufw."
+help = "For example 80/tcp, 443/tcp for a web server; a port without /tcp or /udp means both. SSH is always allowed. Note that Docker publishes container ports past ufw."

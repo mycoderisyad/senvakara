@@ -112,17 +112,50 @@ pub fn run_shape(graph: &Workflow) -> String {
 /// A card's status line: (tone, words).
 pub type Line = (String, String);
 
-/// The one status line a card shows: the first of the live run (a dry run's verdicts included),
-/// "Review script" or "Needs setup", the monitor's health, the result of the last recorded run,
-/// else the card's own state.
-pub fn status_line(
-    live: Option<Line>,
-    review: Option<Line>,
-    monitor: Option<Line>,
-    last_run: Option<Line>,
-    own: Line,
-) -> Line {
-    live.or(review).or(monitor).or(last_run).unwrap_or(own)
+/// Where a card's status line can come from, the most important first (WF-PROD-22, ADR-038).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Sources {
+    /// The latest run of the workflow (or node action) while it goes, and its result until the
+    /// node's state is read again ([`run_word_holds`]).
+    pub live: Option<Line>,
+    /// What the last dry run found for the node, until the next run.
+    pub dry: Option<Line>,
+    /// "Review script" or "Needs setup".
+    pub review: Option<Line>,
+    /// The node's state on its host (`node_state.rs`), or a repository's CI word.
+    pub state: Option<Line>,
+    /// How its step ended in the last recorded run.
+    pub last_run: Option<Line>,
+}
+
+/// The one status line a card shows: the first of [`Sources`] that says something, else the
+/// card's own state.
+pub fn status_line(sources: Sources, own: Line) -> Line {
+    sources
+        .live
+        .or(sources.dry)
+        .or(sources.review)
+        .or(sources.state)
+        .or(sources.last_run)
+        .unwrap_or(own)
+}
+
+/// Whether the latest run's word still leads a card: while the run goes, for a dry run's
+/// verdicts, and for a finished run or action until the node's state is read after its end
+/// (`ended_ms` and `state_ms` in milliseconds since the Unix epoch).
+pub fn run_word_holds(
+    active: bool,
+    dry: bool,
+    ended_ms: Option<u64>,
+    state_ms: Option<u64>,
+) -> bool {
+    if active || dry {
+        return true;
+    }
+    match (ended_ms, state_ms) {
+        (Some(ended), Some(state)) => state < ended,
+        _ => true,
+    }
 }
 
 /// The latest run of one workflow.
@@ -352,6 +385,25 @@ impl RunLive {
             }
         }
         counts
+    }
+
+    /// When the run ended, in milliseconds since the Unix epoch.
+    pub fn ended_at(&self) -> Option<u64> {
+        self.ended_ms
+    }
+
+    /// The node of step `ordinal`.
+    pub fn step_node(&self, ordinal: usize) -> Option<String> {
+        self.steps.get(ordinal).map(|s| s.node_id.clone())
+    }
+
+    /// The nodes whose step failed because sudo did not accept the password.
+    pub fn sudo_failed(&self) -> Vec<String> {
+        self.steps
+            .iter()
+            .filter(|s| s.status == StepStatus::Failed && s.failure == Some(FailureKind::SudoAuth))
+            .map(|s| s.node_id.clone())
+            .collect()
     }
 
     /// How long the whole run took, once it is over.
