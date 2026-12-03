@@ -8,6 +8,7 @@ import { Section } from "parts.slint";
 export component WatchSection inherits Section {
     title: "Watch";
     CheckBox {
+        wrap: true;
         text: Workflows.watch-label;
         checked: Workflows.watch-on;
         toggled(on) => {

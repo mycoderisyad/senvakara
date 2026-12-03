@@ -7,6 +7,9 @@ import { Theme } from "../../theme.slint";
 export component StatusMark inherits HorizontalLayout {
     in property <string> tone;
     in property <string> text;
+    // The word is never cut: the mark keeps its whole width, and a row that is short of room
+    // takes it from something else. Without it the word ends in an ellipsis when room is short.
+    in property <bool> whole;
     private property <color> ink: tone == "live" ? Theme.success : tone == "attention" ? Theme.warning : tone == "busy" ? Theme.info : Theme.text-faint;
 
     spacing: 6px;
@@ -30,7 +33,7 @@ export component StatusMark inherits HorizontalLayout {
         text: root.text;
         color: root.tone == "idle" ? Theme.text-muted : root.ink;
         font-size: Theme.text-small;
-        overflow: elide;
+        overflow: root.whole ? clip : elide;
     }
 }
 

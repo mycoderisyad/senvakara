@@ -265,6 +265,12 @@ impl Scheduler {
     }
 }
 
+/// For each step of `plan` (same index), whether a run in `mode` covers it:
+/// what preflight checks before such a run.
+pub fn covers(plan: &Plan, mode: &RunMode) -> Vec<bool> {
+    select(plan, mode)
+}
+
 /// For each step, whether the mode covers it.
 fn select(plan: &Plan, mode: &RunMode) -> Vec<bool> {
     let mut on = vec![false; plan.steps.len()];

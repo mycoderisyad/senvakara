@@ -69,6 +69,10 @@ export global Theme {
     // The sidebar collapsed to its icons: one `row` square between the sidebar's paddings.
     out property <length> sidebar-rail: 56px;
     out property <length> inspector-width: 352px;
+    // The narrowest page the Workflows toolbar can be laid out in, with every step of
+    // `WorkflowsPage` taken (about 854 px of minimums plus a margin). The window's minimum width
+    // is this plus the sidebar while that page is open (`main.slint`).
+    out property <length> workflows-room: 868px;
     out property <length> radius: 10px;
     out property <length> radius-small: 6px;
     out property <length> radius-card: 14px;

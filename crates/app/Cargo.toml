@@ -38,4 +38,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "test-util"] }
 # Keychain and sign-in tests generate throw-away SSH keys. Same pin and
 # features as crates/adapters-ssh (ADR-016), so nothing extra is built.
 russh = { version = "=0.65.2", default-features = false, features = ["ring", "flate2", "rsa"] }
+# The fake host of the runner tests (WF-PROD-08) serves SFTP. Same pin as
+# crates/adapters-ssh, already in the tree; Apache-2.0.
+russh-sftp = "=3.0.1"
 rand = { version = "0.10", features = ["thread_rng"] }

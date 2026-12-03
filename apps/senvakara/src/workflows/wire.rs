@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use super::scope::Scope;
 use crate::{App, WfCanvas, Workflows};
 
 impl App {
@@ -69,7 +70,7 @@ impl App {
             .workflows_link_service(&from, &to, on));
         wire!(on_set_permission, |app, which, on| app
             .workflows_set_permission(&which, on));
-        wire!(on_run, |app| app.workflows_run_ask());
+        wire!(on_run, |app| app.workflows_launch(Scope::Full));
         wire!(on_sudo_edited, |app, text| app.workflows_sudo(&text));
         wire!(on_posture_refresh, |app| app.workflows_posture_refresh());
         wire!(on_posture_fix, |app, control| app
@@ -112,6 +113,15 @@ impl App {
             .workflows_frame_color(&id, color));
         wire!(on_pick_frame, |app, id| app.workflows_pick_frame(&id));
         // end of canvas menu and frames
+        // runs (WF-PROD-21, -22, -23)
+        wire!(on_check, |app| app.workflows_launch(Scope::Check));
+        wire!(on_bar_cancel, |app| app.workflows_bar_cancel());
+        wire!(on_bar_open_log, |app| app.workflows_bar_open_log());
+        wire!(on_bar_retry, |app| app.workflows_bar_retry());
+        wire!(on_bar_run_changes, |app| app.workflows_launch(Scope::Full));
+        wire!(on_bar_dismiss, |app| app.workflows_bar_dismiss());
+        wire!(on_open_run, |app, index| app.workflows_open_run(index));
+        wire!(on_check_picked, |app, node| app.workflows_select(&node));
     }
 
     /// Connects the callbacks of the `WfCanvas` global: the card drag (WF-PROD-10).

@@ -121,6 +121,9 @@ mod tests {
             docs_url: None,
             guard: None,
             source: None,
+            min_memory_mb: None,
+            listens: Vec::new(),
+            risk: None,
         };
         let module = |executor, files: &[(&str, &str)]| Module {
             manifest: manifest(executor),
@@ -315,6 +318,9 @@ mod tests {
             docs_url: None,
             guard: None,
             source: None,
+            min_memory_mb: None,
+            listens: Vec::new(),
+            risk: None,
         };
         Module {
             manifest,

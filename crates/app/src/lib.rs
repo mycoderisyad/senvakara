@@ -41,6 +41,7 @@ pub mod sink;
 pub mod state;
 pub mod terminal;
 mod wfapi;
+mod wfhistory;
 mod wfportable;
 pub mod wfrun;
 pub mod workflows;
@@ -65,9 +66,11 @@ pub use shells::LocalShell;
 pub use sink::Sink;
 pub use state::{ActivePath, AppState, CmdResult};
 pub use terminal::ShellRequest;
+pub use wfhistory::{LogChunk, RunDetailView, RunStepView, RunSummary, MAX_LOG_CHUNK};
 pub use wfportable::{ExportedWorkflow, ImportedWorkflow, TemplateAdded};
 pub use wfrun::{
-    RunEvent, RunMode, RunRequest, RunStatus, StepStatus, WorkflowRemoveRequest, WorkflowRunRequest,
+    DryVerdict, PreflightRequest, RunEvent, RunMode, RunRequest, RunStatus, StepStatus,
+    WorkflowRemoveRequest, WorkflowRunRequest,
 };
 pub use workflows::{catalog, workflow_problems, WorkflowView};
 
@@ -87,7 +90,10 @@ pub use senvakara_storage::{
 };
 /// The workflow graph model, for front ends that edit graphs.
 pub use senvakara_workflow as workflow;
-pub use senvakara_workflow::{Catalog, Problem as WorkflowProblem, Workflow};
+pub use senvakara_workflow::{
+    Catalog, Level as PreflightLevel, NodeRisk, PreflightItem, PreflightReport,
+    Problem as WorkflowProblem, Risk, RiskNote, Workflow,
+};
 
 use anyhow::Context;
 use std::future::Future;

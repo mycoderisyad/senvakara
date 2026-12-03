@@ -131,15 +131,18 @@ export component AccountBlock inherits VerticalLayout {
         if GithubAccount.can-install: Hint {
             text: GithubAccount.install-note;
         }
-        HorizontalLayout {
-            spacing: Theme.space-2;
+        // One row each: side by side the two need 296 px, and a card in the panel has 288.
+        if GithubAccount.can-install: HorizontalLayout {
             alignment: start;
-            if GithubAccount.can-install: Button {
+            Button {
                 text: "Install on repositories...";
                 clicked => {
                     GithubAccount.install();
                 }
             }
+        }
+        HorizontalLayout {
+            alignment: start;
             Button {
                 text: "Sign out...";
                 kind: "ghost";

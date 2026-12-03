@@ -90,6 +90,22 @@ export struct WfRun {
     tone: string,
     state-text: string,
     result: string,
+    // "Run" | "Check only" | "Node" | "From here" | "Retry" | "Remove"
+    mode: string,
+    // "4.2 s"; "" while it runs.
+    duration: string,
+}
+
+// A preflight finding that stops a run (WF-PROD-23), in "Before this can run".
+export struct WfCheck {
+    // "attention" | "idle", with its word ("Blocks the run").
+    tone: string,
+    word: string,
+    // The node or host it is about, or "This workflow".
+    place: string,
+    text: string,
+    // The node it is about: picking the row selects it. "" when none.
+    node: string,
 }
 
 // One control of a host's security posture (plan WF §5), with the evidence it was judged on.
@@ -345,6 +361,31 @@ export global Workflows {
     in property <bool> needs-sudo;
     // What is typed in that field; cleared when a run starts.
     in-out property <string> sudo-text;
+    // A preflight asked for the sudo password: the field takes the focus and sets it back.
+    in-out property <bool> sudo-focus;
+    // Why Check only cannot be pressed ("" when it can).
+    in property <string> check-reason;
+    // The preflight that is going: "" | "run" | "check". That button reads "Checking…"; both wait.
+    in property <string> checking;
+    // What stops the run that was asked for, from its preflight.
+    in property <[WfCheck]> blockers;
+
+    // The run bar under the canvas (WF-PROD-22), while a run of this workflow is going or after.
+    in property <bool> bar-shown;
+    // "Run" | "Check only" | "Node" | "From here" | "Retry"
+    in property <string> bar-mode;
+    in property <string> bar-tone;
+    // "Running" | "Done in 4.2 s" | "Failed" | "Checked in 3.1 s" | "Outdated check" ...
+    in property <string> bar-state;
+    // "3 of 5 steps"
+    in property <string> bar-count;
+    // A dry run's findings ("3 would change · 5 up to date"), or why the run did not start.
+    in property <string> bar-summary;
+    // Going: Cancel is shown; cancelling: it reads "Cancelling…" until the engine confirms.
+    in property <bool> bar-active;
+    in property <bool> bar-cancelling;
+    in property <bool> bar-can-retry;
+    in property <bool> bar-can-run-changes;
 
     callback pick(index: int);
     callback create();
@@ -397,7 +438,19 @@ export global Workflows {
     callback link-service(from: string, to: string, on: bool);
     callback set-permission(which: string, on: bool);
     callback run();
+    // Check only: the read-only checks of every step (a dry run).
+    callback check();
     callback sudo-edited(text: string);
+    // The run bar's buttons.
+    callback bar-cancel();
+    callback bar-open-log();
+    callback bar-retry();
+    callback bar-run-changes();
+    callback bar-dismiss();
+    // A row of Recent runs: that run in a tab, read-only when it is over.
+    callback open-run(index: int);
+    // A row of "Before this can run" about a node: that node is selected.
+    callback check-picked(node: string);
     // Runs the read-only security check on the selected host now.
     callback posture-refresh();
     // Adds the module that sets this control right, connected to the selected host.

@@ -57,6 +57,7 @@ export component SecuritySection inherits Section {
             text: Workflows.security-score;
             color: Theme.text;
             font-weight: Theme.weight-strong;
+            overflow: elide;
         }
         Button {
             text: Workflows.security-busy ? "Checking..." : "Refresh";

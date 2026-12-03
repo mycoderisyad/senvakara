@@ -33,6 +33,30 @@ other platforms, and no third-party logo or branding ships with a module.
 - Engine names (`SV_SESSION_*`, `SV_GUARD_*`, `SV_MODULE_DIR`, `SV_HEALTH_WAIT`,
   `SV_SOURCE_*`, `SV_DEPLOY_KEY`) cannot be parameter names.
 
+## Preflight, risk and dry run (WF-PROD-21, -23, -24)
+
+- Optional manifest fields: `min_memory_mb` (1 to 1048576; preflight warns when the host has
+  less memory), `listens = ["<setting>"]` (names of `port` or `port_list` settings, each once;
+  preflight warns when one of those TCP ports is already in use on the host) and
+  `risk = "low" | "medium" | "high"` (replaces the risk class the app derives from the guard,
+  `needs` and user scripts; the reasons it shows stay). No bundled module sets them yet.
+- A dry run uploads and runs only `check.sh`, prepared like a real step (run folder, system
+  check, sudo when the module needs root, module files, secrets on stdin), and reports exit 10
+  as "will change" and exit 0 as "up to date" with the check's last line. `check.sh` therefore
+  must stay strictly read-only: it is the one script a user may run on a host to preview.
+  `key.sh`, `apply.sh`, `rollback.sh` and `health.sh` never run in a dry run.
+
+## Masking secrets in output (ADR-033, WF-PROD-25)
+
+A `secret` value is masked as `[secret]` in the run tab and the step log as typed, line by
+line, and in its derived forms: base64 (standard and URL-safe, with and without padding, and
+the stable inner part at byte offsets 0, 1 and 2 of a longer encoded text), percent-encoded
+(upper and lower hex, space as `%20` and `+`), hex (lower and upper) and JSON-escaped. A value
+shorter than 4 characters is **not** masked, and a derived form shorter than 6 characters is
+dropped, because either would blank out ordinary text. Other encodings (gzip, other
+alphabets, a value split by the script itself) are not caught: scripts still must never print
+a secret.
+
 ## GitHub and deploy (ADR-032)
 
 Category `integration` holds nodes that Senvakara itself carries out from this PC. The

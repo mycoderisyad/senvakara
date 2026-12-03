@@ -6,7 +6,7 @@
 
 use crate::flow::FlowEvent;
 use senvakara_workflow::FailureKind;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Where a step stands. The names are the ones stored in `workflow_steps`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -30,6 +30,57 @@ impl StepStatus {
             Self::Skipped => "skipped",
             Self::Cancelled => "cancelled",
         }
+    }
+}
+
+/// What a dry run found for one step (ADR-036): the answer of its read-only
+/// `check.sh`, or why there was none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DryVerdict {
+    /// `check.sh` exited 10: a real run would change something.
+    WillChange,
+    /// `check.sh` exited 0: nothing to do.
+    UpToDate,
+    /// The module does not support the host's system.
+    Unsupported,
+    /// Nothing tells: no `check.sh`, a custom script without a check, or a
+    /// step that is not checked in a dry run (phone, GitHub, wait). The
+    /// step's detail says which.
+    Unknown,
+}
+
+impl DryVerdict {
+    /// The stored name; the same as the JSON form.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::WillChange => "will_change",
+            Self::UpToDate => "up_to_date",
+            Self::Unsupported => "unsupported",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// The words a run tab shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::WillChange => "Will change",
+            Self::UpToDate => "Up to date",
+            Self::Unsupported => "Unsupported",
+            Self::Unknown => "Unknown",
+        }
+    }
+
+    /// The verdict stored under `name`, if it is one.
+    pub fn parse(name: &str) -> Option<Self> {
+        [
+            Self::WillChange,
+            Self::UpToDate,
+            Self::Unsupported,
+            Self::Unknown,
+        ]
+        .into_iter()
+        .find(|v| v.as_str() == name)
     }
 }
 
@@ -77,6 +128,10 @@ pub enum RunEvent {
         detail: Option<String>,
         /// What the user can do about this failure, as a sentence.
         next_step: Option<String>,
+        /// In a dry run, what the check of a step that ended found. A dry
+        /// run reports a finished check as `Succeeded` whatever it found;
+        /// `Failed` means the check itself failed (`failure_kind` says how).
+        verdict: Option<DryVerdict>,
     },
     /// A line of output or a remark, already masked. `ordinal` and `node_id`
     /// are `None` for lines about the run as a whole (cleaning up).
@@ -158,6 +213,7 @@ mod tests {
             failure_kind: Some(FailureKind::Exit),
             detail: detail.map(String::from),
             next_step: Some("x".into()),
+            verdict: None,
         }
     }
 
@@ -208,6 +264,22 @@ mod tests {
                 "{flow:?}"
             );
         }
+    }
+
+    #[test]
+    fn dry_verdicts_have_stable_names() {
+        for verdict in [
+            DryVerdict::WillChange,
+            DryVerdict::UpToDate,
+            DryVerdict::Unsupported,
+            DryVerdict::Unknown,
+        ] {
+            let json = serde_json::to_string(&verdict).unwrap();
+            assert_eq!(json, format!("\"{}\"", verdict.as_str()));
+            assert_eq!(DryVerdict::parse(verdict.as_str()), Some(verdict));
+            assert!(!verdict.label().is_empty());
+        }
+        assert_eq!(DryVerdict::parse("applied"), None);
     }
 
     #[test]

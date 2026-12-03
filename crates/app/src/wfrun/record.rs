@@ -15,9 +15,18 @@ const KEEP_RUNS: usize = 200;
 /// Runs younger than this many days are kept, however many there are.
 const KEEP_DAYS: u32 = 90;
 
+/// Which script variant ran; package-manager variants (ADR-035) do not
+/// exist yet.
+const SCRIPT_VARIANT: &str = "base";
+
 /// SHA-256 of a graph's JSON text, lowercase hex.
 pub(super) fn graph_sha256(graph: &serde_json::Value) -> String {
-    Sha256::digest(graph.to_string().as_bytes())
+    text_sha256(&graph.to_string())
+}
+
+/// SHA-256 of `text`, lowercase hex.
+pub(super) fn text_sha256(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
@@ -60,13 +69,27 @@ impl StepFacts {
             changed,
             failure_kind,
             detail,
+            verdict,
             ..
         } = event
         else {
             return;
         };
         let ordinal = *ordinal;
-        let result = detail.as_ref().map(|d| serde_json::json!({ "detail": d }));
+        let result = match (detail, verdict) {
+            (None, None) => None,
+            (detail, verdict) => {
+                let mut result = serde_json::json!({});
+                if let Some(d) = detail {
+                    result["detail"] = serde_json::json!(d);
+                }
+                if let Some(v) = verdict {
+                    result["verdict"] = serde_json::json!(v.as_str());
+                }
+                Some(result)
+            }
+        };
+        let script = ctx.scripts.lock().unwrap().get(&ordinal).cloned();
         let db = ctx.app.state.db.lock().unwrap();
         let _ = db.set_step(&ctx.run_id, ordinal, status.as_str(), result.as_ref());
         let ended = matches!(
@@ -85,9 +108,9 @@ impl StepFacts {
             duration_ms: duration_ms.and_then(|d| i64::try_from(d).ok()),
             host_id: self.host_ids.get(ordinal).and_then(|h| h.as_deref()),
             module_version: self.module_versions.get(ordinal).copied().flatten(),
-            script_variant: None,
-            script_source: None,
-            script_sha256: None,
+            script_variant: script.as_ref().map(|_| SCRIPT_VARIANT),
+            script_source: script.as_ref().map(|s| s.source),
+            script_sha256: script.as_ref().map(|s| s.sha256.as_str()),
         };
         if let Err(e) = db.record_step_outcome(&ctx.run_id, ordinal, &outcome) {
             logging::warn(&format!("record step {ordinal} of {}: {e}", ctx.run_id));
@@ -96,7 +119,7 @@ impl StepFacts {
 }
 
 /// Whether `id` is safe as one folder name under `runs/`.
-fn plain_name(id: &str) -> bool {
+pub(crate) fn plain_name(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
         && id

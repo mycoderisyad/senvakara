@@ -172,6 +172,7 @@ pub(super) async fn monitor_step(
             detail: format!("{}: {detail}", state.label()),
             changed: Some(false),
             exit_code: Some(0),
+            verdict: None,
         }),
         None => Err(Failure::new(
             FailureKind::Precondition,

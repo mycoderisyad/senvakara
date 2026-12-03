@@ -5308,6 +5308,7 @@ dependencies = [
  "png",
  "rand",
  "russh",
+ "russh-sftp",
  "senvakara-adapters-adb",
  "senvakara-adapters-github",
  "senvakara-adapters-pty",

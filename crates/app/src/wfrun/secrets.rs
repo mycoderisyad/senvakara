@@ -26,10 +26,6 @@ done
 unset line name value v
 exec bash -euo pipefail "$2" </dev/null"#;
 
-/// Shortest value masked in logs: shorter ones would blank out ordinary
-/// words.
-const MIN_MASK: usize = 4;
-
 /// A node's secrets as the launcher receives them.
 pub(super) struct NodeSecrets {
     /// The stdin block, `None` when the node has no secret setting.
@@ -128,29 +124,17 @@ pub(crate) fn secret_delete(state: &crate::AppState, reference: &str) -> CmdResu
         .map_err(|e| crate::state::to_core("delete a secret setting", e.into()))
 }
 
-/// The pieces of a secret worth masking: the whole value and each of its
-/// lines, longest first so a longer match is never cut by a shorter one.
+/// The forms of a secret worth masking (WF-PROD-25): the value and each of
+/// its lines as typed, and their base64, percent, hex and JSON forms,
+/// longest first. A value under 4 characters is not masked.
 pub(crate) fn mask_parts(value: &str) -> Vec<String> {
-    let mut parts: Vec<String> = std::iter::once(value)
-        .chain(value.lines())
-        .map(str::trim_end)
-        .filter(|p| p.chars().count() >= MIN_MASK)
-        .map(str::to_string)
-        .collect();
-    parts.sort_by_key(|p| std::cmp::Reverse(p.len()));
-    parts.dedup();
-    parts
+    senvakara_workflow::secret_forms(value)
 }
 
-/// `text` with every mask replaced by `[secret]`.
+/// `text` with every form in `masks` replaced by `[secret]`; overlapping
+/// matches of two secrets become one mark.
 pub(crate) fn apply_masks(text: &str, masks: &[String]) -> String {
-    let mut out = text.to_string();
-    for m in masks {
-        if out.contains(m.as_str()) {
-            out = out.replace(m.as_str(), "[secret]");
-        }
-    }
-    out
+    senvakara_workflow::redact(text, masks)
 }
 
 #[cfg(test)]
@@ -159,15 +143,22 @@ mod tests {
 
     #[test]
     fn secrets_and_their_lines_are_masked_but_short_values_are_not() {
-        let mut masks = mask_parts("hunter2-long\nsecond-line");
+        let mut masks = mask_parts(
+            "hunter2-long
+second-line",
+        );
         masks.extend(mask_parts("abc"));
-        assert_eq!(masks[0], "hunter2-long\nsecond-line");
+        assert!(masks.iter().any(|m| m
+            == "hunter2-long
+second-line"));
         assert!(!masks.iter().any(|m| m == "abc"));
         assert_eq!(
             apply_masks("pw=hunter2-long then second-line", &masks),
             "pw=[secret] then [secret]"
         );
         assert_eq!(apply_masks("abc stays", &masks), "abc stays");
+        // Encoded forms too: base64 of the first line.
+        assert_eq!(apply_masks("aHVudGVyMi1sb25n", &masks), "[secret]");
     }
 
     #[test]

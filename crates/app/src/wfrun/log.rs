@@ -13,6 +13,8 @@ use std::path::Path;
 pub(crate) const FILE_CAP: usize = 2 * 1024 * 1024;
 /// Lines of one node's output shown in the run tab.
 pub(crate) const TAB_LINES: usize = 2000;
+/// Bytes of a line without an end after which it is shown in pieces.
+const LONG_LINE: usize = 4096;
 
 pub(crate) struct NodeLog<F: FnMut(String)> {
     prefix: String,
@@ -61,10 +63,15 @@ impl<F: FnMut(String)> NodeLog<F> {
             let line: Vec<u8> = self.partial[i].drain(..=end).collect();
             self.line(stderr, &line);
         }
-        // A line with no end for a long time is shown in pieces.
-        if self.partial[i].len() > 4096 {
-            let line = std::mem::take(&mut self.partial[i]);
-            self.line(stderr, &line);
+        // A line with no end for a long time is shown in pieces. The tail
+        // that could still be the start of a secret stays for the next
+        // chunk, so no secret is cut in two and shown half (WF-PROD-25).
+        if self.partial[i].len() > LONG_LINE {
+            let cut = senvakara_workflow::safe_cut(&self.partial[i], &self.masks);
+            let line: Vec<u8> = self.partial[i].drain(..cut).collect();
+            if !line.is_empty() {
+                self.line(stderr, &line);
+            }
         }
     }
 
@@ -109,7 +116,7 @@ impl<F: FnMut(String)> NodeLog<F> {
 }
 
 /// The log file of step `ordinal` inside its run's folder.
-fn file_name(ordinal: usize) -> String {
+pub(crate) fn file_name(ordinal: usize) -> String {
     format!("step-{ordinal}.log")
 }
 
@@ -138,6 +145,29 @@ mod tests {
         );
         let text = std::fs::read_to_string(dir.join("step-1.log")).unwrap();
         assert_eq!(text, "warn\nhello [secret]\nwor");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_secret_cut_by_a_long_line_is_still_masked_in_the_tab_and_the_file() {
+        let dir = std::env::temp_dir().join(format!("svk-log-{}", uuid::Uuid::new_v4()));
+        let mut lines = Vec::new();
+        let secret = "hunter2-very-secret";
+        let masks = crate::wfrun::secrets::mask_parts(secret);
+        let mut log = NodeLog::new(&dir, 3, "Long", masks, |l| lines.push(l));
+        let filler = "x".repeat(LONG_LINE - 3);
+        // The long line is shown in pieces while the secret is still arriving.
+        log.push(false, filler.as_bytes());
+        log.push(false, b"pw=hunter2-");
+        log.push(false, b"very-");
+        log.push(false, b"secret end\n");
+        log.finish();
+        let shown = lines.join("\n");
+        assert!(lines.len() >= 2, "{}", lines.len());
+        assert!(!shown.contains("hunter2") && !shown.contains("very-secret"));
+        assert!(shown.contains("[secret] end"));
+        let text = std::fs::read_to_string(dir.join("step-3.log")).unwrap();
+        assert!(!text.contains("hunter2") && text.contains("pw=[secret] end"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

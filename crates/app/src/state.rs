@@ -152,6 +152,13 @@ impl AppState {
             .clone()
     }
 
+    /// Puts `conn` in the pool as the live connection of `host_id`, as a
+    /// connect would: for tests against an in-process SSH server.
+    #[cfg(test)]
+    pub(crate) fn insert_live(&self, host_id: &str, conn: Arc<SshConnection>) {
+        self.conns.lock().unwrap().insert(host_id.to_string(), conn);
+    }
+
     /// The host's connection if it is up right now. Never connects.
     pub fn live(&self, host_id: &str) -> Option<Arc<SshConnection>> {
         self.conns

@@ -16,7 +16,7 @@ import { ManySection } from "inspector/many.slint";
 import { FrameSection } from "inspector/frame.slint";
 import { ConnectionsSection } from "inspector/links.slint";
 import { ScriptSection } from "inspector/script.slint";
-import { WorkflowSection, SudoSection, PermissionsSection, ReadySection, RunsSection } from "inspector/workflow.slint";
+import { WorkflowSection, SudoSection, BeforeRunSection, PermissionsSection, ReadySection, RunsSection } from "inspector/workflow.slint";
 import { WatchSection } from "inspector/watch.slint";
 import { ImportNotes } from "manage.slint";
 
@@ -104,6 +104,8 @@ export component WorkflowInspector inherits Rectangle {
             if root.workflow && Workflows.import-notes.length > 0: ImportNotes { }
 
             if root.workflow: WorkflowSection { }
+
+            if root.workflow && Workflows.blockers.length > 0: BeforeRunSection { }
 
             if root.workflow && Workflows.needs-sudo: SudoSection { }
 

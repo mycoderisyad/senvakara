@@ -17,8 +17,11 @@ mod module;
 mod params;
 mod plan;
 mod posture;
+mod preflight;
+mod redact;
 mod retry;
 mod review;
+mod risk;
 mod schedule;
 mod secrets;
 mod session;
@@ -52,9 +55,15 @@ pub use module::{
 pub use params::{check_params, preamble, shell_quote, valid_package, ParamValue};
 pub use plan::{plan, Plan};
 pub use posture::{control_info, Control, ControlInfo, Posture, Status, CONTROLS, POSTURE_SCRIPT};
+pub use preflight::{
+    host_items, listen_ports, parse_host_facts, problem_items, HostFacts, Level, PreflightItem,
+    PreflightReport, DISK_BLOCK_MIB, DISK_WARN_MIB, PREFLIGHT_SCRIPT,
+};
+pub use redact::{redact, safe_cut, secret_forms, MIN_FORM_LEN, MIN_SECRET_CHARS, REDACTED};
 pub use retry::{retry_allowed, FailureKind, RetryFacts};
 pub use review::{awaits_review, review_first, unreviewed_nodes, NOT_REVIEWED_DETAIL};
-pub use schedule::{Decision, RunMode, Scheduler, SkipReason, StepOutcome};
+pub use risk::{risk, run_risk, Action, NodeRisk, Risk, RiskNote};
+pub use schedule::{covers, Decision, RunMode, Scheduler, SkipReason, StepOutcome};
 pub use secrets::{secret_block, secret_refs, without_secrets};
 pub use session::{session_exports, Session};
 pub use source::{parse_deploy_key, source_exports};
