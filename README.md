@@ -34,7 +34,9 @@ Senvakara is a local-first control center for Windows. One window replaces the t
 
 ## Install
 
-Download the installer (`senvakara_<version>_x64-setup.exe`) or the portable zip from [Releases](https://github.com/mycoderisyad/senvakara/releases/latest). The installer is per-user and needs no admin rights. It is not code-signed yet, so Windows SmartScreen may warn on first run.
+Download the installer (`senvakara_<version>_x64-setup.exe`) or the portable zip from [Releases](https://github.com/mycoderisyad/senvakara/releases/latest). The installer is per-user and needs no admin rights. Releases up to v0.4.0 are not code-signed, so Windows SmartScreen may warn on first run; see the [code signing policy](#code-signing-policy).
+
+To uninstall, use Windows Settings > Apps > Installed apps, or delete the folder if you used the portable zip.
 
 Android features use your own `adb` (Android platform-tools); it is not bundled.
 
@@ -63,6 +65,21 @@ Release steps, prerequisites and the repository layout are in [docs/README.md](d
 ## Contributing
 
 Issues and pull requests are welcome. Read [docs/AGENTS.md](docs/AGENTS.md) for the working rules (they apply to people as well as coding agents), keep a change to one concern, and run the three commands above plus `cargo fmt --all --check` before you open a pull request.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+Release binaries are built by [GitHub Actions](.github/workflows/release.yml) from tagged commits in this repository.
+
+- Committers and reviewers: [mycoderisyad](https://github.com/mycoderisyad)
+- Approvers: [mycoderisyad](https://github.com/mycoderisyad)
+
+### Privacy policy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+Senvakara has no account, telemetry, analytics or update check. It connects only to the hosts and devices you add, and to GitHub (`github.com`, `api.github.com`) when you sign in to GitHub for a workflow; that use is covered by the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 ## Star history
 
