@@ -2,18 +2,29 @@
 
 > **One Application. Every Device. Unified Control.**
 
-Senvakara is a proposed **local-first unified remote access and development control center**. Its Windows desktop client will manage local and remote computers, WSL environments, and Android devices attached by USB or authorized wireless debugging—even when the Android device is physically attached to another managed computer.
+Senvakara is a **local-first unified remote access and development control center**. Its Windows desktop client manages local and remote computers, WSL environments, and Android devices attached by USB or authorized wireless debugging, even when the Android device is physically attached to another managed computer.
 
-**Status:** development builds only. Milestones M0–M8 are implemented and verified on the reference hardware (see [TASKS.md](TASKS.md) evidence and [TESTING.md](TESTING.md) §9); the RDP adapter is not built (no RDP target to test). Version **0.2.0** (native Slint UI) is the current Windows installer and **0.1.0** (Tauri) the first; both are built locally, not published (see [CHANGELOG.md](CHANGELOG.md)); benchmarks are in [TESTING.md](TESTING.md) §6.
+**Status:** version **0.4.0**, pre-1.0. Milestones M0–M8 are implemented and verified on the reference hardware (see [TASKS.md](TASKS.md) evidence and [TESTING.md](TESTING.md) §9), followed by the Workflows canvas (0.3.0) and the Workflows production round (0.4.0, [TESTING.md](TESTING.md) §10). Not finished: RDP (`DESK-IMPL-01` deferred, `DESK-IMPL-04` open in [TASKS.md](TASKS.md)), and GitHub sign-in in Workflows, which waits for the GitHub App to be registered ([GITHUB_APP_SETUP.md](GITHUB_APP_SETUP.md)). Windows builds are published on [GitHub Releases](https://github.com/mycoderisyad/senvakara/releases) from version tags; the installer is not code-signed. History is in [CHANGELOG.md](CHANGELOG.md), benchmarks in [TESTING.md](TESTING.md) §6.
+
+## What it does
+
+- **Hosts:** add a Linux host, trust its host key, connect and reconnect, alternative VPN paths to the same host, capability detection.
+- **Terminals:** PowerShell, WSL and SSH, with tmux reattach.
+- **Files:** SFTP, Android push and pull, direct host-to-device transfers.
+- **Android:** one device registry across hosts (Windows USB, a Linux host's USB, Wi-Fi debugging), wireless pairing, shell, apps, logcat, screenshot, screen mirroring with input (scrcpy server, embedded).
+- **Remote desktop:** X11 through on-demand x11vnc over an SSH tunnel. Wayland is not supported.
+- **Metrics:** CPU, memory, swap, load, disk and network of Linux hosts, read over SSH from `/proc` and `df`.
+- **Workflows:** a canvas of hosts, devices and steps. Host steps run as bash over SSH (`check.sh`, `apply.sh`, check again), root steps with a sudo password kept in memory only. 53 bundled modules in `crates/workflow/modules/` (security, networking, runtime, database, app, monitoring, deployment, integration, Android, automation) for Debian 12+ and Ubuntu 22.04+; twelve also have dnf variants for Fedora and the RHEL family. Check only (dry run), preflight, run history, templates, import and export.
+- **Workspaces:** saved layouts of sessions.
 
 ## Reference setup
 
 > **Terminology:** "Fedora" in these documents means the *reference Linux test host*. Senvakara targets generic Linux remote hosts (see ADR-013); behavior must not depend on a specific distribution.
 
 - Windows laptop: primary desktop client; local PowerShell/terminal, WSL, and USB Android devices.
-- Fedora laptop: remote Linux host, initially reached on the same Wi-Fi/Ethernet LAN; can expose its own terminal, desktop, SFTP, metrics, and USB-attached Android devices through authenticated mechanisms.
+- Fedora laptop: remote Linux host, reached on the same Wi-Fi/Ethernet LAN or over a user-managed VPN; exposes its terminal, desktop, SFTP, metrics, and USB-attached Android devices through authenticated mechanisms.
 - Android devices: may be attached via USB to **either host**, or paired for **ADB over Wi-Fi**. More than one can be managed concurrently.
-- Future: additional Linux/Windows hosts and connectivity across different networks using a user-managed VPN (e.g., Tailscale/WireGuard).
+- Test VPSes for Workflows modules (see [TESTING.md](TESTING.md) §10).
 
 ## Guiding idea
 
@@ -24,55 +35,83 @@ Choose a **device and an action**, not which remote machine or ADB command to na
 | File | Purpose |
 |---|---|
 | [PRD.md](PRD.md) | Product problem, users, requirements, acceptance criteria, scope |
-| [AGENTS.md](AGENTS.md) | AI coding agent working rules and change workflow |
+| [AGENTS.md](AGENTS.md) | Working rules and change workflow (AI coding agents and people) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | System boundaries, control/data planes, flows, failure behavior |
-| [TECH_STACK.md](TECH_STACK.md) | Candidate technologies, trade-offs, validation status |
+| [TECH_STACK.md](TECH_STACK.md) | Technologies, trade-offs, validation status |
 | [DESIGN.md](DESIGN.md) | UX behavior, visual design tokens, navigation, states |
-| [TASKS.md](TASKS.md) | Actionable staged backlog with checkboxes |
+| [TASKS.md](TASKS.md) | Staged backlog with checkboxes and evidence |
 | [ROADMAP.md](ROADMAP.md) | Milestones and exit gates |
-| [DATABASE.md](DATABASE.md) | Initial SQLite logical schema and migration plan |
+| [DATABASE.md](DATABASE.md) | SQLite schema and migrations |
 | [API.md](API.md) | Proposed agent protocol contracts and versioning |
 | [TESTING.md](TESTING.md) | Test matrix, acceptance tests, perf/security checks |
 | [SECURITY.md](SECURITY.md) | Threat model, trust boundaries, credential/device protections |
 | [DECISIONS.md](DECISIONS.md) | Architecture decision record log, decisions vs. proposals |
-| [CHANGELOG.md](CHANGELOG.md) | Documentation and future release history |
+| [GITHUB_APP_SETUP.md](GITHUB_APP_SETUP.md) | Owner's checklist to register the GitHub App that Workflows signs in with |
+| [CHANGELOG.md](CHANGELOG.md) | Release history |
 
-## Building a release (Windows)
+## Repository layout
 
-The desktop app is `apps/senvakara` (native Slint UI, ADR-023). From the repository root:
+```
+apps/senvakara/        desktop app (Slint UI): src/ Rust controllers, ui/ .slint views, resources/ notices
+crates/
+  app/                 headless service layer used by the UI (hosts, terminals, files, Android, mirroring, remote desktop, workflows)
+  core/                shared ids, target descriptors and error model
+  storage/             SQLite persistence and migrations (no secrets)
+  secrets/             Windows Credential Manager access and log redaction
+  metrics/             Linux host metrics read over SSH (/proc, df)
+  workflow/            workflow graph model, bundled module catalog (modules/), templates, run plans (no I/O)
+  adapters-ssh/        SSH PTY, SFTP, local port forwarding (russh)
+  adapters-adb/        ADB host protocol: devices, tracking, transport-scoped shell
+  adapters-pty/        local ConPTY: PowerShell and WSL
+  adapters-scrcpy/     scrcpy client: video stream and control messages over ADB
+  adapters-github/     GitHub REST client for Workflows
+tools/
+  bench/               whole-process benchmark (Node)
+  licenses/            THIRD_PARTY_NOTICES generator (Node)
+  module-test/         container test harness for the bundled workflow modules
+  spikes/              throw-away experiments behind decisions (canvas, SSH exec)
+  test-fixtures/       code-less test APK
+docs/                  this folder
+.github/workflows/     ci.yml (fmt, clippy, tests), modules.yml (module harness), release.yml
+```
 
-1. Bump `version` in `Cargo.toml` (workspace).
-2. `node tools/licenses/gen-notices.mjs` — regenerate `apps/senvakara/resources/THIRD_PARTY_NOTICES.md` (QA-04).
-3. `cargo build --release -p senvakara` — about 9 minutes the first time (LTO).
-4. `cd apps/senvakara && cargo packager --release` — needs `cargo install cargo-packager --locked` once; produces `target/release/bundle/senvakara_<version>_x64-setup.exe` (NSIS, per-user, no admin).
-5. `node tools/bench/measure.mjs target/release/senvakara.exe --idle 300 --runs 3` — record results in `TESTING.md` §6 (QA-03). Close the app first: only one instance can run per data folder.
-
-The installer is not code-signed; Windows SmartScreen may show "Windows protected your PC" until it is signed with a code-signing certificate.
-
-## Scope and implementation order
-
-1. **Proof of concept:** SSH, local terminals, SFTP, Android connected to Fedora reached from Windows over a protected route.
-2. **MVP:** desktop shell, device/host registry, terminal and SFTP, basic ADB commands routed to Android on Windows and Fedora.
-3. **Post-MVP:** wireless ADB onboarding, mirroring, RDP/VNC integration, workspaces, monitoring and deployment orchestration.
-4. **Later:** recipes, sophisticated recovery, secure cross-network VPN paths, additional host platforms.
-
-See [ROADMAP.md](ROADMAP.md) for explicit gates. This ordering is intentional: embedded video and remote-desktop sessions are **not** assumed to be solved in the MVP.
+Adapter crates have `examples/` with small probes against real hardware.
 
 ## Setup / running
 
-Prerequisites (Windows): Rust 1.100 (MSVC build tools, which also compile the bundled OpenH264 source). For Android features the user's own Android platform-tools (`adb`, not bundled — ADR-015). No Node.js and no WebView2 are needed to build or run the app; Node.js is only used by the two scripts in `tools/`.
+Prerequisites (Windows): Rust 1.100 (MSVC build tools, which also compile the bundled OpenH264 source). For Android features the user's own Android platform-tools (`adb`, not bundled — ADR-015). No Node.js and no WebView2 are needed to build or run the app; Node.js is only used by the scripts in `tools/bench` and `tools/licenses`.
 
 ```powershell
 cargo run -p senvakara          # run the desktop app
-cargo test --workspace
+cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 ```
 
 Set `SENVAKARA_DATA_DIR` to a scratch folder to run on separate data.
 
 Linux host PoC spike: `cargo run -p senvakara-adapters-ssh --example poc_linux -- <host> <user> <SHA256:host-key-fingerprint> [private-key]`.
 
-Other tools used include Rust, Slint, Android platform-tools, scrcpy, Flutter SDK (only for optional deployment workflows), SSH server on Fedora, and appropriate desktop-sharing services.
+Workflow engine probe on real test hosts: `cargo run -p senvakara-app --example wf_prod_probe` (see [TESTING.md](TESTING.md) §10). Module test harness: [tools/module-test/README.md](../tools/module-test/README.md).
+
+Optional tools on the machines you manage: an SSH server, scrcpy-compatible Android devices, x11vnc for remote desktop, and the Flutter SDK for the Flutter build-and-deploy workflow node.
+
+## Building a release (Windows)
+
+The desktop app is `apps/senvakara` (native Slint UI, ADR-023). A release is built by `.github/workflows/release.yml`:
+
+1. Bump `version` in `Cargo.toml` (workspace) and commit the updated `Cargo.lock` (the workflow refuses a lock file that is out of step).
+2. `node tools/licenses/gen-notices.mjs` — regenerate `apps/senvakara/resources/THIRD_PARTY_NOTICES.md` (QA-04).
+3. Add the version to [CHANGELOG.md](CHANGELOG.md).
+4. Push a tag `vX.Y.Z` that matches the workspace version. The workflow builds `senvakara_<version>_x64-setup.exe` (NSIS, per-user, no admin) and `senvakara_<version>_x64-portable.zip` and publishes them as a GitHub Release. Running the workflow by hand gives the same files as a build artifact only.
+
+To build the same files locally:
+
+1. `cargo build --release -p senvakara` — about 9 minutes the first time (LTO).
+2. `cd apps/senvakara && cargo packager --release` — needs `cargo install cargo-packager --locked` once; produces `target/release/bundle/senvakara_<version>_x64-setup.exe`.
+3. `node tools/bench/measure.mjs target/release/senvakara.exe --idle 300 --runs 3` — record results in `TESTING.md` §6 (QA-03). Close the app first: only one instance can run per data folder.
+
+The installer is not code-signed; Windows SmartScreen may show "Windows protected your PC" until it is signed with a code-signing certificate.
 
 ## Documentation rules
 
@@ -83,4 +122,4 @@ Other tools used include Rust, Slint, Android platform-tools, scrcpy, Flutter SD
 
 ## Naming and licensing
 
-**Senvakara** is a working project name; trademark, repository name, domain, and third-party license checks remain open. The project is licensed under Apache-2.0 (see `LICENSE`); distribution policy is not yet decided.
+**Senvakara** is a working project name; trademark and domain checks remain open. The project is licensed under Apache-2.0 (see [LICENSE](../LICENSE)); third-party notices are generated into `apps/senvakara/resources/THIRD_PARTY_NOTICES.md`.

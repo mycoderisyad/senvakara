@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="Senvakara. One application, every device, unified control.">
+  <rect width="1280" height="320" fill="#141729"/>
+  <g fill="none" stroke="#31344a" stroke-width="1">
+    <path d="M0 80h1280M0 160h1280M0 240h1280"/>
+    <path d="M160 0v320M320 0v320M480 0v320M640 0v320M800 0v320M960 0v320M1120 0v320"/>
+  </g>
+  <rect x="0.5" y="0.5" width="1279" height="319" fill="none" stroke="#31344a"/>
+
+  <!-- App mark: three devices joined to one hub -->
+  <g transform="translate(120 60)">
+    <rect width="200" height="200" rx="40" fill="#1d2033" stroke="#43475c" stroke-width="1.5"/>
+    <g stroke="#5bc4ae" stroke-width="12" stroke-linecap="round">
+      <path d="M100 104V46M100 104 52 132M100 104l48 28"/>
+    </g>
+    <circle cx="100" cy="46" r="17" fill="#f5f6fa"/>
+    <circle cx="52" cy="132" r="17" fill="#f5f6fa"/>
+    <circle cx="148" cy="132" r="17" fill="#f5f6fa"/>
+    <circle cx="100" cy="104" r="15" fill="#1d2033" stroke="#5bc4ae" stroke-width="9"/>
+  </g>
+
+  <g font-family="'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif">
+    <text x="384" y="150" font-size="88" font-weight="700" fill="#f5f6fa" letter-spacing="-1">Senvakara</text>
+    <text x="388" y="198" font-size="22" font-weight="600" fill="#5bc4ae" letter-spacing="4">ONE APPLICATION. EVERY DEVICE. UNIFIED CONTROL.</text>
+    <text x="388" y="240" font-size="24" fill="#a1a5b8">Linux hosts and Android phones, from one Windows app.</text>
+  </g>
+</svg>
