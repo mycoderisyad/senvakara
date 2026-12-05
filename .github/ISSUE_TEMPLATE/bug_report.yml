@@ -1,0 +1,60 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove host names, addresses, user names and secrets from logs and screenshots before posting.
+        Security problems do not belong here: see docs/SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Senvakara version
+      placeholder: "0.4.0 (installer or portable zip)"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Hosts and SSH
+        - Terminals
+        - Files (SFTP, Android transfers)
+        - Android (devices, shell, apps, mirroring)
+        - Remote desktop
+        - Workflows
+        - Workspaces
+        - Keychain
+        - Installer
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Error text, a screenshot, or the relevant lines of the application log.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Windows version, and where it matters the Linux distribution of the host, the Android version and phone model.

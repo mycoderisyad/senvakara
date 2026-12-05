@@ -21,6 +21,11 @@
 
 Senvakara is a local-first control center for Windows. One window replaces the terminal app, the SFTP client, the VNC viewer, scrcpy and `adb` on several machines: local shells and WSL, remote Linux hosts, and Android phones plugged into any of them. Native Slint UI, Rust core, no account, no cloud service.
 
+<p align="center">
+  <img src="docs/assets/screenshot-hosts.png" alt="Hosts view: this PC and three SSH hosts in one list" width="49%">
+  <img src="docs/assets/screenshot-workflows.webp" alt="Workflows canvas: an SSH host wired to hardening, firewall and database steps" width="49%">
+</p>
+
 ## Features
 
 - **Terminals**: PowerShell, WSL and SSH in tabs, with tmux reattach.
@@ -34,7 +39,7 @@ Senvakara is a local-first control center for Windows. One window replaces the t
 
 ## Install
 
-Download the installer (`senvakara_<version>_x64-setup.exe`) or the portable zip from [Releases](https://github.com/mycoderisyad/senvakara/releases/latest). The installer is per-user and needs no admin rights. Releases up to v0.4.0 are not code-signed, so Windows SmartScreen may warn on first run; see the [code signing policy](#code-signing-policy).
+Download the installer (`senvakara_<version>_x64-setup.exe`) or the portable zip from [Releases](https://github.com/mycoderisyad/senvakara/releases/latest). The installer is per-user and needs no admin rights. Releases up to v0.4.0 are not code-signed, so Windows SmartScreen may warn on first run; see [release builds](#release-builds-and-code-signing).
 
 To uninstall, use Windows Settings > Apps > Installed apps, or delete the folder if you used the portable zip.
 
@@ -64,22 +69,20 @@ Release steps, prerequisites and the repository layout are in [docs/README.md](d
 
 ## Contributing
 
-Issues and pull requests are welcome. Read [docs/AGENTS.md](docs/AGENTS.md) for the working rules (they apply to people as well as coding agents), keep a change to one concern, and run the three commands above plus `cargo fmt --all --check` before you open a pull request.
+Issues and pull requests are welcome, and so are new workflow modules. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the checks to run and what a good pull request looks like. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
-## Code signing policy
+Found a security problem? Report it privately as described in [docs/SECURITY.md](docs/SECURITY.md#9-incident-and-vulnerability-handling), not in a public issue.
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+## Release builds and code signing
 
-Release binaries are built by [GitHub Actions](.github/workflows/release.yml) from tagged commits in this repository.
+Release binaries are built by [GitHub Actions](.github/workflows/release.yml) from tagged commits in this repository, never on a developer's machine. They are not code-signed yet.
 
 - Committers and reviewers: [mycoderisyad](https://github.com/mycoderisyad)
 - Approvers: [mycoderisyad](https://github.com/mycoderisyad)
 
-### Privacy policy
+## Privacy
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
-
-Senvakara has no account, telemetry, analytics or update check. It connects only to the hosts and devices you add, and to GitHub (`github.com`, `api.github.com`) when you sign in to GitHub for a workflow; that use is covered by the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+Senvakara has no account, telemetry, analytics or update check. It connects only to the hosts and devices you add, and to GitHub when you sign in to GitHub for a workflow. The full statement is in [PRIVACY.md](PRIVACY.md).
 
 ## Star history
 

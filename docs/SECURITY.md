@@ -91,7 +91,9 @@ Start on local Wi-Fi/Ethernet. Later use established VPNs like WireGuard/Tailsca
 
 ## 9. Incident and vulnerability handling
 
-Before public release, provide a private vulnerability reporting route and maintenance plan; track dependency advisories and agent compatibility. Do not invent a security email address yet. Document revoking host trust, disabling agent, removing keys and disconnecting Android debugging.
+**Reporting a vulnerability.** Do not open a public issue. Report it privately through GitHub: [Report a vulnerability](https://github.com/mycoderisyad/senvakara/security/advisories/new) (Security tab of the repository). Include the version, what an attacker can do and the steps to reproduce. There is no security email address. Only the latest release gets fixes; the project is pre-1.0 and has one maintainer, so no response time is promised, but a report is acknowledged as soon as it is read and the reporter is credited in the fix unless they ask otherwise.
+
+Still open: a maintenance plan; tracking dependency advisories and agent compatibility. Document revoking host trust, disabling agent, removing keys and disconnecting Android debugging.
 
 ## 10. Mandatory security tests
 
