@@ -65,7 +65,10 @@ pub use health::{
     Probe, AFTER_APPLY_WAIT_SECS, PROBE_SECS,
 };
 pub use history::{History, MAX_HISTORY_STEPS};
-pub use layout::{auto_layout, Placed, LAYOUT_GAP_X, LAYOUT_GAP_Y, LAYOUT_LANE_GAP};
+pub use layout::{
+    auto_layout, auto_layout_framed, FrameRect, FramedLayout, Placed, LAYOUT_GAP_X, LAYOUT_GAP_Y,
+    LAYOUT_LANE_GAP,
+};
 pub use legacy::{from_recipe, RecipeStepIn};
 pub use load::{load_graph, load_graph_str, LoadError};
 pub use module::{
