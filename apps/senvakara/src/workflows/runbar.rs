@@ -62,6 +62,7 @@ impl App {
             self.workflows_refresh(false);
         } else {
             self.workflows_live_rows(&changed);
+            self.workflows_live_frames();
             self.workflows_fill_bar();
         }
         if was_active != is_active {
