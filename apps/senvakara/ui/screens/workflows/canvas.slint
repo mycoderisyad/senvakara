@@ -270,7 +270,8 @@ export component WorkflowCanvas inherits Rectangle {
     // Canvas tools, over the cards at the bottom centre: icon buttons whose tip names the action,
     // its shortcut and, when it cannot be used, why. The Hand tool (H) makes a left drag pan;
     // Undo (Ctrl+Z) and Redo (Ctrl+Y) step through every change; Auto layout (Ctrl+L) arranges
-    // the cards by run order, one lane per machine.
+    // the cards by run order, one lane per machine. After a hairline: zoom out, the zoom percent
+    // (a click resets to 100 %), zoom in and Zoom to fit (Shift+1; Shift+2 zooms to the selection).
     bar := Rectangle {
         private property <length> tip-left: root.absolute-position.x + Theme.space-2;
         private property <length> tip-right: root.absolute-position.x + root.width - Theme.space-2;
@@ -351,6 +352,68 @@ export component WorkflowCanvas inherits Rectangle {
                 shortcut: "Ctrl+L";
                 clicked => {
                     Workflows.command("auto-layout");
+                    keys.focus();
+                }
+            }
+
+            // A hairline between the groups of tools.
+            VerticalLayout {
+                padding-top: Theme.space-1;
+                padding-bottom: Theme.space-1;
+                Rectangle {
+                    width: 1px;
+                    background: Theme.hairline;
+                }
+            }
+
+            IconButton {
+                tooltip: true;
+                tip-left: bar.tip-left;
+                tip-right: bar.tip-right;
+                icon: @image-url("../../icons/zoom-out.svg");
+                label: "Zoom out";
+                clicked => {
+                    Workflows.zoom-step(-1);
+                    keys.focus();
+                }
+            }
+
+            // The zoom as a number; a click goes back to 100 %.
+            IconButton {
+                tooltip: true;
+                tip-left: bar.tip-left;
+                tip-right: bar.tip-right;
+                text: Workflows.zoom-text;
+                label: "Reset zoom to 100 %";
+                clicked => {
+                    Workflows.zoom-reset();
+                    keys.focus();
+                }
+            }
+
+            IconButton {
+                tooltip: true;
+                tip-left: bar.tip-left;
+                tip-right: bar.tip-right;
+                icon: @image-url("../../icons/zoom-in.svg");
+                label: "Zoom in";
+                clicked => {
+                    Workflows.zoom-step(1);
+                    keys.focus();
+                }
+            }
+
+            IconButton {
+                tooltip: true;
+                tip-left: bar.tip-left;
+                tip-right: bar.tip-right;
+                icon: @image-url("../../icons/zoom-fit.svg");
+                label: "Zoom to fit";
+                shortcut: "Shift+1";
+                enabled: !Workflows.empty;
+                reason: "Add a node first; there is nothing to fit.";
+                clicked => {
+                    Workflows.command("zoom-fit");
                     keys.focus();
                 }
             }

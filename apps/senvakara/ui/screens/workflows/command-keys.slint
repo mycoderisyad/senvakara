@@ -235,5 +235,40 @@ export component CommandKeys inherits FocusScope {
         }
     }
 
+    // Zoom to fit (Shift+1) and to the selection (Shift+2), as in design tools. Shift turns the
+    // digit into another character on some layouts ("!" and "@" on a US one), and a string key is
+    // not mapped for the layout, so both the digit and that character are bound. Canvas only.
+    KeyBinding {
+        keys: @keys(Shift + "1");
+        enabled: root.canvas;
+        activated => {
+            Workflows.command("zoom-fit");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Shift + "!");
+        enabled: root.canvas;
+        activated => {
+            Workflows.command("zoom-fit");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Shift + "2");
+        enabled: root.canvas;
+        activated => {
+            Workflows.command("zoom-selection");
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Shift + "@");
+        enabled: root.canvas;
+        activated => {
+            Workflows.command("zoom-selection");
+        }
+    }
+
     @children
 }

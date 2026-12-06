@@ -7,8 +7,12 @@ use std::rc::Rc;
 use senvakara_app::workflow_problems;
 use slint::Model;
 
+use super::commands::{zoom_command, ZoomTo};
 use super::edit;
-use super::geometry::{grid, node_rect, step_zoom, View, NODE_H, NODE_W};
+use super::geometry::{
+    content_bounds, fit_view, grid, node_rect, step_zoom, View, FIT_MARGIN, FIT_MAX_ZOOM, NODE_H,
+    NODE_W,
+};
 use super::live::{status_line, Sources};
 use super::selection::Selection;
 use super::view::{
@@ -379,6 +383,58 @@ impl App {
         let mut view = self.wf.view.get();
         let (w, h) = self.wf.size.get();
         view.zoom_at(1.0, w / 2.0, h / 2.0);
+        self.wf.view.set(view);
+        self.workflows_relayout();
+        self.workflows_schedule_save();
+    }
+
+    /// Runs `id` when it is a zoom command and says so; the caller hands every other id to
+    /// `workflows_command`.
+    pub(super) fn workflows_zoom_command(self: &Rc<Self>, id: &str) -> bool {
+        let Some(zoom) = zoom_command(id) else {
+            return false;
+        };
+        if self.wf.open.borrow().is_some() {
+            self.workflows_zoom_to(zoom);
+        }
+        true
+    }
+
+    /// Zoom to fit or to the selection: the view that shows that content centred, saved like any
+    /// other zoom. Nothing to show says why in the error line.
+    fn workflows_zoom_to(self: &Rc<Self>, to: ZoomTo) {
+        let bounds = {
+            let open = self.wf.open.borrow();
+            let Some(o) = open.as_ref() else { return };
+            match to {
+                ZoomTo::Fit => content_bounds(
+                    o.graph.nodes.iter().map(|n| (n.x, n.y)),
+                    o.graph.groups.iter().map(|g| (g.x, g.y, g.w, g.h)),
+                ),
+                ZoomTo::Selection => {
+                    let selection = self.wf.selected.borrow();
+                    let picked = o.graph.nodes.iter().filter(|n| selection.contains(&n.id));
+                    let frame = selection
+                        .group()
+                        .and_then(|id| o.graph.groups.iter().find(|g| g.id == id));
+                    content_bounds(
+                        picked.map(|n| (n.x, n.y)),
+                        frame.map(|g| (g.x, g.y, g.w, g.h)),
+                    )
+                }
+            }
+        };
+        let Some(bounds) = bounds else {
+            self.workflows_error(match to {
+                ZoomTo::Fit => "Add a node first, then zoom to fit.",
+                ZoomTo::Selection => "Select a node or a frame to zoom to it.",
+            });
+            return;
+        };
+        let Some(view) = fit_view(&bounds, self.wf.size.get(), FIT_MARGIN, FIT_MAX_ZOOM) else {
+            return;
+        };
+        self.workflows_error("");
         self.wf.view.set(view);
         self.workflows_relayout();
         self.workflows_schedule_save();

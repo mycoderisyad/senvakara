@@ -43,7 +43,12 @@ impl App {
             .workflows_link_drag(&from, x, y));
         wire!(on_link_released, |app, from, x, y| app
             .workflows_link_drop(&from, x, y));
-        wire!(on_command, |app, id| app.workflows_command(&id));
+        // The zoom commands move the view only, so `canvas.rs` takes them before `actions.rs`.
+        wire!(on_command, |app, id| {
+            if !app.workflows_zoom_command(&id) {
+                app.workflows_command(&id);
+            }
+        });
         wire!(on_select_node, |app, id| app.workflows_select(&id));
         wire!(on_pick_node, |app, id, ctrl, shift| app
             .workflows_pick_node(&id, ctrl, shift));

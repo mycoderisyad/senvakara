@@ -25,20 +25,20 @@ export component WorkflowsPage inherits VerticalLayout {
     // The toolbar is one row that must fit `room`, whatever the window. Only the workflow picker
     // stretches (260 px down to its 120 px minimum); every other control keeps its size, so when
     // that is used up the row gives up, in this order, each at the width where the sum of the
-    // minimums (padding 48, gaps 8, picker 120, menu 36, zoom - and + 84, "Check only" 110,
+    // minimums (padding 48, gaps 8, picker 120, menu 36, "Check only" 110,
     // "Run" 112) would no longer fit. The figures are minimums of the markup plus 6 px, so a
     // step is taken a little early rather than late:
-    //   full row                                              1048 px
-    //   1. the save chip keeps its shape only (-54)            994 px
-    //   2. the zoom percent goes, "-" and "+" stay (-80)       914 px
-    //   3. the view tabs narrow (-24)                          890 px
-    //   4. "New workflow" keeps its icon (-112)                778 px
+    // The zoom controls are not here: they sit in the canvas's tool bar (`canvas.slint`). The
+    // widths below are the old ones less the 164 px the zoom block took, not measured again:
+    //   full row                                              884 px
+    //   1. the save chip keeps its shape only (-54)            830 px
+    //   2. the view tabs narrow (-24)                          806 px
+    //   3. "New workflow" keeps its icon (-112)                694 px
     // `Theme.workflows-room` (868 px) is the floor the window's minimum width keeps; the side
     // panels and the canvas set it now, not this row.
-    private property <bool> chip-short: root.room < 1054px;
-    private property <bool> percent-hidden: root.room < 1000px;
-    private property <bool> tabs-short: root.room < 920px;
-    private property <bool> new-short: root.room < 896px;
+    private property <bool> chip-short: root.room < 890px;
+    private property <bool> tabs-short: root.room < 836px;
+    private property <bool> new-short: root.room < 812px;
     // The side panels are as wide as the user dragged them, within the theme's limits and what
     // the page can give: the canvas keeps `canvas-min`. The settings panel is fitted first and
     // the node list takes what is left, so a narrowing window shrinks the node list first.
@@ -97,35 +97,6 @@ export component WorkflowsPage inherits VerticalLayout {
 
         Rectangle {
             horizontal-stretch: 1;
-        }
-
-        // Narrow, the percent goes first: "-" and "+" stay, and a click on the percent resets the
-        // zoom (Ctrl and the wheel still zoom).
-        if Workflows.open && Workflows.view-mode == "canvas": HorizontalLayout {
-            spacing: Theme.space-1;
-            Button {
-                text: "-";
-                kind: "ghost";
-                clicked => {
-                    Workflows.zoom-step(-1);
-                }
-            }
-            // A fixed width for "100 %", so the row does not move as the zoom changes.
-            if !root.percent-hidden: Button {
-                min-width: 76px;
-                text: Workflows.zoom-text;
-                kind: "ghost";
-                clicked => {
-                    Workflows.zoom-reset();
-                }
-            }
-            Button {
-                text: "+";
-                kind: "ghost";
-                clicked => {
-                    Workflows.zoom-step(1);
-                }
-            }
         }
 
         // Check only (WF-PROD-21): the read-only checks; Run stays the one accent action. Both
