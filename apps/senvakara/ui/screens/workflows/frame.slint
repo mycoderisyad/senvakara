@@ -1,9 +1,9 @@
 // One frame on the workflow canvas (WF-PROD-16, ADR-040): a titled, coloured rectangle drawn behind
-// the connections and cards, in screen pixels from Rust. Only the title bar takes the pointer: a
-// press selects the frame and Rust lifts it with what it holds (decided at the press), the drag
-// runs through `WfCanvas.drag-dx/dy` like a card drag, a double click renames it in place, a right
-// press asks for its menu. The body lets every click through to the canvas, so a marquee and a
-// click on a connection work over a frame.
+// the connections and cards, in screen pixels from Rust. Only the title bar, along its top edge,
+// takes the pointer: a press selects the frame and Rust lifts it with what it holds (decided at
+// the press), the drag runs through `WfCanvas.drag-dx/dy` like a card drag, a double click renames
+// it in place, a right press asks for its menu. The body lets every click through to the canvas,
+// so a marquee and a click on a connection work over a frame.
 //
 // While selected, at zoom 0.67 and above, it has four corner handles (drawn) and four edge strips;
 // a resize (gesture "resize") is drawn here and sent to Rust once, on release, on the grid unless
@@ -93,7 +93,9 @@ export component FrameBox inherits Rectangle {
     border-width: frame.selected ? 2px : 1px;
     border-color: Theme.frame-hue(frame.color);
 
+    // Pinned to the top: an element without `y` is centred in its parent.
     title := TouchArea {
+        y: 0;
         height: root.bar;
         mouse-cursor: WfCanvas.gesture == "pan" ? MouseCursor.grabbing : root.pans ? MouseCursor.grab : self.pressed ? MouseCursor.grabbing : MouseCursor.move;
         accessible-role: button;
@@ -157,7 +159,7 @@ export component FrameBox inherits Rectangle {
             vertical-alignment: center;
             text: frame.title;
             color: Theme.text;
-            font-size: Math.max(10px, Theme.text-small * root.zoom);
+            font-size: Math.max(10px, Theme.text-body * root.zoom);
             font-weight: Theme.weight-strong;
             overflow: elide;
         }
@@ -166,6 +168,7 @@ export component FrameBox inherits Rectangle {
     // In-place rename: Enter keeps the title, Esc leaves it, and so does a click elsewhere.
     if root.editing: FocusScope {
         x: 6px * root.zoom;
+        y: 0;
         width: parent.width - 12px * root.zoom;
         height: root.bar;
         key-pressed(event) => {
@@ -192,7 +195,7 @@ export component FrameBox inherits Rectangle {
             single-line: true;
             text: frame.title;
             color: Theme.text;
-            font-size: Math.max(10px, Theme.text-small * root.zoom);
+            font-size: Math.max(10px, Theme.text-body * root.zoom);
             accessible-label: "Frame title";
             init => {
                 self.focus();

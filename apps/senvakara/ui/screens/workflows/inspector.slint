@@ -6,6 +6,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../../theme.slint";
 import { Button, Notice, StatusMark } from "../../components/widgets.slint";
 import { Workflows } from "model.slint";
+import { PanelGrip, PanelHeader } from "panels.slint";
 import { RepositorySection } from "repository.slint";
 import { ProblemList } from "inspector/parts.slint";
 import { NodeHeader } from "inspector/node-head.slint";
@@ -33,113 +34,140 @@ export component WorkflowInspector inherits Rectangle {
     private property <bool> frame: Workflows.sel-frame.id != "";
     private property <bool> workflow: !root.node && !root.many && !root.frame;
 
-    width: Theme.inspector-width;
+    // The widest the page lets this panel be dragged; the page sets the width itself.
+    in property <length> grip-max;
+
     background: Theme.ground;
 
-    Rectangle {
-        x: 0;
-        width: 1px;
-        background: Theme.hairline;
+    VerticalLayout {
+        HorizontalLayout {
+            padding-top: Theme.space-3;
+            padding-left: Theme.space-4;
+            padding-right: Theme.space-3;
+            PanelHeader {
+                title: "Settings";
+                icon: @image-url("../../icons/panel-right.svg");
+                label: "Hide the settings panel";
+                toggled => {
+                    Workflows.inspector-shown = false;
+                }
+            }
+        }
+
+        scroll := ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                // The visible width, so a scrollbar never pushes cards past the panel's edge.
+                width: scroll.visible-width;
+                alignment: start;
+                padding: Theme.space-4;
+                padding-top: Theme.space-3;
+                spacing: Theme.space-4;
+
+                // ---- A node.
+                if root.node: NodeHeader { }
+
+                if root.node: HorizontalLayout {
+                    alignment: start;
+                    StatusMark {
+                        alignment: start;
+                        tone: Workflows.sel.tone;
+                        text: Workflows.sel.state-text;
+                    }
+                }
+
+                if root.node: Text {
+                    text: Workflows.sel-summary;
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                    wrap: word-wrap;
+                }
+
+                if root.node && Workflows.sel-problems.length > 0: ProblemList {
+                    items: Workflows.sel-problems;
+                }
+
+                if root.node && Workflows.sel-upstream != "": Notice {
+                    text: Workflows.sel-upstream;
+                }
+
+                if root.node && Workflows.system-shown: SystemSection { }
+
+                if root.node && Workflows.actions-shown: ActionsSection { }
+
+                if root.node && WfLive.live-shown && !Workflows.system-shown: LiveSection { }
+
+                if root.node && Workflows.security-shown: SecuritySection { }
+
+                if root.node && Workflows.service-shown: ServiceSection { }
+
+                if root.node && Workflows.repo-shown: RepositorySection { }
+
+                if root.node: NodeSection { }
+
+                if root.node && Workflows.fields.length > 0: SettingsSection { }
+
+                if root.node && WfLive.outputs-shown: OutputsSection { }
+
+                if root.node && WfLive.inputs-shown: InputsSection { }
+
+                if root.node: ConnectionsSection { }
+
+                if root.node && Workflows.scripts.length > 0: ScriptSection { }
+
+                if root.node: Button {
+                    text: "Delete node";
+                    kind: "danger";
+                    clicked => {
+                        Workflows.command("delete");
+                    }
+                }
+
+                // ---- Several nodes (WF-PROD-11).
+                if root.many: ManySection { }
+
+                // ---- A frame.
+                if root.frame: FrameSection { }
+
+                // ---- The workflow itself.
+                if root.workflow && Workflows.import-notes.length > 0: ImportNotes { }
+
+                if root.workflow: WorkflowSection { }
+
+                if root.workflow && Workflows.blockers.length > 0: BeforeRunSection { }
+
+                if root.workflow && Workflows.sudo-hosts.length > 0: SudoHostsSection { }
+
+                if root.workflow: PermissionsSection { }
+
+                if root.workflow: ReadySection { }
+
+                if root.workflow && Workflows.watch-shown: WatchSection { }
+
+                if root.workflow && Workflows.runs.length > 0: RunsSection { }
+
+                if root.workflow: Button {
+                    text: "Delete workflow";
+                    kind: "danger";
+                    clicked => {
+                        Workflows.remove();
+                    }
+                }
+            }
+        }
     }
 
-    scroll := ScrollView {
-        VerticalLayout {
-            // The visible width, so a scrollbar never pushes cards past the panel's edge.
-            width: scroll.visible-width;
-            alignment: start;
-            padding: Theme.space-4;
-            padding-top: Theme.space-5;
-            spacing: Theme.space-4;
-
-            // ---- A node.
-            if root.node: NodeHeader { }
-
-            if root.node: HorizontalLayout {
-                alignment: start;
-                StatusMark {
-                    alignment: start;
-                    tone: Workflows.sel.tone;
-                    text: Workflows.sel.state-text;
-                }
-            }
-
-            if root.node: Text {
-                text: Workflows.sel-summary;
-                color: Theme.text-muted;
-                font-size: Theme.text-small;
-                wrap: word-wrap;
-            }
-
-            if root.node && Workflows.sel-problems.length > 0: ProblemList {
-                items: Workflows.sel-problems;
-            }
-
-            if root.node && Workflows.sel-upstream != "": Notice {
-                text: Workflows.sel-upstream;
-            }
-
-            if root.node && Workflows.system-shown: SystemSection { }
-
-            if root.node && Workflows.actions-shown: ActionsSection { }
-
-            if root.node && WfLive.live-shown && !Workflows.system-shown: LiveSection { }
-
-            if root.node && Workflows.security-shown: SecuritySection { }
-
-            if root.node && Workflows.service-shown: ServiceSection { }
-
-            if root.node && Workflows.repo-shown: RepositorySection { }
-
-            if root.node: NodeSection { }
-
-            if root.node && Workflows.fields.length > 0: SettingsSection { }
-
-            if root.node && WfLive.outputs-shown: OutputsSection { }
-
-            if root.node && WfLive.inputs-shown: InputsSection { }
-
-            if root.node: ConnectionsSection { }
-
-            if root.node && Workflows.scripts.length > 0: ScriptSection { }
-
-            if root.node: Button {
-                text: "Delete node";
-                kind: "danger";
-                clicked => {
-                    Workflows.command("delete");
-                }
-            }
-
-            // ---- Several nodes (WF-PROD-11).
-            if root.many: ManySection { }
-
-            // ---- A frame.
-            if root.frame: FrameSection { }
-
-            // ---- The workflow itself.
-            if root.workflow && Workflows.import-notes.length > 0: ImportNotes { }
-
-            if root.workflow: WorkflowSection { }
-
-            if root.workflow && Workflows.blockers.length > 0: BeforeRunSection { }
-
-            if root.workflow && Workflows.sudo-hosts.length > 0: SudoHostsSection { }
-
-            if root.workflow: PermissionsSection { }
-
-            if root.workflow: ReadySection { }
-
-            if root.workflow && Workflows.watch-shown: WatchSection { }
-
-            if root.workflow && Workflows.runs.length > 0: RunsSection { }
-
-            if root.workflow: Button {
-                text: "Delete workflow";
-                kind: "danger";
-                clicked => {
-                    Workflows.remove();
-                }
-            }
+    // Last, so it lies over the panel's edge; it also draws the hairline beside the canvas.
+    PanelGrip {
+        x: 0;
+        side: -1;
+        value: root.width;
+        minimum: Theme.inspector-min;
+        maximum: root.grip-max;
+        initial: Theme.inspector-width;
+        label: "Width of the settings panel";
+        resized(width) => {
+            Workflows.inspector-width = width;
         }
     }
 }

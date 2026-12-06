@@ -6,6 +6,7 @@ import { Theme } from "../../theme.slint";
 import { Icon } from "../../components/controls.slint";
 import { GroupTitle, MenuRow, SearchField } from "../../components/widgets.slint";
 import { Workflows } from "model.slint";
+import { PanelGrip, PanelHeader } from "panels.slint";
 
 // A category heading: a chevron, the name and how many modules it holds. A click folds or
 // unfolds the category; while a search is typed every match is shown and the heading rests.
@@ -82,18 +83,23 @@ component CategoryRow inherits Rectangle {
 }
 
 export component ModulePalette inherits Rectangle {
-    width: 248px;
-    background: Theme.ground;
+    // The widest the page lets this panel be dragged; the page sets the width itself.
+    in property <length> grip-max;
 
-    Rectangle {
-        x: parent.width - 1px;
-        width: 1px;
-        background: Theme.hairline;
-    }
+    background: Theme.ground;
 
     VerticalLayout {
         padding: Theme.space-3;
         spacing: Theme.space-3;
+
+        PanelHeader {
+            title: "Nodes";
+            icon: @image-url("../../icons/panel-left.svg");
+            label: "Hide the node list";
+            toggled => {
+                Workflows.palette-shown = false;
+            }
+        }
 
         SearchField {
             text: Workflows.query;
@@ -144,6 +150,20 @@ export component ModulePalette inherits Rectangle {
                     wrap: word-wrap;
                 }
             }
+        }
+    }
+
+    // Last, so it lies over the panel's edge; it also draws the hairline beside the canvas.
+    PanelGrip {
+        x: parent.width - self.width;
+        side: 1;
+        value: root.width;
+        minimum: Theme.palette-min;
+        maximum: root.grip-max;
+        initial: Theme.palette-width;
+        label: "Width of the node list";
+        resized(width) => {
+            Workflows.palette-width = width;
         }
     }
 }

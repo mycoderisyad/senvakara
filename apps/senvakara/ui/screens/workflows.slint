@@ -2,7 +2,6 @@
 // the palette, connect them on the canvas and set them up in the inspector.
 
 import { Theme } from "../theme.slint";
-import { IconButton } from "../components/controls.slint";
 import { Button, EmptyState, Notice, PageToolbar, Reason, Segmented, Select, ToolButton } from "../components/widgets.slint";
 import { WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl } from "workflows/model.slint";
 import { GithubAccount } from "workflows/account.slint";
@@ -13,6 +12,7 @@ import { WorkflowInspector } from "workflows/inspector.slint";
 import { SaveChip, ManageMenu, NoteBar } from "workflows/manage.slint";
 import { RenameDialog, TemplatesDialog } from "workflows/manage-dialogs.slint";
 import { RunBar } from "workflows/run-bar.slint";
+import { PanelHeader } from "workflows/panels.slint";
 import { WfManageItem, WfTemplate } from "workflows/model.slint";
 
 export { GithubAccount, WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl }
@@ -25,19 +25,27 @@ export component WorkflowsPage inherits VerticalLayout {
     // The toolbar is one row that must fit `room`, whatever the window. Only the workflow picker
     // stretches (260 px down to its 120 px minimum); every other control keeps its size, so when
     // that is used up the row gives up, in this order, each at the width where the sum of the
-    // minimums (padding 48, gaps 8, picker 120, menu 36, panel toggles 76, zoom - and + 84,
-    // "Check only" 110, "Run" 112) would no longer fit. The figures are minimums of the markup
-    // plus 6 px, so a step is taken a little early rather than late:
-    //   full row                                              1124 px
-    //   1. the save chip keeps its shape only (-54)           1070 px
-    //   2. the zoom percent goes, "-" and "+" stay (-80)       990 px
-    //   3. the view tabs narrow (-24)                          966 px
-    //   4. "New workflow" keeps its icon (-112)                854 px
-    // `Theme.workflows-room` (868 px) is the floor the window's minimum width keeps.
-    private property <bool> chip-short: root.room < 1130px;
-    private property <bool> percent-hidden: root.room < 1076px;
-    private property <bool> tabs-short: root.room < 996px;
-    private property <bool> new-short: root.room < 972px;
+    // minimums (padding 48, gaps 8, picker 120, menu 36, zoom - and + 84, "Check only" 110,
+    // "Run" 112) would no longer fit. The figures are minimums of the markup plus 6 px, so a
+    // step is taken a little early rather than late:
+    //   full row                                              1048 px
+    //   1. the save chip keeps its shape only (-54)            994 px
+    //   2. the zoom percent goes, "-" and "+" stay (-80)       914 px
+    //   3. the view tabs narrow (-24)                          890 px
+    //   4. "New workflow" keeps its icon (-112)                778 px
+    // `Theme.workflows-room` (868 px) is the floor the window's minimum width keeps; the side
+    // panels and the canvas set it now, not this row.
+    private property <bool> chip-short: root.room < 1054px;
+    private property <bool> percent-hidden: root.room < 1000px;
+    private property <bool> tabs-short: root.room < 920px;
+    private property <bool> new-short: root.room < 896px;
+    // The side panels are as wide as the user dragged them, within the theme's limits and what
+    // the page can give: the canvas keeps `canvas-min`. The settings panel is fitted first and
+    // the node list takes what is left, so a narrowing window shrinks the node list first.
+    private property <length> inspector-max: Math.max(Theme.inspector-min, Math.min(Theme.inspector-max, root.room - (Workflows.palette-shown ? Theme.palette-min : 0px) - Theme.canvas-min));
+    private property <length> inspector-w: Math.clamp(Workflows.inspector-width, Theme.inspector-min, root.inspector-max);
+    private property <length> palette-max: Math.max(Theme.palette-min, Math.min(Theme.palette-max, root.room - (Workflows.inspector-shown ? root.inspector-w : 0px) - Theme.canvas-min));
+    private property <length> palette-w: Math.clamp(Workflows.palette-width, Theme.palette-min, root.palette-max);
     // The page never asks its parent for more width than it was given: a toolbar that cannot fit
     // is cut at the window's edge, it does not widen the page and push the panels off it.
     min-width: 0px;
@@ -89,30 +97,6 @@ export component WorkflowsPage inherits VerticalLayout {
 
         Rectangle {
             horizontal-stretch: 1;
-        }
-
-        // The two panels beside the nodes, in the order they sit on the page.
-        if Workflows.open: HorizontalLayout {
-            spacing: Theme.space-1;
-            IconButton {
-                size: Theme.row;
-                icon: @image-url("../icons/panel-left.svg");
-                label: Workflows.palette-shown ? "Hide the node list" : "Show the node list";
-                checked: Workflows.palette-shown;
-                clicked => {
-                    Workflows.palette-shown = !Workflows.palette-shown;
-                }
-            }
-
-            IconButton {
-                size: Theme.row;
-                icon: @image-url("../icons/panel-right.svg");
-                label: Workflows.inspector-shown ? "Hide the settings panel" : "Show the settings panel";
-                checked: Workflows.inspector-shown;
-                clicked => {
-                    Workflows.inspector-shown = !Workflows.inspector-shown;
-                }
-            }
         }
 
         // Narrow, the percent goes first: "-" and "+" stay, and a click on the percent resets the
@@ -212,19 +196,57 @@ export component WorkflowsPage inherits VerticalLayout {
 
     if Workflows.open: HorizontalLayout {
         vertical-stretch: 1;
-        if Workflows.palette-shown: ModulePalette { }
+        if Workflows.palette-shown: ModulePalette {
+            width: root.palette-w;
+            grip-max: root.palette-max;
+        }
         // Whatever the canvas or the outline holds, this column takes what the panels leave.
-        VerticalLayout {
+        Rectangle {
             horizontal-stretch: 1;
             min-width: 0px;
-            if Workflows.view-mode == "canvas": WorkflowCanvas {
-                vertical-stretch: 1;
+
+            VerticalLayout {
+                // The outline starts under the bar of a collapsed panel, not behind it.
+                padding-top: Workflows.view-mode == "outline" && (!Workflows.palette-shown || !Workflows.inspector-shown) ? Theme.row + Theme.space-3 : 0px;
+                if Workflows.view-mode == "canvas": WorkflowCanvas {
+                    vertical-stretch: 1;
+                }
+                if Workflows.view-mode == "outline": WorkflowOutline {
+                    vertical-stretch: 1;
+                }
             }
-            if Workflows.view-mode == "outline": WorkflowOutline {
-                vertical-stretch: 1;
+
+            // A collapsed panel leaves its title and button over the corner it came from.
+            if !Workflows.palette-shown: PanelHeader {
+                floating: true;
+                x: Theme.space-3;
+                y: Theme.space-3;
+                width: self.natural-width;
+                title: "Nodes";
+                icon: @image-url("../icons/panel-left.svg");
+                label: "Show the node list";
+                toggled => {
+                    Workflows.palette-shown = true;
+                }
+            }
+
+            if !Workflows.inspector-shown: PanelHeader {
+                floating: true;
+                x: parent.width - self.width - Theme.space-3;
+                y: Theme.space-3;
+                width: self.natural-width;
+                title: "Settings";
+                icon: @image-url("../icons/panel-right.svg");
+                label: "Show the settings panel";
+                toggled => {
+                    Workflows.inspector-shown = true;
+                }
             }
         }
-        if Workflows.inspector-shown: WorkflowInspector { }
+        if Workflows.inspector-shown: WorkflowInspector {
+            width: root.inspector-w;
+            grip-max: root.inspector-max;
+        }
     }
 
     // The run of this workflow, while it goes and after (WF-PROD-22). Under the panels as well as
