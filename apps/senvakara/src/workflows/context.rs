@@ -9,7 +9,8 @@ use super::geometry::node_rect;
 use super::groups::{self, TITLE_H};
 use super::hit::nearest_edge;
 use super::menu::{
-    action, items, with_node_actions, Action, Facts, Target, NOT_A_STEP, NOT_READY, RUN_GOING,
+    action, items, with_node_actions, Action, Facts, Target, NOT_A_STEP, NOT_READY, NO_FRAME_STEP,
+    RUN_GOING,
 };
 use super::scope::Scope;
 use super::view::{edge_ends, title_of};
@@ -157,23 +158,40 @@ impl App {
         let Some(o) = open.as_ref() else {
             return Facts::default();
         };
-        let members = self
-            .wf
-            .selected
-            .borrow()
-            .group()
+        let frame = self.wf.selected.borrow().group().map(str::to_string);
+        let members = frame
+            .as_deref()
             .map_or(0, |id| groups::members(&o.graph, id).len());
         let (nodes, frames) = (o.graph.nodes.len(), o.graph.groups.len());
         // The plan is made from the open graph: the borrow ends first.
         drop(open);
         let node = self.workflows_selected();
+        let run_block = match &frame {
+            Some(id) => self.workflows_frame_run_block(id),
+            None => self.workflows_node_run_block(&node),
+        };
         Facts {
             clipboard: !self.wf.clipboard.borrow().is_empty(),
             nodes,
             frames,
             members,
-            run_block: self.workflows_node_run_block(&node),
+            run_block,
             log: !node.is_empty() && self.workflows_log_of(&node).is_some(),
+        }
+    }
+
+    /// Why nothing of the workflow can run now: a run is going or being checked, or the
+    /// workflow cannot run yet. `None` when a run may start.
+    fn workflows_busy_block(&self) -> Option<&'static str> {
+        if self.workflows_live_active() || self.wf.preflight.borrow().is_some() {
+            Some(RUN_GOING)
+        } else if !self
+            .workflows_check_reason(self.wf.problems.borrow().len())
+            .is_empty()
+        {
+            Some(NOT_READY)
+        } else {
+            None
         }
     }
 
@@ -182,18 +200,25 @@ impl App {
         let step = self
             .workflows_plan()
             .is_some_and(|p| p.steps.iter().any(|s| s.id == node));
-        if self.workflows_live_active() || self.wf.preflight.borrow().is_some() {
-            Some(RUN_GOING)
-        } else if !self
-            .workflows_check_reason(self.wf.problems.borrow().len())
-            .is_empty()
-        {
-            Some(NOT_READY)
-        } else if !step {
-            Some(NOT_A_STEP)
-        } else {
-            None
+        self.workflows_busy_block()
+            .or((!step).then_some(NOT_A_STEP))
+    }
+
+    /// Why the nodes of frame `id` cannot run on their own now, or `None` when they can: the
+    /// frame's nodes and those of frames wholly inside it, as a frame run takes them.
+    pub(super) fn workflows_frame_run_block(&self, id: &str) -> Option<&'static str> {
+        if let Some(block) = self.workflows_busy_block() {
+            return Some(block);
         }
+        let nodes = match self.wf.open.borrow().as_ref() {
+            Some(o) => groups::lift(&o.graph, id).nodes,
+            None => return Some(NO_FRAME_STEP),
+        };
+        // The plan is made from the open graph: the borrow above has ended.
+        let step = self
+            .workflows_plan()
+            .is_some_and(|p| p.steps.iter().any(|s| nodes.contains(&s.id)));
+        (!step).then_some(NO_FRAME_STEP)
     }
 
     /// Runs the menu item `id` on the selection the menu was opened with.
@@ -212,6 +237,7 @@ impl App {
                     self.workflows_launch(Scope::FromHere(node));
                 }
             }
+            Action::RunFrame => self.workflows_frame_run(),
             Action::ShowLog => {
                 let node = self.workflows_selected();
                 self.workflows_show_log(&node);

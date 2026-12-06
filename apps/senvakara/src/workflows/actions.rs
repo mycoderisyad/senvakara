@@ -65,8 +65,10 @@ impl App {
             Command::Run => self.workflows_launch(Scope::Full),
             Command::RunNode => {
                 let id = self.workflows_selected();
-                if id.is_empty() {
-                    self.workflows_error("Select one node to run it on its own.");
+                if self.wf.selected.borrow().group().is_some() {
+                    self.workflows_frame_run();
+                } else if id.is_empty() {
+                    self.workflows_error("Select one node or a frame to run it on its own.");
                 } else {
                     self.workflows_launch(Scope::Only(id));
                 }

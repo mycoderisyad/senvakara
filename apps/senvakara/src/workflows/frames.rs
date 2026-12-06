@@ -1,6 +1,7 @@
 //! Frames on the canvas, in the Outline and in the inspector (WF-PROD-16, WF-PROD-20): their
-//! rows, and the handlers that make, rename, recolour, resize and remove them. The rules are in
-//! `groups.rs`; every change goes through `workflows_edit`, so it is one step of the undo stack.
+//! rows, and the handlers that make, rename, recolour, resize, run and remove them. The rules are
+//! in `groups.rs`; every change goes through `workflows_edit`, so it is one step of the undo
+//! stack.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -10,6 +11,7 @@ use senvakara_app::Workflow;
 
 use super::geometry::View;
 use super::groups::{self, count_text, shown_title, Line};
+use super::scope::Scope;
 use crate::{App, WfFrame, WfOutlineItem, Workflows};
 
 /// How many nodes each frame holds, by frame id; asked once per fill, since a pan fills the rows
@@ -207,6 +209,27 @@ impl App {
         self.workflows_change_selection(|selection| {
             selection.replace(ids.iter().map(String::as_str))
         });
+    }
+
+    /// "Run this frame": the selected frame's nodes, and those of frames wholly inside it, run
+    /// alone. The ids are taken now; the run then goes the way every run goes (block reason,
+    /// script review, sudo, preflight, confirmation).
+    pub(super) fn workflows_frame_run(self: &Rc<Self>) {
+        let scope = {
+            let open = self.wf.open.borrow();
+            let selection = self.wf.selected.borrow();
+            let (Some(o), Some(id)) = (open.as_ref(), selection.group()) else {
+                return;
+            };
+            let Some(g) = groups::group(&o.graph, id) else {
+                return;
+            };
+            Scope::Frame {
+                title: shown_title(g),
+                nodes: groups::lift(&o.graph, id).nodes,
+            }
+        };
+        self.workflows_launch(scope);
     }
 
     /// Drops from the selection what a removal took away, then shows the result.

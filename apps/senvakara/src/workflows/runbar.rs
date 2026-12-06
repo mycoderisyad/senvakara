@@ -180,7 +180,8 @@ impl App {
         });
     }
 
-    /// Run, Check only and their reasons, with "Checking…" while a preflight runs.
+    /// Run, Check only and their reasons, with "Checking…" while a preflight runs, and why the
+    /// selected frame cannot run now ("" when it can or no frame is selected).
     pub(super) fn workflows_fill_run_buttons(&self) {
         let problems = self.wf.problems.borrow().len();
         let run = self.workflows_run_reason(problems);
@@ -190,10 +191,15 @@ impl App {
             Some(Scope::Check) => "check",
             Some(_) => "run",
         };
+        let frame = self.wf.selected.borrow().group().map(str::to_string);
+        let frame_run = frame
+            .and_then(|id| self.workflows_frame_run_block(&id))
+            .unwrap_or_default();
         self.with_view(|v| {
             v.set_run_reason(run.into());
             v.set_check_reason(check.into());
             v.set_checking(checking.into());
+            v.set_sel_frame_run_reason(frame_run.into());
         });
     }
 

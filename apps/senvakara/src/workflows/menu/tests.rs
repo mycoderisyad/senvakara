@@ -84,7 +84,7 @@ fn a_connection_can_be_deleted_and_an_order_one_switched_to_the_other_kind() {
 }
 
 #[test]
-fn a_frame_offers_rename_its_eight_colours_by_word_and_both_ways_to_remove_it() {
+fn a_frame_offers_rename_a_run_its_eight_colours_by_word_and_both_ways_to_remove_it() {
     let list = items(Target::Frame(2), &busy());
     let labels: Vec<&str> = list.iter().map(|i| i.label.as_str()).collect();
     assert_eq!(
@@ -92,6 +92,7 @@ fn a_frame_offers_rename_its_eight_colours_by_word_and_both_ways_to_remove_it() 
         [
             "Rename",
             "Select members",
+            "Run this frame",
             "Colour: Teal",
             "Colour: Blue",
             "Colour: Violet",
@@ -202,6 +203,7 @@ fn every_item_id_is_handled_by_exactly_one_action() {
         "color-0",
         "color-7",
         "run-from-here",
+        "run-frame",
         "show-log",
     ] {
         assert!(command(id).is_none(), "{id}");
@@ -216,18 +218,25 @@ fn every_item_id_is_handled_by_exactly_one_action() {
 }
 
 #[test]
-fn only_a_single_node_offers_the_run_actions() {
+fn only_a_single_node_or_a_frame_offers_the_run_actions() {
     for target in every_target() {
         let runs: Vec<String> = ids(target, &busy())
             .into_iter()
             .filter(|id| id.starts_with("run") || id == "show-log")
             .collect();
-        if target == Target::Node {
-            assert_eq!(runs, ["run-node", "run-from-here", "show-log"]);
-        } else {
-            assert!(runs.is_empty(), "{target:?} offers {runs:?}");
+        match target {
+            Target::Node => assert_eq!(runs, ["run-node", "run-from-here", "show-log"]),
+            Target::Frame(_) => assert_eq!(runs, ["run-frame"]),
+            _ => assert!(runs.is_empty(), "{target:?} offers {runs:?}"),
         }
     }
+    // A frame that cannot run keeps the item and says why.
+    let blocked = Facts {
+        run_block: Some(NO_FRAME_STEP),
+        ..busy()
+    };
+    let it = item(Target::Frame(0), &blocked, "run-frame");
+    assert_eq!((it.enabled, it.reason.as_str()), (false, NO_FRAME_STEP));
 }
 
 #[test]

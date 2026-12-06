@@ -107,6 +107,11 @@ pub fn consent(ask: &Ask) -> Consent {
                 rest => format!("{node} and the {} that wait for it", steps_word(rest)),
             },
         ),
+        Scope::Frame { title: frame, .. } => (
+            format!("Run the frame {frame}?"),
+            format!("Only the steps in {frame} run, in run order. The steps outside it do not run."),
+            format!("The steps in {frame} ({})", steps_word(n)),
+        ),
         Scope::Retry(_) => (
             format!("Retry the failed steps of {name}?"),
             "The steps that failed in that run run again, then every step that waits for them. Steps that succeeded then are left out.".to_string(),

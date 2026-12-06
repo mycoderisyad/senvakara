@@ -30,6 +30,8 @@ pub enum RunMode {
     Only(String),
     /// This step and everything that waits for it.
     FromHere(String),
+    /// These steps alone, in plan order (the nodes of one frame).
+    Steps(BTreeSet<String>),
     /// The steps of an earlier run that failed, plus what waits for them.
     /// `failed` and `done` are the node ids that failed and succeeded then.
     RetryFailed {
@@ -288,6 +290,11 @@ fn select(plan: &Plan, mode: &RunMode) -> Vec<bool> {
                 for j in plan.downstream(i) {
                     on[j] = true;
                 }
+            }
+        }
+        RunMode::Steps(ids) => {
+            for i in ids.iter().filter_map(|id| index(id)) {
+                on[i] = true;
             }
         }
         RunMode::RetryFailed { failed, done } => {

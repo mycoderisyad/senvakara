@@ -2,7 +2,8 @@
 //! offers for what it was asked on, and what each item id does. Pure: the items are one table,
 //! so a new item is one entry, and every id resolves to exactly one [`Action`]. An item that
 //! cannot be used now stays in the menu with the reason. A node offers its run actions
-//! (WF-PROD-21): run it alone, run from it, and its log in the latest run.
+//! (WF-PROD-21): run it alone, run from it, and its log in the latest run; a frame offers to run
+//! its nodes alone.
 
 use senvakara_app::workflow::{EdgeKind, NodeAction, GROUP_COLORS, MAX_GROUPS};
 
@@ -34,7 +35,8 @@ pub struct Facts {
     pub frames: usize,
     /// Nodes the frame holds, for a frame's menu.
     pub members: usize,
-    /// Why the node cannot run now, for a node's menu; `None` when it can.
+    /// Why the node, or the frame's nodes, cannot run now, for a node's or a frame's menu; `None`
+    /// when it can.
     pub run_block: Option<&'static str>,
     /// The latest run wrote a log for the node.
     pub log: bool,
@@ -43,6 +45,8 @@ pub struct Facts {
 /// Why a node that is no action cannot run on its own.
 pub const NOT_A_STEP: &str =
     "Only an action that runs on a machine can run on its own; this node is not one.";
+/// Why a frame cannot run on its own: none of its nodes is an action.
+pub const NO_FRAME_STEP: &str = "This frame holds no action that runs on a machine.";
 /// Why no node can run while the workflow cannot.
 pub const NOT_READY: &str = "The workflow cannot run yet: the toolbar says why.";
 /// Why no node can run while a run of the workflow is going.
@@ -81,6 +85,8 @@ pub enum Action {
     UsesService(bool),
     /// Runs the selected node and everything that waits for it.
     RunFromHere,
+    /// Runs the nodes of the selected frame alone.
+    RunFrame,
     /// Opens the run tab at the selected node's step of the latest run.
     ShowLog,
     // node actions (ADR-038)
@@ -101,6 +107,7 @@ pub fn action(id: &str) -> Option<Action> {
         "edge-service" => Some(Action::UsesService(true)),
         "edge-after" => Some(Action::UsesService(false)),
         "run-from-here" => Some(Action::RunFromHere),
+        "run-frame" => Some(Action::RunFrame),
         "show-log" => Some(Action::ShowLog),
         _ if id.starts_with("node-") => {
             super::node_state::action_of(&id["node-".len()..]).map(Action::Node)
@@ -238,6 +245,9 @@ const ENTRIES: &[Entry] = &[
     entry("edge-after", "Change to: runs after", &[On::Service]),
     entry("delete", "Delete connection", &[On::Edge]).danger(),
     entry("select-members", "Select members", &[On::Frame]).blocked(empty_frame),
+    entry("run-frame", "Run this frame", &[On::Frame])
+        .divider()
+        .blocked(no_run),
     entry("paste", "Paste", &[On::Canvas]).blocked(no_paste),
     entry("select-all", "Select all", &[On::Canvas]).blocked(no_nodes),
     entry("auto-layout", "Auto layout", &[On::Canvas]).blocked(no_nodes),
