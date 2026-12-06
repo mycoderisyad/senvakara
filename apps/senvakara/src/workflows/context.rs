@@ -10,9 +10,9 @@ use super::groups::{self, TITLE_H};
 use super::hit::nearest_edge;
 use super::menu::{
     action, items, with_node_actions, Action, Facts, Target, NOT_A_STEP, NOT_READY, NO_FRAME_STEP,
-    RUN_GOING,
+    NO_SELECTED_STEP, RUN_GOING,
 };
-use super::scope::Scope;
+use super::scope::{Part, Scope};
 use super::view::{edge_ends, title_of};
 use crate::{App, WfMenuItem};
 
@@ -166,8 +166,10 @@ impl App {
         // The plan is made from the open graph: the borrow ends first.
         drop(open);
         let node = self.workflows_selected();
+        let several = self.wf.selected.borrow().nodes().len() > 1;
         let run_block = match &frame {
             Some(id) => self.workflows_frame_run_block(id),
+            None if several => self.workflows_selection_run_block(),
             None => self.workflows_node_run_block(&node),
         };
         Facts {
@@ -221,6 +223,34 @@ impl App {
         (!step).then_some(NO_FRAME_STEP)
     }
 
+    /// Why the selected nodes cannot run or be checked on their own now, or `None` when they can:
+    /// at least one of them is an action.
+    fn workflows_selection_run_block(&self) -> Option<&'static str> {
+        if let Some(block) = self.workflows_busy_block() {
+            return Some(block);
+        }
+        let nodes = self.wf.selected.borrow().nodes().to_vec();
+        let step = self
+            .workflows_plan()
+            .is_some_and(|p| p.steps.iter().any(|s| nodes.contains(&s.id)));
+        (!step).then_some(NO_SELECTED_STEP)
+    }
+
+    /// "Run selected nodes", "Check selected nodes" and Ctrl+Enter on several nodes: the
+    /// selected nodes that are actions run alone, in run order, or with `dry` only their checks.
+    /// The ids are taken now; the run then goes the way every run goes (block reason, script
+    /// review, sudo, preflight, confirmation).
+    pub(super) fn workflows_selection_run(self: &Rc<Self>, dry: bool) {
+        let nodes = self.wf.selected.borrow().nodes().to_vec();
+        if !nodes.is_empty() {
+            self.workflows_launch(Scope::Steps {
+                part: Part::Selection,
+                nodes,
+                dry,
+            });
+        }
+    }
+
     /// Runs the menu item `id` on the selection the menu was opened with.
     pub(super) fn workflows_menu_run(self: &Rc<Self>, id: &str) {
         let Some(action) = action(id) else { return };
@@ -237,7 +267,20 @@ impl App {
                     self.workflows_launch(Scope::FromHere(node));
                 }
             }
-            Action::RunFrame => self.workflows_frame_run(),
+            Action::RunFrame => self.workflows_frame_run(false),
+            Action::CheckFrame => self.workflows_frame_run(true),
+            Action::RunSelection => self.workflows_selection_run(false),
+            Action::CheckSelection => self.workflows_selection_run(true),
+            Action::CheckNode => {
+                let node = self.workflows_selected();
+                if !node.is_empty() {
+                    self.workflows_launch(Scope::Steps {
+                        part: Part::Node,
+                        nodes: vec![node],
+                        dry: true,
+                    });
+                }
+            }
             Action::ShowLog => {
                 let node = self.workflows_selected();
                 self.workflows_show_log(&node);

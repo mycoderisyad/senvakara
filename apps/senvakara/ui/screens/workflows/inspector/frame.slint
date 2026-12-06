@@ -119,6 +119,15 @@ export component FrameSection inherits Section {
                 Workflows.command("run-node");
             }
         }
+        // Only the read-only checks of the frame's nodes, through the same path as the menu.
+        Button {
+            text: "Check this frame";
+            enabled: Workflows.sel-frame-run-reason == "";
+            reason: Workflows.sel-frame-run-reason;
+            clicked => {
+                Workflows.menu-run("check-frame");
+            }
+        }
         Button {
             text: "Ungroup";
             clicked => {

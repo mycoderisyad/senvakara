@@ -153,10 +153,7 @@ impl RunPane {
     ) -> Self {
         let shared = Arc::new(Shared::new(notify));
         let (workflow_id, dry) = match &job {
-            Job::Execute(request) => (
-                Some(request.workflow_id.clone()),
-                request.mode == senvakara_app::RunMode::DryRun,
-            ),
+            Job::Execute(request) => (Some(request.workflow_id.clone()), request.mode.dry()),
             Job::WorkflowRemove(_) => (None, false),
             Job::NodeAction(request) => (Some(request.workflow_id.clone()), false),
         };

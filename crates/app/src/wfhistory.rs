@@ -26,7 +26,8 @@ pub struct RunSummary {
     pub id: String,
     pub workflow_id: Option<String>,
     /// How it was started: `full`, `dry_run`, `node`, `from_here`, `frame`,
-    /// `retry` or `action` (a Remove).
+    /// `selection`, `dry_steps` (a dry run of some steps), `retry` or
+    /// `action` (a Remove).
     pub mode: String,
     /// `running`, `succeeded`, `failed` or `cancelled`.
     pub status: String,
