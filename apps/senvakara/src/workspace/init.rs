@@ -62,6 +62,27 @@ impl App {
             let app = self.clone();
             move |slot| app.workspace_add(slot.max(0) as usize)
         });
+        view.set_picker_rows(self.ws.picker_rows.clone().into());
+        view.on_picker_opening({
+            let app = self.clone();
+            move |slot| app.picker_open(slot.max(0) as usize)
+        });
+        view.on_picker_edited({
+            let app = self.clone();
+            move |text| app.picker_edit(&text)
+        });
+        view.on_picker_move({
+            let app = self.clone();
+            move |by| app.picker_move(by)
+        });
+        view.on_picker_pick({
+            let app = self.clone();
+            move |row| app.picker_pick(row.max(0) as usize)
+        });
+        view.on_picker_closed({
+            let app = self.clone();
+            move || app.picker_closed()
+        });
         view.on_close_panel({
             let app = self.clone();
             move |slot| app.workspace_close_ask(slot.max(0) as usize)

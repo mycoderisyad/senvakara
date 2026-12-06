@@ -106,7 +106,7 @@ impl App {
                 view.set_layout(pane.layout.get().key().into());
                 view.set_slots(pane.view.clone().into());
                 let labels: Vec<SharedString> =
-                    options.iter().map(|(label, _)| label.into()).collect();
+                    options.iter().map(|option| option.label().into()).collect();
                 let current: Vec<SharedString> = view.get_options().iter().collect();
                 if current != labels {
                     view.set_options(ModelRc::new(VecModel::from(labels)));
@@ -153,6 +153,7 @@ impl App {
         }
         // Sessions that just got a row draw themselves into it.
         if visible {
+            self.picker_refresh();
             for slot in fresh {
                 self.present_place(&ui, Place::Slot(tab, slot), true);
             }
