@@ -39,6 +39,11 @@ export component WorkflowInspector inherits Rectangle {
 
     background: Theme.ground;
 
+    // Shown again by a pill on the page or by Rust, which set the flag themselves.
+    init => {
+        Workflows.layout-changed();
+    }
+
     VerticalLayout {
         HorizontalLayout {
             padding-top: Theme.space-3;
@@ -50,6 +55,7 @@ export component WorkflowInspector inherits Rectangle {
                 label: "Hide the settings panel";
                 toggled => {
                     Workflows.inspector-shown = false;
+                    Workflows.layout-changed();
                 }
             }
         }
@@ -168,6 +174,7 @@ export component WorkflowInspector inherits Rectangle {
         label: "Width of the settings panel";
         resized(width) => {
             Workflows.inspector-width = width;
+            Workflows.layout-changed();
         }
     }
 }

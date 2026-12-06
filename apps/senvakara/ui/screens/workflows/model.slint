@@ -273,6 +273,8 @@ export global Workflows {
     // The widths the user dragged them to, kept for this session; the page clamps what it draws.
     in-out property <length> palette-width: Theme.palette-width;
     in-out property <length> inspector-width: Theme.inspector-width;
+    // The panels were hidden, shown or resized; Rust saves the layout for the next start.
+    callback layout-changed();
 
     // Canvas.
     in property <[WfNode]> nodes;
