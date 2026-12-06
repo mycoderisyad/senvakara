@@ -193,6 +193,24 @@ async fn run_as(
     cancel_at: Option<Duration>,
     dry_run: bool,
 ) -> Ran {
+    let mode = if dry_run {
+        RunMode::DryRun
+    } else {
+        RunMode::Full
+    };
+    run_in(plan, &mode, limit, acts, took, cancel_at, dry_run).await
+}
+
+/// [`run_as`] in `mode`.
+async fn run_in(
+    plan: &Plan,
+    mode: &RunMode,
+    limit: usize,
+    acts: &[(usize, &[Act])],
+    took: Duration,
+    cancel_at: Option<Duration>,
+    dry_run: bool,
+) -> Ran {
     let (tx, rx) = watch::channel(false);
     let t0 = Instant::now();
     let fake = Arc::new(Fake {
@@ -208,13 +226,8 @@ async fn run_as(
         titles: plan.steps.iter().map(|s| s.id.clone()).collect(),
         dry_run,
     };
-    let mode = if dry_run {
-        RunMode::DryRun
-    } else {
-        RunMode::Full
-    };
     let (status, message) = {
-        let engine = execute(fake.clone(), plan, &mode, opts, |e| events.push(e), rx);
+        let engine = execute(fake.clone(), plan, mode, opts, |e| events.push(e), rx);
         tokio::pin!(engine);
         match cancel_at {
             None => engine.await,

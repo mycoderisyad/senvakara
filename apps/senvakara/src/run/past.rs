@@ -25,6 +25,8 @@ pub fn past_title(run: &RunSummary) -> String {
         "node" => "Node run",
         "from_here" => "Run from a node",
         "frame" => "Frame run",
+        "selection" => "Selection run",
+        "dry_steps" => "Partial check",
         "retry" => "Retry",
         "action" => "Remove",
         _ => "Run",
@@ -62,7 +64,7 @@ impl RunPane {
         header: Header,
         detail: &RunDetailView,
     ) -> Self {
-        let dry = detail.run.mode == "dry_run";
+        let dry = matches!(detail.run.mode.as_str(), "dry_run" | "dry_steps");
         let rows: Vec<_> = detail
             .steps
             .iter()
@@ -272,5 +274,13 @@ mod tests {
         assert_eq!(past_title(&summary("dry_run")), "Check of not a time");
         assert_eq!(past_title(&summary("retry")), "Retry of not a time");
         assert_eq!(past_title(&summary("node")), "Node run of not a time");
+        assert_eq!(
+            past_title(&summary("selection")),
+            "Selection run of not a time"
+        );
+        assert_eq!(
+            past_title(&summary("dry_steps")),
+            "Partial check of not a time"
+        );
     }
 }

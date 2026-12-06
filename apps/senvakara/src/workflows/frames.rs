@@ -11,7 +11,7 @@ use senvakara_app::Workflow;
 
 use super::geometry::View;
 use super::groups::{self, count_text, shown_title, Line};
-use super::scope::Scope;
+use super::scope::{Part, Scope};
 use crate::{App, WfFrame, WfOutlineItem, Workflows};
 
 /// How many nodes each frame holds, by frame id; asked once per fill, since a pan fills the rows
@@ -211,10 +211,11 @@ impl App {
         });
     }
 
-    /// "Run this frame": the selected frame's nodes, and those of frames wholly inside it, run
-    /// alone. The ids are taken now; the run then goes the way every run goes (block reason,
-    /// script review, sudo, preflight, confirmation).
-    pub(super) fn workflows_frame_run(self: &Rc<Self>) {
+    /// "Run this frame", and "Check this frame" with `dry`: the selected frame's nodes, and those
+    /// of frames wholly inside it, run alone, or only their checks. The ids are taken now; the
+    /// run then goes the way every run goes (block reason, script review, sudo, preflight,
+    /// confirmation).
+    pub(super) fn workflows_frame_run(self: &Rc<Self>, dry: bool) {
         let scope = {
             let open = self.wf.open.borrow();
             let selection = self.wf.selected.borrow();
@@ -224,9 +225,10 @@ impl App {
             let Some(g) = groups::group(&o.graph, id) else {
                 return;
             };
-            Scope::Frame {
-                title: shown_title(g),
+            Scope::Steps {
+                part: Part::Frame(shown_title(g)),
                 nodes: groups::lift(&o.graph, id).nodes,
+                dry,
             }
         };
         self.workflows_launch(scope);

@@ -104,6 +104,8 @@ async fn a_workflow_with_an_unreviewed_script_is_refused_before_any_run_is_recor
         RunMode::Only("seed".into()),
         RunMode::FromHere("seed".into()),
         RunMode::Frame(vec!["seed".into()]),
+        RunMode::Selection(vec!["seed".into()]),
+        RunMode::DryRunSteps(vec!["seed".into()]),
         RunMode::RetryFailed("run-1".into()),
     ];
     for mode in modes {
@@ -161,6 +163,38 @@ async fn a_normal_workflow_is_not_held_back_by_the_review_rule() {
         !error.message.contains("Review the custom scripts"),
         "{error:?}"
     );
+    drop(app);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn some_steps_run_or_are_checked_under_their_own_stored_mode_and_need_one_action() {
+    let dir = std::env::temp_dir().join(format!("sv-mode-{}", uuid::Uuid::new_v4()));
+    let app = app_in(&dir);
+    let plan = Plan {
+        steps: vec![
+            checked("a", "automation.wait"),
+            checked("b", "automation.wait"),
+        ],
+        waits_for: vec![Vec::new(); 2],
+        incoming: vec![Vec::new(); 2],
+    };
+    let chosen = vec!["b".to_string(), "ghost".to_string()];
+    let only_b = workflow::RunMode::Steps(BTreeSet::from(["b".to_string()]));
+    for (mode, name, dry) in [
+        (RunMode::Frame(chosen.clone()), "frame", false),
+        (RunMode::Selection(chosen.clone()), "selection", false),
+        (RunMode::DryRunSteps(chosen.clone()), "dry_steps", true),
+    ] {
+        let (stored, scheduled) = schedule(&app, "w", &mode, &plan).unwrap();
+        assert_eq!((stored, &scheduled), (name, &only_b), "{mode:?}");
+        assert_eq!(mode.dry(), dry, "{mode:?}");
+    }
+    assert!(RunMode::DryRun.dry() && !RunMode::Full.dry());
+    let ghost = vec!["ghost".to_string()];
+    let error = schedule(&app, "w", &RunMode::Selection(ghost.clone()), &plan).unwrap_err();
+    assert!(error.message.contains("selected nodes"), "{error:?}");
+    assert!(schedule(&app, "w", &RunMode::DryRunSteps(ghost), &plan).is_err());
     drop(app);
     let _ = std::fs::remove_dir_all(&dir);
 }

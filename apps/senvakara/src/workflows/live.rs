@@ -334,7 +334,7 @@ impl RunLive {
 
     /// A dry run whose graph changed since: its verdicts are out of date.
     pub fn outdated(&self, shape: &str) -> bool {
-        self.mode == Mode::Check && self.shape != shape
+        self.mode.dry() && self.shape != shape
     }
 
     /// The line a card shows for `node_id` (tone, words), or `None` when this run says nothing
@@ -345,7 +345,7 @@ impl RunLive {
         if !step.covered || self.phase == Phase::Ended(Ended::Refused) {
             return None;
         }
-        let dry = self.mode == Mode::Check;
+        let dry = self.mode.dry();
         if dry && outdated && step.ended() {
             return Some(("idle", "Outdated check".into()));
         }

@@ -10,7 +10,7 @@ use senvakara_app::workflow::{host_of_node, Binding, ParamValue, Risk, COPY_FILE
 
 use super::notes;
 use super::preflight::CheckRow;
-use super::scope::Scope;
+use super::scope::{Part, Scope};
 use super::view::title_of;
 use crate::confirm::Extras;
 use crate::inventory::fact;
@@ -94,7 +94,13 @@ pub fn consent(ask: &Ask) -> Consent {
             "Only the read-only checks run. Nothing will be changed on any host: each step says whether a run would change something.".to_string(),
             format!("The check of every step ({}); nothing is changed", steps_word(n)),
         ),
-        Scope::Only(_) => (
+        // Running one node as a part is the same as running it alone.
+        Scope::Only(_)
+        | Scope::Steps {
+            part: Part::Node,
+            dry: false,
+            ..
+        } => (
             format!("Run {node} only?"),
             format!("Only {node} runs. The steps before and after it do not run."),
             format!("Only {node} (1 step)"),
@@ -107,11 +113,35 @@ pub fn consent(ask: &Ask) -> Consent {
                 rest => format!("{node} and the {} that wait for it", steps_word(rest)),
             },
         ),
-        Scope::Frame { title: frame, .. } => (
-            format!("Run the frame {frame}?"),
-            format!("Only the steps in {frame} run, in run order. The steps outside it do not run."),
-            format!("The steps in {frame} ({})", steps_word(n)),
-        ),
+        Scope::Steps { part, dry, .. } => {
+            // What the run is called, its steps in a sentence and at the start of one.
+            let (named, these, lead) = match part {
+                Part::Node => (node.clone(), node.clone(), node.clone()),
+                Part::Frame(frame) => (
+                    format!("the frame {frame}"),
+                    format!("the steps in {frame}"),
+                    format!("The steps in {frame}"),
+                ),
+                Part::Selection => (
+                    "the selected nodes".to_string(),
+                    "the selected steps".to_string(),
+                    "The selected steps".to_string(),
+                ),
+            };
+            if *dry {
+                (
+                    format!("Check {named}?"),
+                    format!("Only the read-only checks of {these} run. Nothing will be changed on any host: each step says whether a run would change something."),
+                    format!("The check of {these} ({}); nothing is changed", steps_word(n)),
+                )
+            } else {
+                (
+                    format!("Run {named}?"),
+                    format!("Only {these} run, in run order. The other steps do not run."),
+                    format!("{lead} ({})", steps_word(n)),
+                )
+            }
+        }
         Scope::Retry(_) => (
             format!("Retry the failed steps of {name}?"),
             "The steps that failed in that run run again, then every step that waits for them. Steps that succeeded then are left out.".to_string(),

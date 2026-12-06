@@ -339,6 +339,25 @@ fn a_dry_run_bar_counts_findings_and_offers_run_changes_while_current() {
 }
 
 #[test]
+fn a_partial_check_counts_its_findings_but_offers_no_run_of_the_whole_workflow() {
+    let mut live = run(Mode::CheckPart);
+    let found = with(step(0, "a", StepStatus::Succeeded), |e| {
+        if let RunEvent::Step { verdict, .. } = e {
+            *verdict = Some(DryVerdict::WillChange);
+        }
+    });
+    live.apply(&found, 10);
+    live.apply(&done(RunStatus::Succeeded), 2_100);
+    let shown = bar(&live, false);
+    assert_eq!(shown.mode, "Partial check");
+    assert!(shown.state.starts_with("Checked"), "{}", shown.state);
+    assert!(shown.summary.starts_with("1 would change"));
+    assert!(!shown.run_changes && !shown.retry);
+    assert!(live.word("a", false).is_some());
+    assert_eq!(bar(&live, true).state, "Outdated check");
+}
+
+#[test]
 fn a_dry_run_that_finds_nothing_to_change_offers_no_run() {
     let mut live = run(Mode::Check);
     live.apply(&done(RunStatus::Succeeded), 10);
