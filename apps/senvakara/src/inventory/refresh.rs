@@ -108,6 +108,14 @@ impl App {
                     .enumerate()
                     .map(|(index, host)| (host.id.clone(), (index % 8) as i32))
                     .collect();
+                // Read from the database only, like the host list itself.
+                *self.inv.rdp_trust.borrow_mut() = hosts
+                    .iter()
+                    .filter(|host| host.protocol == Protocol::Rdp)
+                    .filter_map(|host| {
+                        Some((host.id.clone(), self.backend.rdp_trust(&host.id).ok()?))
+                    })
+                    .collect();
                 *self.inv.hosts.borrow_mut() = hosts;
                 *self.inv.devices.borrow_mut() = devices;
                 inventory.set_error(SharedString::new());

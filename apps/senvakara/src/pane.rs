@@ -80,9 +80,7 @@ impl Pane {
                 "The log stream stops and the lines collected here are discarded.".into()
             }
             Pane::Files(_) => "Copies that are running continue in the activity list.".into(),
-            Pane::Desktop(_) => {
-                "Screen sharing stops on the host. Programs running on its desktop are not affected.".into()
-            }
+            Pane::Desktop(pane) => pane.closing_note().into(),
             Pane::Workspace(pane) => pane.closing_note(),
             Pane::Run(_) => {
                 "The run is cancelled: it stops at the next point where it can. What it already did on the phone stays.".into()

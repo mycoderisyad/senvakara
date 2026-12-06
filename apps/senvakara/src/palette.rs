@@ -161,6 +161,7 @@ impl App {
                     "files" => (format!("Open files on {}", host.name), "files"),
                     "desktop" => (format!("Open desktop of {}", host.name), "desktop"),
                     "rdp" => (format!("Open {} in Remote Desktop", host.name), "desktop"),
+                    "rdp-here" => (format!("Open {} here", host.name), "desktop"),
                     wsl if wsl.starts_with("wsl:") => {
                         (format!("Open WSL {}", &wsl[4..]), "terminal")
                     }

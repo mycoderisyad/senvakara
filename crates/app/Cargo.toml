@@ -25,6 +25,9 @@ serde.workspace = true
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.11"
+# Wipes the embedded RDP client's password buffers (ADR-041). Already in the
+# tree through crates/adapters-ssh; MIT OR Apache-2.0.
+zeroize = "1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }

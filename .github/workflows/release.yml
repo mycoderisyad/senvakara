@@ -44,6 +44,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: release
+          # The Remote Desktop helper has its own workspace and target folder (ADR-041).
+          workspaces: |
+            . -> target
+            rdp-helper -> target
 
       - name: Check Cargo.lock
         run: |
@@ -54,6 +58,14 @@ jobs:
 
       - name: Build
         run: cargo build --release --locked -p senvakara
+
+      # The embedded Remote Desktop client is a second binary with its own Cargo.lock
+      # (ADR-041). It ships next to senvakara.exe; the packager would leave a missing file out
+      # without an error, so its presence is checked here.
+      - name: Build Remote Desktop helper
+        run: |
+          cargo build --release --locked --manifest-path rdp-helper/Cargo.toml
+          test -f rdp-helper/target/release/senvakara-rdp.exe
 
       - name: Install cargo-packager
         run: cargo install cargo-packager --version 0.11.8 --locked
@@ -67,7 +79,7 @@ jobs:
         run: |
           $v = "${{ steps.version.outputs.version }}"
           New-Item -ItemType Directory -Force dist, portable | Out-Null
-          Copy-Item target/release/senvakara.exe, LICENSE, apps/senvakara/resources/THIRD_PARTY_NOTICES.md portable/
+          Copy-Item target/release/senvakara.exe, rdp-helper/target/release/senvakara-rdp.exe, LICENSE, apps/senvakara/resources/THIRD_PARTY_NOTICES.md portable/
           Compress-Archive -Path portable/* -DestinationPath "dist/senvakara_${v}_x64-portable.zip"
           Copy-Item target/release/bundle/*-setup.exe dist/
           Get-ChildItem dist

@@ -108,8 +108,9 @@ The desktop app is `apps/senvakara` (native Slint UI, ADR-023). A release is bui
 To build the same files locally:
 
 1. `cargo build --release -p senvakara` — about 9 minutes the first time (LTO).
-2. `cd apps/senvakara && cargo packager --release` — needs `cargo install cargo-packager --locked` once; produces `target/release/bundle/senvakara_<version>_x64-setup.exe`.
-3. `node tools/bench/measure.mjs target/release/senvakara.exe --idle 300 --runs 3` — record results in `TESTING.md` §6 (QA-03). Close the app first: only one instance can run per data folder.
+2. `cargo build --release --locked --manifest-path rdp-helper/Cargo.toml` — the embedded Remote Desktop helper (ADR-041), `rdp-helper/target/release/senvakara-rdp.exe`. The installer and the portable zip carry it next to `senvakara.exe`; without it "Open here" on a Remote Desktop host says the helper is missing, and the packager leaves a file it cannot find out without an error.
+3. `cd apps/senvakara && cargo packager --release` — needs `cargo install cargo-packager --locked` once; produces `target/release/bundle/senvakara_<version>_x64-setup.exe`.
+4. `node tools/bench/measure.mjs target/release/senvakara.exe --idle 300 --runs 3` — record results in `TESTING.md` §6 (QA-03). Close the app first: only one instance can run per data folder.
 
 The installer is not code-signed; Windows SmartScreen may show "Windows protected your PC" until it is signed with a code-signing certificate.
 

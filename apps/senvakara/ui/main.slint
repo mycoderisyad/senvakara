@@ -21,6 +21,7 @@ import { WfLive } from "screens/workflows/live-model.slint";
 import { WfLayers, WfLayer } from "screens/workflows/layers.slint";
 import { HomeScreen, Nav } from "screens/home.slint";
 import { Confirm, ConfirmDialog } from "components/dialogs.slint";
+import { RdpDialog, RdpDialogHost } from "components/rdp-dialog.slint";
 import { DeviceTools } from "components/device-panel.slint";
 import { HostForm, NetPaths, KeyChoice } from "components/host-form.slint";
 import { Keychain, KeyItem } from "screens/keychain.slint";
@@ -36,6 +37,8 @@ export { WfManageItem, WfTemplate }
 export { WfLive }
 // the Layers tab of the workflow editor's left panel
 export { WfLayers, WfLayer }
+// the questions of the embedded Remote Desktop client (ADR-041)
+export { RdpDialog }
 
 export global Shell {
     in property <[TabInfo]> tabs;
@@ -85,7 +88,7 @@ export component MainWindow inherits Window {
 
     // An overlay that closes, or a session view that goes away, leaves nothing focused; the
     // window shortcuts would then stop working. The shell takes the keyboard back.
-    private property <bool> overlay: Confirm.open || Palette.open || Wireless.open || Workflows.dialog != "";
+    private property <bool> overlay: Confirm.open || Palette.open || Wireless.open || Workflows.dialog != "" || RdpDialog.kind != "";
     private property <string> shown: Shell.active-tab + Shell.active-kind;
     forward-focus: keys;
 
@@ -156,6 +159,9 @@ export component MainWindow inherits Window {
 
         // node actions: the sudo password prompt (ADR-037).
         if Workflows.dialog == "sudo": SudoDialog { }
+
+        // The embedded Remote Desktop client: certificate and password questions (ADR-041).
+        if RdpDialog.kind != "": RdpDialogHost { }
 
         if Palette.open: PaletteOverlay { }
 

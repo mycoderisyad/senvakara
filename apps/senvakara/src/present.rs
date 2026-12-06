@@ -109,6 +109,8 @@ impl App {
             view.error = error.into();
             view.live = *phase == desktop::Phase::Connected;
             view.detail = pane.detail.borrow().as_str().into();
+            view.rdp = pane.is_embedded();
+            view.note = pane.note.borrow().as_str().into();
         });
     }
 

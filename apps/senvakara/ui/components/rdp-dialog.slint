@@ -1,0 +1,357 @@
+// The questions of the embedded Remote Desktop client (ADR-041): trust this certificate, the
+// certificate changed, the password. Rust decides which one is open (`RdpDialog.kind`) and
+// gets every answer through a callback; nothing is decided here.
+//
+// Subject, issuer and expiry are chosen by the server: Rust hands them over as one capped
+// line of plain text each, and they are only ever drawn as text. The password field's text is
+// handed to Rust and emptied at once, also when the dialog is dismissed: no property keeps it.
+
+import { Theme } from "../theme.slint";
+import { DialogFrame } from "dialogs.slint";
+import { Button, CheckBox, DetailRow, Hint, Notice, TextField } from "widgets.slint";
+
+export global RdpDialog {
+    // "" (closed) | "busy" | "trust" | "changed" | "matches" | "password"
+    in property <string> kind;
+    // The host's name, its "address:port" and the user name saved for it.
+    in property <string> host;
+    in property <string> endpoint;
+    in property <string> user;
+    // Accepting goes on to a connection ("Open here"); otherwise it only stores the answer.
+    in property <bool> connect;
+    // The certificate the host presents now: the fingerprint in groups, on two lines.
+    in property <string> fingerprint;
+    // "changed": the fingerprint that is trusted so far.
+    in property <string> old-fingerprint;
+    in property <string> subject;
+    in property <string> issuer;
+    in property <string> expires;
+    // "NLA (TLS with Network Level Authentication)" | "TLS only"
+    in property <string> security;
+    // What TLS only means for the password; "" for NLA.
+    in property <string> security-note;
+    // "password": why it is asked for again.
+    in property <string> note;
+    // "password": the saved password was refused and can be forgotten.
+    in property <bool> saved-failed;
+
+    // "Trust and connect", "Replace and connect" and their forms without a connection.
+    callback accept();
+    // Cancel, Close, Escape or a click outside.
+    callback cancel();
+    callback password(text: string, remember: bool);
+    callback forget-saved();
+}
+
+// A fingerprint to compare by eye: monospace, in groups, on a quiet ground.
+component Fingerprint inherits VerticalLayout {
+    in property <string> title;
+    in property <string> value;
+    spacing: Theme.space-1;
+
+    Text {
+        text: root.title;
+        color: Theme.text-muted;
+        font-size: Theme.text-small;
+    }
+
+    Rectangle {
+        height: digits.preferred-height + 2 * Theme.space-2;
+        border-radius: Theme.radius-small;
+        background: Theme.field;
+        clip: true;
+
+        digits := Text {
+            x: Theme.space-3;
+            y: Theme.space-2;
+            width: parent.width - 2 * Theme.space-3;
+            text: root.value;
+            color: Theme.text;
+            font-family: Theme.mono;
+            font-size: Theme.text-small;
+            wrap: char-wrap;
+            accessible-role: text;
+            accessible-label: root.title + ": " + root.value;
+        }
+    }
+}
+
+// What the certificate says about itself and how the connection is secured.
+component CertFacts inherits VerticalLayout {
+    spacing: Theme.space-2;
+
+    DetailRow {
+        item: { key: "Host", value: RdpDialog.endpoint, mono: true };
+    }
+
+    DetailRow {
+        item: { key: "Subject", value: RdpDialog.subject, mono: true };
+    }
+
+    DetailRow {
+        item: { key: "Issuer", value: RdpDialog.issuer, mono: true };
+    }
+
+    DetailRow {
+        item: { key: "Valid until", value: RdpDialog.expires, mono: true };
+    }
+
+    DetailRow {
+        item: { key: "Security", value: RdpDialog.security, mono: false };
+    }
+}
+
+component BusyDialog inherits DialogFrame {
+    title: "Reading the certificate of " + RdpDialog.host;
+    panel-width: 440px;
+    dismissed => {
+        RdpDialog.cancel();
+    }
+
+    Hint {
+        text: "Asking " + RdpDialog.endpoint + " for its certificate. No user name or password is sent.";
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        Button {
+            text: "Cancel";
+            clicked => {
+                RdpDialog.cancel();
+            }
+        }
+    }
+}
+
+component TrustDialog inherits DialogFrame {
+    title: "Trust the certificate of " + RdpDialog.host + "?";
+    panel-width: 520px;
+    dismissed => {
+        RdpDialog.cancel();
+    }
+
+    Hint {
+        text: "This host has no trusted certificate yet. Compare the fingerprint with the one shown on the host itself. Nothing has been sent to the host so far, and the password is asked for only after you accept.";
+    }
+
+    Fingerprint {
+        title: "SHA-256 fingerprint";
+        value: RdpDialog.fingerprint;
+    }
+
+    CertFacts { }
+
+    if RdpDialog.security-note != "": Notice {
+        text: RdpDialog.security-note;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-2;
+
+        Button {
+            text: "Cancel";
+            clicked => {
+                RdpDialog.cancel();
+            }
+        }
+
+        Button {
+            text: RdpDialog.connect ? "Trust and connect" : "Trust";
+            kind: "primary";
+            clicked => {
+                RdpDialog.accept();
+            }
+        }
+    }
+}
+
+// The warning: the keyboard starts on Cancel, so Enter never accepts the new certificate.
+component ChangedDialog inherits DialogFrame {
+    title: "The certificate of " + RdpDialog.host + " has changed";
+    panel-width: 720px;
+    take-focus: false;
+    dismissed => {
+        RdpDialog.cancel();
+    }
+
+    init => {
+        keep.focus();
+    }
+
+    Notice {
+        kind: "danger";
+        text: "The host presents a different certificate than the one you trusted. This can mean the server was reinstalled or its certificate renewed. It can also mean someone is intercepting the connection. Continue only if you know why it changed.";
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-4;
+
+        Fingerprint {
+            horizontal-stretch: 1;
+            title: "Trusted so far";
+            value: RdpDialog.old-fingerprint;
+        }
+
+        Fingerprint {
+            horizontal-stretch: 1;
+            title: "Presented now";
+            value: RdpDialog.fingerprint;
+        }
+    }
+
+    CertFacts { }
+
+    if RdpDialog.security-note != "": Notice {
+        text: RdpDialog.security-note;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-2;
+
+        keep := Button {
+            text: "Cancel";
+            clicked => {
+                RdpDialog.cancel();
+            }
+        }
+
+        Button {
+            text: RdpDialog.connect ? "Replace and connect" : "Replace";
+            kind: "danger";
+            clicked => {
+                RdpDialog.accept();
+            }
+        }
+    }
+}
+
+component MatchesDialog inherits DialogFrame {
+    title: "The certificate of " + RdpDialog.host + " matches";
+    panel-width: 520px;
+    dismissed => {
+        RdpDialog.cancel();
+    }
+
+    Hint {
+        text: "The host presents the certificate you already trust. Nothing needs to change.";
+    }
+
+    Fingerprint {
+        title: "SHA-256 fingerprint";
+        value: RdpDialog.fingerprint;
+    }
+
+    CertFacts { }
+
+    HorizontalLayout {
+        alignment: end;
+        Button {
+            text: "Close";
+            clicked => {
+                RdpDialog.cancel();
+            }
+        }
+    }
+}
+
+component PasswordDialog inherits DialogFrame {
+    title: "Password for " + RdpDialog.host;
+    panel-width: 440px;
+    take-focus: false;
+    private property <bool> remember;
+    dismissed => {
+        field.text = "";
+        RdpDialog.cancel();
+    }
+
+    function submit() {
+        RdpDialog.password(field.text, root.remember);
+        field.text = "";
+        field.focus-input();
+    }
+
+    Hint {
+        text: (RdpDialog.user == "" ? "The password" : "The password of " + RdpDialog.user) + " on " + RdpDialog.endpoint + ". The host's certificate was checked against the one you trust before this was asked.";
+    }
+
+    if RdpDialog.note != "": Notice {
+        kind: "danger";
+        text: RdpDialog.note;
+    }
+
+    field := TextField {
+        label: "Password for " + RdpDialog.host;
+        placeholder: "Password";
+        secret: true;
+        accepted => {
+            root.submit();
+        }
+        init => {
+            self.focus-input();
+        }
+    }
+
+    CheckBox {
+        text: "Remember for this host";
+        checked: root.remember;
+        toggled(on) => {
+            root.remember = on;
+        }
+    }
+
+    if root.remember: Hint {
+        text: "Saved in Windows Credential Manager once the host has accepted it.";
+    }
+
+    if RdpDialog.saved-failed: HorizontalLayout {
+        spacing: Theme.space-3;
+
+        Hint {
+            horizontal-stretch: 1;
+            text: "The saved password was refused. It is kept until you forget it.";
+        }
+
+        Button {
+            text: "Forget saved password";
+            clicked => {
+                RdpDialog.forget-saved();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-2;
+
+        Button {
+            text: "Cancel";
+            clicked => {
+                field.text = "";
+                RdpDialog.cancel();
+            }
+        }
+
+        Button {
+            text: "Connect";
+            kind: "primary";
+            clicked => {
+                root.submit();
+            }
+        }
+    }
+}
+
+// Whichever question Rust has open.
+export component RdpDialogHost inherits Rectangle {
+    if RdpDialog.kind == "busy": BusyDialog { }
+
+    if RdpDialog.kind == "trust": TrustDialog { }
+
+    if RdpDialog.kind == "changed": ChangedDialog { }
+
+    if RdpDialog.kind == "matches": MatchesDialog { }
+
+    if RdpDialog.kind == "password": PasswordDialog { }
+}

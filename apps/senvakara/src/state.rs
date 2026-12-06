@@ -7,7 +7,7 @@ use std::sync::Arc;
 use slint::VecModel;
 
 use crate::{
-    device, files, hostform, inventory, jobs, keychain, launcher, palette, platform, settings,
+    device, files, hostform, inventory, jobs, keychain, launcher, palette, platform, rdp, settings,
     wireless, workflows, workspace, MainWindow, Pane, Pending, TabInfo,
 };
 
@@ -49,6 +49,8 @@ pub(crate) struct App {
     pub(crate) settings: settings::State,
     pub(crate) palette: palette::State,
     pub(crate) launcher: launcher::State,
+    /// Embedded Remote Desktop: the flows from "Open here" to a session (ADR-041).
+    pub(crate) rdp: rdp::State,
     pub(crate) pending: RefCell<Option<Pending>>,
     /// Questions asked while the dialog was busy with another, oldest first.
     pub(crate) asks: RefCell<std::collections::VecDeque<crate::confirm::Asked>>,

@@ -200,6 +200,7 @@ pub(crate) async fn host_update(
     crate::android::stop_host(app, &id);
     state.disconnect(&id).await;
     credentials::forget_moved_rdp_credential(state, &id, before.rdp.as_ref(), rec.rdp.as_ref())?;
+    crate::rdpembed::forget_moved_password(state, &id, before.rdp.as_ref(), rec.rdp.as_ref())?;
     host_view(state, &id)
 }
 
@@ -225,6 +226,9 @@ pub(crate) async fn host_delete(app: &Arc<App>, id: String) -> CmdResult<()> {
             store
                 .delete(r)
                 .map_err(|e| to_core("delete host secret", e.into()))?;
+        }
+        if let Some(reference) = rec.rdp.as_ref().and_then(|r| r.password_ref.as_deref()) {
+            crate::rdpembed::forget_saved_password(store, reference)?;
         }
         if let Some(target) = rec.rdp.and_then(|r| r.credential_target) {
             credentials::drop_rdp_credential(state, store, &id, &target)?;

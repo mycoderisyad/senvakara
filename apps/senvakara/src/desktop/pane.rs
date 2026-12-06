@@ -1,9 +1,10 @@
 //! The desktop pane the UI thread owns: starting the session, taking updates, sending input.
 
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
+use senvakara_app::RdpSession;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use tokio::sync::mpsc;
 
@@ -17,16 +18,27 @@ pub struct Update {
     pub changed: bool,
 }
 
+/// How the user's input reaches the host.
+pub(super) enum Link {
+    /// The VNC session task takes the commands from this channel.
+    Vnc(mpsc::UnboundedSender<Cmd>),
+    /// The embedded Remote Desktop session, while one is attached (`rdp_session.rs`).
+    Rdp(RefCell<Option<RdpSession>>),
+}
+
 pub struct DesktopPane {
     pub id: i32,
     /// The host's name.
     pub title: String,
     pub hue: i32,
-    shared: Arc<Shared>,
-    input: mpsc::UnboundedSender<Cmd>,
+    pub(super) shared: Arc<Shared>,
+    pub(super) link: Link,
     pub phase: RefCell<Phase>,
     /// "Xfce on display :0, through the SSH tunnel, one-time password"
     pub detail: RefCell<String>,
+    /// What the empty picture says while an embedded Remote Desktop session is being set up;
+    /// "" for the view's own words.
+    pub note: RefCell<String>,
     pub view_only: Cell<bool>,
     size: Cell<(u16, u16)>,
     /// The picture last handed to the view, for when the tab is shown again.
@@ -47,16 +59,7 @@ impl DesktopPane {
         hue: i32,
         notify: impl Fn() + Send + Sync + 'static,
     ) -> Self {
-        let shared = Arc::new(Shared {
-            frame: Mutex::new(None),
-            phase: Mutex::new(None),
-            detail: Mutex::new(None),
-            dirty: AtomicBool::new(false),
-            visible: AtomicBool::new(false),
-            want_frame: AtomicBool::new(false),
-            closed: AtomicBool::new(false),
-            notify: Box::new(notify),
-        });
+        let shared = Self::shared(notify);
         let (input, commands) = mpsc::unbounded_channel();
         let guard = OpenGuard::new();
         backend.rt.spawn({
@@ -92,14 +95,42 @@ impl DesktopPane {
                 }
             }
         });
+        let detail = "Through the SSH tunnel, one-time password";
+        Self::with_link(id, title, hue, shared, Link::Vnc(input), detail)
+    }
+
+    pub(super) fn shared(notify: impl Fn() + Send + Sync + 'static) -> Arc<Shared> {
+        Arc::new(Shared {
+            frame: Mutex::new(None),
+            phase: Mutex::new(None),
+            detail: Mutex::new(None),
+            dirty: AtomicBool::new(false),
+            visible: AtomicBool::new(false),
+            want_frame: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            attempt: AtomicU32::new(0),
+            notify: Box::new(notify),
+        })
+    }
+
+    /// A pane in its starting state whose input goes out through `link`.
+    pub(super) fn with_link(
+        id: i32,
+        title: String,
+        hue: i32,
+        shared: Arc<Shared>,
+        link: Link,
+        detail: &str,
+    ) -> Self {
         Self {
             id,
             title,
             hue,
             shared,
-            input,
+            link,
             phase: RefCell::new(Phase::Starting),
-            detail: RefCell::new("Through the SSH tunnel, one-time password".into()),
+            detail: RefCell::new(detail.into()),
+            note: RefCell::new(String::new()),
             view_only: Cell::new(false),
             size: Cell::new((0, 0)),
             last: RefCell::new(None),
@@ -123,6 +154,12 @@ impl DesktopPane {
         } else {
             // Keys held while the tab goes away would stay down on the host.
             self.release_all();
+        }
+        // The helper sends pictures only while somebody looks at them.
+        if let Link::Rdp(session) = &self.link {
+            if let Some(session) = &*session.borrow() {
+                session.set_visible(visible);
+            }
         }
     }
 
@@ -151,7 +188,19 @@ impl DesktopPane {
     }
 
     fn send(&self, command: Cmd) {
-        let _ = self.input.send(command);
+        match &self.link {
+            Link::Vnc(input) => {
+                let _ = input.send(command);
+            }
+            Link::Rdp(session) => {
+                if let Some(session) = &*session.borrow() {
+                    match command {
+                        Cmd::Pointer { x, y, mask } => session.pointer(x, y, mask),
+                        Cmd::Key { sym, down } => session.key(sym, down),
+                    }
+                }
+            }
+        }
     }
 
     fn at(&self, x: f32, y: f32) -> (u16, u16) {
@@ -233,6 +282,12 @@ impl DesktopPane {
             let (x, y) = self.pointer.get();
             self.send(Cmd::Pointer { x, y, mask: 0 });
         }
+        // The helper also lets go of whatever it still holds itself.
+        if let Link::Rdp(session) = &self.link {
+            if let Some(session) = &*session.borrow() {
+                session.release_all();
+            }
+        }
     }
 
     /// Stop or resume sending the user's input. The picture keeps updating either way.
@@ -248,6 +303,12 @@ impl DesktopPane {
             return;
         }
         self.release_all();
+        if let Link::Rdp(session) = &self.link {
+            if let Some(session) = &*session.borrow() {
+                session.ctrl_alt_del();
+            }
+            return;
+        }
         for (sym, down) in ctrl_alt_del() {
             self.send(Cmd::Key { sym, down });
         }
@@ -257,7 +318,8 @@ impl DesktopPane {
 impl Drop for DesktopPane {
     fn drop(&mut self) {
         // The session task sees this (and the closed input channel), leaves its loop and
-        // calls `desktop_close`.
+        // calls `desktop_close`. An embedded Remote Desktop session closes when its handle in
+        // `link` is dropped right after.
         self.shared.closed.store(true, Ordering::Release);
     }
 }

@@ -20,7 +20,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use senvakara_app::{HostView, Metrics};
+use senvakara_app::{HostView, Metrics, RdpTrust};
 use slint::VecModel;
 
 use crate::{App, DeviceItem, HostGroup, HostItem};
@@ -40,6 +40,9 @@ pub struct State {
     /// Hosts with a connect or disconnect in flight.
     busy: RefCell<HashSet<String>>,
     wsl: RefCell<Vec<String>>,
+    /// What the embedded Remote Desktop client has stored per Remote Desktop host: the trusted
+    /// certificate and whether a password is saved (ADR-041).
+    rdp_trust: RefCell<HashMap<String, RdpTrust>>,
     /// Colour index per host id: its position in the host list, so two hosts never share one
     /// until there are more than eight.
     hues: RefCell<HashMap<String, i32>>,
