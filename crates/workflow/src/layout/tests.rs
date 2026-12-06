@@ -1,8 +1,10 @@
 use super::*;
-use crate::graph::{Edge, Node};
+use crate::graph::{group_of, Edge, Group, Node};
 
 const W: f32 = 220.0;
 const H: f32 = 84.0;
+const PAD: f32 = 24.0;
+const TITLE_H: f32 = 28.0;
 
 fn node(id: &str, module: &str, x: f32, y: f32) -> Node {
     Node {
@@ -61,6 +63,74 @@ fn graph(nodes: Vec<Node>, edges: Vec<Edge>) -> Workflow {
 
 fn catalog() -> Catalog {
     Catalog::bundled().unwrap()
+}
+
+fn frame(id: &str, x: f32, y: f32, w: f32, h: f32) -> Group {
+    Group {
+        id: id.into(),
+        title: id.into(),
+        color: 0,
+        x,
+        y,
+        w,
+        h,
+    }
+}
+
+fn framed(wf: &Workflow) -> FramedLayout {
+    auto_layout_framed(wf, &catalog(), W, H, PAD, TITLE_H)
+}
+
+/// `wf` with `layout` applied, as the canvas applies it.
+fn applied(wf: &Workflow, layout: &FramedLayout) -> Workflow {
+    let mut out = wf.clone();
+    for p in &layout.nodes {
+        let n = out.nodes.iter_mut().find(|n| n.id == p.id).unwrap();
+        (n.x, n.y) = (p.x, p.y);
+    }
+    for f in &layout.frames {
+        let g = out.groups.iter_mut().find(|g| g.id == f.id).unwrap();
+        (g.x, g.y, g.w, g.h) = (f.x, f.y, f.w, f.h);
+    }
+    out
+}
+
+/// Each node with the frame it belongs to.
+fn owners(wf: &Workflow) -> Vec<(String, Option<String>)> {
+    wf.nodes
+        .iter()
+        .map(|n| (n.id.clone(), group_of(wf, n, W, H).map(|g| g.id.clone())))
+        .collect()
+}
+
+fn rect(wf: &Workflow, id: &str) -> (f32, f32, f32, f32) {
+    let g = wf.groups.iter().find(|g| g.id == id).unwrap();
+    (g.x, g.y, g.w, g.h)
+}
+
+/// Whether `outer` holds `inner` with room on every side.
+fn strictly_inside(inner: (f32, f32, f32, f32), outer: (f32, f32, f32, f32)) -> bool {
+    inner.0 > outer.0
+        && inner.1 > outer.1
+        && inner.0 + inner.2 < outer.0 + outer.2
+        && inner.1 + inner.3 < outer.1 + outer.3
+}
+
+/// A node and a frame under its centre that is neither its own frame nor one
+/// holding its own frame.
+fn foreign(wf: &Workflow) -> Option<(String, String)> {
+    for n in &wf.nodes {
+        let own = group_of(wf, n, W, H).map(|g| (g.x, g.y, g.w, g.h));
+        let (cx, cy) = (n.x + W / 2.0, n.y + H / 2.0);
+        for g in &wf.groups {
+            let r = (g.x, g.y, g.w, g.h);
+            let under = cx >= g.x && cx < g.x + g.w && cy >= g.y && cy < g.y + g.h;
+            if under && own.is_none_or(|o| o != r && !strictly_inside(o, r)) {
+                return Some((n.id.clone(), g.id.clone()));
+            }
+        }
+    }
+    None
 }
 
 #[test]
@@ -203,4 +273,128 @@ fn a_hundred_node_graph_has_no_overlaps() {
     for e in wf.edges.iter().filter(|e| e.kind.orders()) {
         assert!(at(&placed, &e.from).0 < at(&placed, &e.to).0, "{e:?}");
     }
+}
+
+#[test]
+fn auto_layout_keeps_every_node_in_the_frame_that_held_it() {
+    let mut wf = graph(
+        vec![
+            host("db", 40.0, 60.0),
+            action("pg_install", 300.0, 60.0),
+            action("pg_conf", 300.0, 200.0),
+            host("web", 40.0, 560.0),
+            action("nginx", 300.0, 560.0),
+            host("mon", 800.0, 100.0),
+            action("probe", 1100.0, 100.0),
+            action("notify", 900.0, 900.0),
+        ],
+        vec![
+            edge("pg_install", "db", EdgeKind::Target),
+            edge("pg_conf", "db", EdgeKind::Target),
+            edge("nginx", "web", EdgeKind::Target),
+            edge("probe", "mon", EdgeKind::Target),
+            edge("pg_install", "pg_conf", EdgeKind::After),
+            edge("nginx", "notify", EdgeKind::After),
+            // The web server uses the configured database, across frames.
+            edge("pg_conf", "nginx", EdgeKind::DependsOn),
+        ],
+    );
+    wf.groups = vec![
+        frame("g1", 0.0, 0.0, 600.0, 400.0),
+        frame("g2", 0.0, 500.0, 600.0, 300.0),
+    ];
+    let before = owners(&wf);
+    assert_eq!(before[0].1.as_deref(), Some("g1"));
+    assert_eq!(before[4].1.as_deref(), Some("g2"));
+    assert_eq!(before[5].1, None);
+
+    let layout = framed(&wf);
+    let after = applied(&wf, &layout);
+    assert_eq!(owners(&after), before);
+    assert_eq!(foreign(&after), None);
+    let (a, b) = (rect(&after, "g1"), rect(&after, "g2"));
+    let apart = a.1 + a.3 <= b.1 || b.1 + b.3 <= a.1 || a.0 + a.2 <= b.0 || b.0 + b.2 <= a.0;
+    assert!(apart, "{a:?} {b:?}");
+    assert_eq!(overlapping(&layout.nodes), None);
+    // Frames hug their cards: the title bar and the room above the first row.
+    assert_eq!(a, (16.0, 0.0, 868.0, 160.0));
+    assert_eq!(at(&layout.nodes, "db"), (40.0, TITLE_H + PAD));
+    // Order connections still point right across frames.
+    for e in wf.edges.iter().filter(|e| e.kind.orders()) {
+        assert!(
+            at(&layout.nodes, &e.from).0 < at(&layout.nodes, &e.to).0,
+            "{e:?}"
+        );
+    }
+    // Laying out again changes nothing.
+    assert_eq!(framed(&after), layout);
+}
+
+#[test]
+fn a_frame_inside_a_frame_stays_inside_with_its_own_nodes_and_an_empty_frame_keeps_its_size() {
+    let mut wf = graph(
+        vec![
+            host("h1", 40.0, 60.0),
+            action("a", 350.0, 260.0),
+            action("b", 420.0, 380.0),
+        ],
+        vec![
+            edge("a", "h1", EdgeKind::Target),
+            edge("b", "h1", EdgeKind::Target),
+            edge("a", "b", EdgeKind::After),
+        ],
+    );
+    wf.groups = vec![
+        frame("outer", 0.0, 0.0, 800.0, 600.0),
+        frame("inner", 300.0, 200.0, 400.0, 300.0),
+        frame("empty", 1000.0, 0.0, 300.0, 200.0),
+        frame("empty_inner", 1020.0, 40.0, 100.0, 100.0),
+    ];
+    let before = owners(&wf);
+    assert_eq!(before[0].1.as_deref(), Some("outer"));
+    assert_eq!(before[1].1.as_deref(), Some("inner"));
+
+    let layout = framed(&wf);
+    let after = applied(&wf, &layout);
+    assert_eq!(owners(&after), before);
+    assert_eq!(foreign(&after), None);
+    assert_eq!(overlapping(&layout.nodes), None);
+    let (outer, inner) = (rect(&after, "outer"), rect(&after, "inner"));
+    assert!(strictly_inside(inner, outer), "{inner:?} {outer:?}");
+    assert_eq!(outer, (16.0, 0.0, 892.0, 376.0));
+    assert_eq!(inner, (316.0, 192.0, 568.0, 160.0));
+    // The empty frame moves under the others with its size and its child.
+    let empty = rect(&after, "empty");
+    assert_eq!(empty, (40.0, 376.0 + LAYOUT_LANE_GAP, 300.0, 200.0));
+    let child = rect(&after, "empty_inner");
+    assert_eq!((child.0 - empty.0, child.1 - empty.1), (20.0, 40.0));
+    assert_eq!((child.2, child.3), (100.0, 100.0));
+    assert_eq!(framed(&after), layout);
+}
+
+#[test]
+fn without_frames_the_layout_is_the_plain_one() {
+    let wf = graph(
+        vec![
+            host("h1", 500.0, 400.0),
+            action("a", 40.0, 700.0),
+            action("b", 10.0, 20.0),
+        ],
+        vec![
+            edge("a", "h1", EdgeKind::Target),
+            edge("b", "h1", EdgeKind::Target),
+            edge("a", "b", EdgeKind::After),
+        ],
+    );
+    let plain = FramedLayout {
+        nodes: auto_layout(&wf, &catalog(), W, H),
+        frames: Vec::new(),
+    };
+    assert_eq!(framed(&wf), plain);
+    // Frames with no node to lay out stay where they are.
+    let bare = Workflow {
+        groups: vec![frame("g1", 5.0, 5.0, 300.0, 200.0)],
+        ..Workflow::default()
+    };
+    assert_eq!(framed(&bare), FramedLayout::default());
 }
