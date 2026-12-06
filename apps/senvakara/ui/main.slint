@@ -73,9 +73,11 @@ export component MainWindow inherits Window {
     // minimum width, and a binding from the window's width to those labels is a loop.
     init => {
         Nav.window-width = self.width;
+        Theme.window-width = self.width;
     }
     changed width => {
         Nav.window-width = self.width;
+        Theme.window-width = self.width;
     }
 
     // An overlay that closes, or a session view that goes away, leaves nothing focused; the
@@ -106,6 +108,8 @@ export component MainWindow inherits Window {
 
         VerticalLayout {
             TabStrip {
+                // Above the page below it: the tips of its buttons open downwards over the page.
+                z: 10;
                 tabs: Shell.tabs;
                 active: Shell.active-tab;
                 sftp-tab: Shell.sftp-tab;
