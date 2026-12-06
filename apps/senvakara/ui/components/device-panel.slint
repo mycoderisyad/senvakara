@@ -313,6 +313,7 @@ component AppsTool inherits VerticalLayout {
                     icon: @image-url("../icons/trash.svg");
                     label: "Uninstall " + package;
                     enabled: root.reason == "";
+                    reason: root.reason;
                     clicked => {
                         DeviceTools.uninstall(package);
                     }

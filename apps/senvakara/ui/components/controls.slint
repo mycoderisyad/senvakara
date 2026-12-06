@@ -19,14 +19,17 @@ export component IconButton inherits Rectangle {
     in property <length> size: Theme.control-small;
     // A switch that is on (a panel that is shown): drawn held down. `label` says what a click does.
     in property <bool> checked;
-    // Opt-in tip above the button after the pointer rests on it: the label, the shortcut and,
-    // while the button is disabled, why. With it on, a disabled button still takes the pointer
-    // so that it can say why.
-    in property <bool> tooltip;
+    // A tip above the button after the pointer rests on it: the label, the shortcut and, while
+    // the button is disabled, why. On by default; a button inside something that clips (a panel
+    // header with `clip: true`, a scroll view at its top edge) sets it off, as the tip would be
+    // cut. With it on, a disabled button still takes the pointer so that it can say why (it
+    // never fires `clicked`).
+    in property <bool> tooltip: true;
     in property <string> shortcut;
     // Why the button cannot be used ("" when it can).
     in property <string> reason;
-    // The tip stays between these window x positions (the edges of what holds the button).
+    // The tip stays between these window x positions (the edges of what holds the button), and
+    // always inside the window (`Theme.window-width`).
     in property <length> tip-left: -10000px;
     in property <length> tip-right: 10000px;
     callback clicked();
@@ -110,11 +113,12 @@ export component IconButton inherits Rectangle {
         opacity: root.enabled ? 1 : 0.4;
     }
 
-    // The tip: above the button, centred on it, kept between `tip-left` and `tip-right`. It has
-    // no pointer area of its own and never takes the focus.
+    // The tip: above the button, centred on it, kept between `tip-left` and `tip-right` and inside
+    // the window. A button too near the top of the window for it goes below instead. It has no
+    // pointer area of its own and never takes the focus.
     if root.tip-shown: Rectangle {
-        x: Math.max(root.tip-left - root.absolute-position.x, Math.min((root.width - self.width) / 2, root.tip-right - root.absolute-position.x - self.width));
-        y: -self.height - Theme.space-2;
+        x: Math.max(Math.max(root.tip-left, Theme.space-2) - root.absolute-position.x, Math.min((root.width - self.width) / 2, Math.min(root.tip-right, Theme.window-width - Theme.space-2) - root.absolute-position.x - self.width));
+        y: root.absolute-position.y < self.height + Theme.space-2 + Theme.space-1 ? root.height + Theme.space-2 : -self.height - Theme.space-2;
         width: lines.preferred-width;
         height: lines.preferred-height;
         border-radius: Theme.radius-small;

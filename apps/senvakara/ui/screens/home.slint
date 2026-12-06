@@ -181,6 +181,8 @@ component Inspector inherits Rectangle {
                 VerticalLayout {
                     alignment: start;
                     IconButton {
+                        // At the top of the panel's scroll view, which would cut the tip.
+                        tooltip: false;
                         icon: @image-url("../icons/close.svg");
                         label: "Close details";
                         clicked => {
@@ -466,7 +468,10 @@ export component HomeScreen inherits Rectangle {
     background: Theme.ground;
 
     HorizontalLayout {
-        Sidebar { }
+        // Above the work area, so the tip of its collapse button can pass over the page's edge.
+        Sidebar {
+            z: 10;
+        }
 
         // Work area.
         VerticalLayout {

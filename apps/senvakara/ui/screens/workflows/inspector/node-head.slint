@@ -46,6 +46,8 @@ export component NodeHeader inherits HorizontalLayout {
     VerticalLayout {
         alignment: start;
         IconButton {
+            // At the top of the panel's scroll view, which would cut the tip.
+            tooltip: false;
             icon: @image-url("../../../icons/close.svg");
             label: "Close details";
             clicked => {
