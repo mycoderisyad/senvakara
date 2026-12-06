@@ -13,6 +13,7 @@ import { SaveChip, ManageMenu, NoteBar } from "workflows/manage.slint";
 import { RenameDialog, TemplatesDialog } from "workflows/manage-dialogs.slint";
 import { RunBar } from "workflows/run-bar.slint";
 import { PanelHeader } from "workflows/panels.slint";
+import { WfLayers } from "workflows/layers.slint";
 import { WfManageItem, WfTemplate } from "workflows/model.slint";
 
 export { GithubAccount, WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl }
@@ -193,9 +194,9 @@ export component WorkflowsPage inherits VerticalLayout {
                 x: Theme.space-3;
                 y: Theme.space-3;
                 width: self.natural-width;
-                title: "Nodes";
+                title: WfLayers.tab == "layers" ? "Layers" : "Nodes";
                 icon: @image-url("../icons/panel-left.svg");
-                label: "Show the node list";
+                label: WfLayers.tab == "layers" ? "Show the layers list" : "Show the node list";
                 toggled => {
                     Workflows.palette-shown = true;
                 }

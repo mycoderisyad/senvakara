@@ -357,6 +357,9 @@ impl App {
         self.workflows_repo_forget_stale();
         self.workflows_schedule_save();
         self.workflows_fill_undo();
+        // A change that is only laid out again (a drop, a nudge, auto layout) reaches the Layers
+        // list here; one that is refreshed fills it once more, which changes no row.
+        self.workflows_layers_changed();
     }
 
     pub(super) fn workflows_schedule_save(self: &Rc<Self>) {
