@@ -259,6 +259,7 @@ impl App {
             Action::Details => self.with_view(|v| v.set_inspector_shown(true)),
             Action::NewFrameHere => self.workflows_frame_new(),
             Action::SelectMembers => self.workflows_frame_select_members(),
+            Action::TidyFrame => self.workflows_tidy_frame(),
             Action::DeleteFrameAndMembers => self.workflows_frame_delete_all(),
             Action::Color(color) => self.workflows_selected_frame_color(color),
             Action::RunFromHere => {

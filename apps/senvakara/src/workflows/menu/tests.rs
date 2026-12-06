@@ -101,6 +101,7 @@ fn a_frame_offers_rename_a_run_its_eight_colours_by_word_and_both_ways_to_remove
         [
             "Rename",
             "Select members",
+            "Tidy up this frame",
             "Run this frame",
             "Check this frame",
             "Colour: Teal",
@@ -149,8 +150,13 @@ fn a_disabled_item_stays_in_the_menu_and_says_why() {
             (false, "The workflow has no nodes yet.")
         );
     }
-    let members = item(Target::Frame(0), &empty, "select-members");
-    assert!(!members.enabled && !members.reason.is_empty());
+    for id in ["select-members", "tidy-frame"] {
+        let it = item(Target::Frame(0), &empty, id);
+        assert_eq!(
+            (it.enabled, it.reason.as_str()),
+            (false, "This frame holds no nodes.")
+        );
+    }
     let full = Facts {
         frames: MAX_GROUPS,
         ..busy()
@@ -207,6 +213,7 @@ fn every_item_id_is_handled_by_exactly_one_action() {
         "details",
         "new-frame-here",
         "select-members",
+        "tidy-frame",
         "delete-frame-and-members",
         "edge-service",
         "edge-after",
@@ -223,6 +230,7 @@ fn every_item_id_is_handled_by_exactly_one_action() {
         assert!(command(id).is_none(), "{id}");
         assert!(seen.contains(id), "{id} is in no menu");
     }
+    assert_eq!(action("tidy-frame"), Some(Action::TidyFrame));
     assert_eq!(action("color-3"), Some(Action::Color(3)));
     assert_eq!(action("edge-service"), Some(Action::UsesService(true)));
     assert_eq!(action("color-8"), None);

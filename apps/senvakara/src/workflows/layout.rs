@@ -2,11 +2,12 @@
 //! per machine. The arranging itself is pure, in `senvakara_app::workflow::auto_layout_framed`:
 //! every card stays in the frame that held it and the frames are refitted around their cards
 //! (ADR-040). This file applies cards and frames as one ordinary edit, which Undo puts back like
-//! any other (WF-PROD-15).
+//! any other (WF-PROD-15). "Tidy up this frame" does the same for one frame and what is inside
+//! it (`tidy_frame`).
 
 use std::rc::Rc;
 
-use senvakara_app::workflow::auto_layout_framed;
+use senvakara_app::workflow::{auto_layout_framed, tidy_frame, FramedLayout};
 
 use crate::App;
 
@@ -29,6 +30,36 @@ impl App {
                 TITLE_H,
             )
         };
+        self.workflows_apply_layout(&layout);
+    }
+
+    /// "Tidy up this frame": arranges the nodes of the selected frame and of the frames inside
+    /// it; the frame keeps its corner and everything outside it stays where it is.
+    pub(super) fn workflows_tidy_frame(self: &Rc<Self>) {
+        let layout = {
+            let open = self.wf.open.borrow();
+            let selection = self.wf.selected.borrow();
+            let (Some(o), Some(id)) = (open.as_ref(), selection.group()) else {
+                return;
+            };
+            tidy_frame(
+                &o.graph,
+                senvakara_app::catalog(),
+                id,
+                NODE_W,
+                NODE_H,
+                PAD,
+                TITLE_H,
+            )
+        };
+        if layout.nodes.is_empty() {
+            return;
+        }
+        self.workflows_apply_layout(&layout);
+    }
+
+    /// Moves the cards and refits the frames of `layout` as one edit.
+    fn workflows_apply_layout(self: &Rc<Self>, layout: &FramedLayout) {
         self.workflows_edit(|wf| {
             for p in &layout.nodes {
                 edit::move_node(wf, &p.id, p.x, p.y);

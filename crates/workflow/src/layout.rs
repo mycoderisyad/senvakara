@@ -7,11 +7,12 @@
 //!
 //! With frames on the canvas (ADR-040), [`auto_layout_framed`] keeps every
 //! node in the frame that held it: each frame's nodes are laid out as a band
-//! inside it and the frame is refitted around them (`frames`).
+//! inside it and the frame is refitted around them (`frames`). [`tidy_frame`]
+//! does that for one frame and leaves everything outside it where it is.
 
 mod frames;
 
-pub use frames::{auto_layout_framed, FrameRect, FramedLayout};
+pub use frames::{auto_layout_framed, tidy_frame, FrameRect, FramedLayout};
 
 use crate::graph::{EdgeKind, Workflow};
 use crate::Catalog;
