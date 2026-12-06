@@ -81,6 +81,8 @@ pub enum Action {
     /// An empty frame where the canvas menu was opened.
     NewFrameHere,
     SelectMembers,
+    /// Auto layout of the selected frame alone.
+    TidyFrame,
     DeleteFrameAndMembers,
     /// Gives the selected frame this palette colour.
     Color(u8),
@@ -114,6 +116,7 @@ pub fn action(id: &str) -> Option<Action> {
         "details" => Some(Action::Details),
         "new-frame-here" => Some(Action::NewFrameHere),
         "select-members" => Some(Action::SelectMembers),
+        "tidy-frame" => Some(Action::TidyFrame),
         "delete-frame-and-members" => Some(Action::DeleteFrameAndMembers),
         "edge-service" => Some(Action::UsesService(true)),
         "edge-after" => Some(Action::UsesService(false)),
@@ -265,6 +268,7 @@ const ENTRIES: &[Entry] = &[
     entry("edge-after", "Change to: runs after", &[On::Service]),
     entry("delete", "Delete connection", &[On::Edge]).danger(),
     entry("select-members", "Select members", &[On::Frame]).blocked(empty_frame),
+    entry("tidy-frame", "Tidy up this frame", &[On::Frame]).blocked(empty_frame),
     entry("run-frame", "Run this frame", &[On::Frame])
         .divider()
         .blocked(no_run),
