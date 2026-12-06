@@ -4,6 +4,21 @@ Changes to documentation and (later) shipped product are tracked separately. For
 
 ## [Unreleased]
 
+### Added — Editor and workspace usability round (UX-01..07)
+
+- Run this frame: run only the nodes of one frame (and the frames wholly inside it), in run order, from the frame's menu, the frame settings or Ctrl+Enter, with the same checks and confirmation as every run; past runs show it as "Frame run".
+
+### Changed — Editor and workspace usability round
+
+- An empty workspace panel now picks its content from a list grouped by Terminal, Files, Desktop, Screen and Logcat, with a search field that filters as you type.
+- The workflow canvas tools (Hand tool, Undo, Redo, Auto layout) are icon buttons in a bar at the bottom centre, with tips that give the name, the shortcut and, when unavailable, the reason.
+- A frame's title sits at the top left of the frame in body size (it was drawn half way down).
+- The workflow editor's side panels have a header with their title (Nodes, Settings) and a collapse button, which stays over the canvas corner as a small bar while the panel is collapsed; the two panel buttons left the toolbar. Each panel's inner edge can be dragged to change its width (a double click restores it).
+
+### Fixed — Editor and workspace usability round
+
+- Auto layout no longer moves nodes out of their frames: each frame, nested frames included, moves and resizes with the nodes it holds, an empty frame keeps its size, and one Undo restores nodes and frames.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added — Workflows production round (WF-PROD-01..35, ADR-035 to ADR-040)
