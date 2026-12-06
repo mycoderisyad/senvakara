@@ -27,7 +27,8 @@ component MenuEntry inherits VerticalLayout {
     }
 
     Rectangle {
-        height: root.item.reason == "" ? 32px : 48px;
+        // A reason wraps onto as many lines as it needs, so the row grows with it.
+        height: root.item.reason == "" ? 32px : Math.max(48px, text-column.preferred-height + 2 * Theme.space-2);
         border-radius: Theme.radius-small;
         border-width: root.current ? 1px : 0px;
         border-color: Theme.accent;
@@ -63,7 +64,7 @@ component MenuEntry inherits VerticalLayout {
             padding-right: Theme.space-2;
             spacing: Theme.space-2;
 
-            VerticalLayout {
+            text-column := VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 1;
                 spacing: 2px;
@@ -78,7 +79,7 @@ component MenuEntry inherits VerticalLayout {
                     text: root.item.reason;
                     color: Theme.text-muted;
                     font-size: Theme.text-small;
-                    overflow: elide;
+                    wrap: word-wrap;
                 }
             }
 

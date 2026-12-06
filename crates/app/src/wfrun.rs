@@ -93,6 +93,9 @@ pub enum RunMode {
     Only(String),
     /// This node and everything that waits for it.
     FromHere(String),
+    /// The nodes of one frame alone, in run order; ids that are no action
+    /// are left out.
+    Frame(Vec<String>),
     /// The nodes that failed in the run with this id, and what waits for
     /// them; nodes that succeeded then are left out.
     RetryFailed(String),
@@ -300,8 +303,9 @@ fn schedule(
     mode: &RunMode,
     plan: &Plan,
 ) -> CmdResult<(&'static str, workflow::RunMode)> {
+    let step = |id: &str| plan.steps.iter().any(|s| s.id == id);
     let known = |id: &str| {
-        if plan.steps.iter().any(|s| s.id == id) {
+        if step(id) {
             Ok(id.to_string())
         } else {
             Err(invalid("this node is not an action of the workflow"))
@@ -312,6 +316,13 @@ fn schedule(
         RunMode::DryRun => ("dry_run", workflow::RunMode::DryRun),
         RunMode::Only(id) => ("node", workflow::RunMode::Only(known(id)?)),
         RunMode::FromHere(id) => ("from_here", workflow::RunMode::FromHere(known(id)?)),
+        RunMode::Frame(nodes) => {
+            let set: BTreeSet<String> = nodes.iter().filter(|id| step(id)).cloned().collect();
+            if set.is_empty() {
+                return Err(invalid("this frame holds no action of the workflow"));
+            }
+            ("frame", workflow::RunMode::Steps(set))
+        }
         RunMode::RetryFailed(run_id) => ("retry", retry_failed(app, workflow_id, run_id)?),
     })
 }

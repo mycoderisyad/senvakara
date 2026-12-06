@@ -1,5 +1,5 @@
 //! What a run covers (WF-PROD-21): the whole workflow, its read-only checks, one node, a node
-//! and what waits for it, or what failed in an earlier run. Pure: the scope is turned into the
+//! and what waits for it, the nodes of one frame, or what failed in an earlier run. Pure: the scope is turned into the
 //! backend's run mode and into the steps of the plan it covers, which the confirmation names.
 
 use std::collections::BTreeSet;
@@ -18,6 +18,9 @@ pub enum Scope {
     Only(String),
     /// This node and everything that waits for it.
     FromHere(String),
+    /// The nodes of the frame titled `title` alone, in run order. The ids are taken when the run
+    /// is asked for: the frame's own nodes and those of frames wholly inside it.
+    Frame { title: String, nodes: Vec<String> },
     /// What failed in the run with this id, and what waits for it.
     Retry(String),
 }
@@ -29,6 +32,7 @@ pub enum Mode {
     Check,
     Node,
     FromHere,
+    Frame,
     Retry,
     /// A node action (ADR-038): Install, Start, Stop, Restart or Test of one node.
     Action(NodeAction),
@@ -42,6 +46,7 @@ impl Mode {
             Mode::Check => "Check only",
             Mode::Node => "Node",
             Mode::FromHere => "From here",
+            Mode::Frame => "Frame",
             Mode::Retry => "Retry",
             Mode::Action(_) => "Action",
         }
@@ -56,12 +61,14 @@ impl Mode {
         }
     }
 
-    /// The mode of a stored run (`full`, `dry_run`, `node`, `from_here`, `retry`, `action`).
+    /// The mode of a stored run (`full`, `dry_run`, `node`, `from_here`, `frame`, `retry`,
+    /// `action`).
     pub fn of_stored(mode: &str) -> &'static str {
         match mode {
             "dry_run" => Mode::Check.word(),
             "node" => Mode::Node.word(),
             "from_here" => Mode::FromHere.word(),
+            "frame" => Mode::Frame.word(),
             "retry" => Mode::Retry.word(),
             "action" => Mode::Action(NodeAction::Test).word(),
             _ => Mode::Run.word(),
@@ -87,6 +94,7 @@ impl Scope {
             Scope::Check => Mode::Check,
             Scope::Only(_) => Mode::Node,
             Scope::FromHere(_) => Mode::FromHere,
+            Scope::Frame { .. } => Mode::Frame,
             Scope::Retry(_) => Mode::Retry,
         }
     }
@@ -111,6 +119,7 @@ impl Scope {
             Scope::Check => RunMode::DryRun,
             Scope::Only(id) => RunMode::Only(id.clone()),
             Scope::FromHere(id) => RunMode::FromHere(id.clone()),
+            Scope::Frame { nodes, .. } => RunMode::Frame(nodes.clone()),
             Scope::Retry(run_id) => RunMode::RetryFailed(run_id.clone()),
         }
     }
@@ -123,6 +132,7 @@ impl Scope {
             Scope::Check => Schedule::DryRun,
             Scope::Only(id) => Schedule::Only(id.clone()),
             Scope::FromHere(id) => Schedule::FromHere(id.clone()),
+            Scope::Frame { nodes, .. } => Schedule::Steps(nodes.iter().cloned().collect()),
             Scope::Retry(_) => Schedule::RetryFailed {
                 failed: earlier.0,
                 done: earlier.1,
@@ -148,6 +158,14 @@ mod tests {
                 RunMode::FromHere("n2".into()),
             ),
             (
+                Scope::Frame {
+                    title: "Web".into(),
+                    nodes: vec!["n2".into(), "n4".into()],
+                },
+                "Frame",
+                RunMode::Frame(vec!["n2".into(), "n4".into()]),
+            ),
+            (
                 Scope::Retry("r1".into()),
                 "Retry",
                 RunMode::RetryFailed("r1".into()),
@@ -166,6 +184,7 @@ mod tests {
     fn a_stored_run_mode_reads_as_the_run_bar_word() {
         assert_eq!(Mode::of_stored("dry_run"), "Check only");
         assert_eq!(Mode::of_stored("from_here"), "From here");
+        assert_eq!(Mode::of_stored("frame"), "Frame");
         // Removes and node actions are both one-step runs of mode "action".
         assert_eq!(Mode::of_stored("action"), "Action");
         assert_eq!(Mode::of_stored("full"), "Run");

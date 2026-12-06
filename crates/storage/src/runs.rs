@@ -7,7 +7,15 @@ use crate::{new_id, Db, Result, StorageError};
 use rusqlite::params;
 
 /// How a run was started.
-pub const RUN_MODES: &[&str] = &["full", "dry_run", "node", "from_here", "retry", "action"];
+pub const RUN_MODES: &[&str] = &[
+    "full",
+    "dry_run",
+    "node",
+    "from_here",
+    "frame",
+    "retry",
+    "action",
+];
 /// Which script of a module ran: the plain one or a package-manager variant.
 pub const SCRIPT_VARIANTS: &[&str] = &["base", "apt", "dnf"];
 pub const SCRIPT_SOURCES: &[&str] = &["bundled", "override"];

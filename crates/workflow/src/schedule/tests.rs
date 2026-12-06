@@ -358,6 +358,23 @@ fn retry_failed_runs_the_failed_steps_and_what_waited_for_them() {
 }
 
 #[test]
+fn steps_runs_the_chosen_steps_in_plan_order_and_counts_the_rest_as_met() {
+    let ids = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+    // The set is not in plan order and names a node the plan does not hold.
+    let mode = RunMode::Steps(ids(&["e", "b", "ghost"]));
+    let report = drive(&two_chains(), &mode, 1, always(StepOutcome::Succeeded));
+    assert_eq!(report.ran, [1, 4]);
+    for left_out in [0, 2, 3] {
+        assert_eq!(*report.of(left_out), Seen::Skipped(NotSelected));
+    }
+    // A chosen step that waits for a chosen step that failed does not run.
+    let mode = RunMode::Steps(ids(&["a", "b"]));
+    let report = drive(&two_chains(), &mode, 1, failing(&[0]));
+    assert_eq!(report.ran, [0]);
+    assert_eq!(*report.of(1), Seen::Skipped(UpstreamFailed));
+}
+
+#[test]
 fn a_mode_that_names_no_step_runs_nothing() {
     for mode in [
         RunMode::Only("ghost".into()),

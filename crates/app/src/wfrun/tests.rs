@@ -103,6 +103,7 @@ async fn a_workflow_with_an_unreviewed_script_is_refused_before_any_run_is_recor
         RunMode::DryRun,
         RunMode::Only("seed".into()),
         RunMode::FromHere("seed".into()),
+        RunMode::Frame(vec!["seed".into()]),
         RunMode::RetryFailed("run-1".into()),
     ];
     for mode in modes {

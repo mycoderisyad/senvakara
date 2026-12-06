@@ -24,6 +24,7 @@ pub fn past_title(run: &RunSummary) -> String {
         "dry_run" => "Check",
         "node" => "Node run",
         "from_here" => "Run from a node",
+        "frame" => "Frame run",
         "retry" => "Retry",
         "action" => "Remove",
         _ => "Run",
