@@ -41,6 +41,25 @@ Build Senvakara incrementally as a **local-first, device-centric control center*
 5. **Document:** update `TASKS.md` checkbox only when verifiably done; update `DECISIONS.md` for architectural trade-offs and `CHANGELOG.md` for user-visible changes.
 6. **Summarize:** files changed, behavior, actual tests, limitations, next task.
 
+## Subagent orchestration
+
+Standing rules for an agent that can start subagents. They apply to every session without being repeated in the prompt.
+
+1. **Orchestrate multi-step work.** For a task with more than one step, the main agent acts as orchestrator: it splits the work into independent tasks, runs those that do not depend on each other in parallel, and merges and verifies the results itself. A one-line change is done directly.
+2. **Pick the model by task weight**, and set it explicitly on every subagent:
+
+   | Task | Model |
+   |---|---|
+   | Light: terminal commands, file search, small edits | Haiku, low or medium effort |
+   | Light UI work (not a complex UI change) | Sonnet |
+   | Planning, analysis, heavy reasoning | Opus |
+   | Complex UI/UX | Fable |
+   | Security analysis and security fixes | Mythos; Opus when Mythos is not available |
+
+   Never send a light task to the largest model.
+3. **Lean QA.** One build/check at the end of each group of changes (`cargo fmt --check`, `cargo clippy` on the crates touched), plus a targeted test for each bug fixed. Do not run the full test suite repeatedly. Rule 2 of the non-negotiable rules still holds: report what was actually run, and name what was not tested.
+4. **Parallel agents need separate checkouts.** Agents editing one checkout break each other's `cargo` checks; give each its own git worktree and run the final checks in the main checkout after merging.
+
 ## Suggested checks after bootstrap (verify tool availability)
 
 ```sh
