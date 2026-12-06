@@ -38,7 +38,7 @@
 
 Not scheduled; each item needs its own decision before it becomes a task. From the "Optional, not scheduled" list of Phase 11 in `TASKS.md` and the "Not built yet" parts of the pull requests.
 
-- **Run and history:** a dry run of one node ("Check this node"); next-step sentences for past runs and a typed skip reason in the run event (the UI now matches the engine's three sentences); a total cap on log size (the 512 MiB of WF-PROD-06); parallel steps inside one host and reclaiming the process group after a lost connection.
+- **Run and history:** next-step sentences for past runs and a typed skip reason in the run event (the UI now matches the engine's three sentences); a total cap on log size (the 512 MiB of WF-PROD-06); parallel steps inside one host and reclaiming the process group after a lost connection.
 - **Nodes:** a built-in Condition node that reads outputs; secret outputs between nodes; direct host-to-host transfer without the relay, with resume.
 - **Platforms:** the remaining modules on the RHEL family (about 40 stay Debian and Ubuntu only), and Alpine and Arch families; a real-host check of Rocky, AlmaLinux and RHEL.
 - **Canvas:** drag from the palette to the canvas, align and distribute, system clipboard, minimap, node search (Ctrl+F), script syntax highlighting.
