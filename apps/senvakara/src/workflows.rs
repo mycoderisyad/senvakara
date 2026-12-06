@@ -16,6 +16,7 @@ mod geometry;
 mod groups;
 mod hit;
 mod inspector;
+mod layer_tree;
 mod layers;
 mod layout;
 mod menu;
@@ -220,6 +221,8 @@ pub struct State {
     live_ui: live_section::State,
     /// Fetched outputs and the Add input form (`io_section.rs`).
     io: io_section::State,
+    /// The Layers tab of the left panel (`layer_tree.rs`).
+    layer_tree: layer_tree::State,
 }
 
 /// Replaces a model's rows but keeps the row instances when the count is unchanged, so the
@@ -266,6 +269,7 @@ impl App {
         self.workflows_live_wire(&ui.global::<crate::WfLive>());
         self.workflows_io_wire(&ui.global::<crate::WfLive>());
         self.workflows_frames_init(&w);
+        self.workflows_layers_init(ui);
         self.workflows_account_init(ui);
         self.workflows_watch_init();
         self.workflows_fill_undo();

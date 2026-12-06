@@ -208,6 +208,7 @@ impl App {
         self.workflows_fill_frames(inspector);
         self.workflows_fill_watch();
         self.workflows_fill_undo();
+        self.workflows_layers_changed();
     }
 
     /// Pan or zoom changed: new positions for every card and curve, nothing else.
