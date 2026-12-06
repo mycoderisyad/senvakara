@@ -1,5 +1,5 @@
 //! Starting a run of the open workflow in any mode (WF-PROD-21, WF-PROD-23): Run, Check only, a
-//! node run, Run from here and Retry failed all take the same path. The workflow is saved, the
+//! node run, Run from here, a frame run and Retry failed all take the same path. The workflow is saved, the
 //! preflight runs off the UI thread while the button reads "Checking…", blockers go to the
 //! inspector's "Before this can run" panel, and otherwise the confirmation asks. A root step on
 //! a host whose sudo password the backend does not remember asks for it first (`sudo.rs`,
@@ -62,6 +62,15 @@ impl App {
                 .is_some_and(|p| p.steps.iter().any(|s| s.id == node));
             if !step {
                 self.workflows_error(super::menu::NOT_A_STEP);
+                return;
+            }
+        }
+        if let Scope::Frame { nodes, .. } = &scope {
+            let step = self
+                .workflows_plan()
+                .is_some_and(|p| p.steps.iter().any(|s| nodes.contains(&s.id)));
+            if !step {
+                self.workflows_error(super::menu::NO_FRAME_STEP);
                 return;
             }
         }
@@ -307,6 +316,7 @@ impl App {
             Scope::Check => format!("Check {name}"),
             Scope::Only(_) => format!("Run {node}"),
             Scope::FromHere(_) => format!("Run {name} from {node}"),
+            Scope::Frame { title, .. } => format!("Run frame {title}"),
             Scope::Retry(_) => format!("Retry {name}"),
         };
         let request = RunRequest {

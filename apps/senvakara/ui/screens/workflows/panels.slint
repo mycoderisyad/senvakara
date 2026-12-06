@@ -1,0 +1,121 @@
+// What the two Workflows side panels share: the header with the panel's title and its collapse
+// button, which stays over the canvas corner as a small bar while the panel is collapsed, and the
+// grip on the panel's inner edge that changes its width.
+
+import { Theme } from "../../theme.slint";
+import { IconButton } from "../../components/controls.slint";
+
+// A panel's title and the button that collapses or restores it. `floating` draws it as the bar
+// left over the canvas while the panel is collapsed; the caller then gives it `natural-width`.
+export component PanelHeader inherits Rectangle {
+    in property <string> title;
+    in property <image> icon;
+    // What a click does: "Hide the node list".
+    in property <string> label;
+    in property <bool> floating;
+    out property <length> natural-width: row.preferred-width;
+    callback toggled();
+
+    height: Theme.row;
+    background: root.floating ? Theme.surface : transparent;
+    border-radius: root.floating ? Theme.radius : 0px;
+    border-width: root.floating ? 1px : 0px;
+    border-color: Theme.hairline-strong;
+
+    row := HorizontalLayout {
+        padding-left: root.floating ? Theme.space-3 : 0px;
+        padding-right: root.floating ? 3px : 0px;
+        spacing: Theme.space-2;
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.title;
+            color: Theme.text;
+            font-size: Theme.text-body;
+            font-weight: Theme.weight-strong;
+            accessible-role: text;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: root.icon;
+                label: root.label;
+                clicked => {
+                    root.toggled();
+                }
+            }
+        }
+    }
+}
+
+// The inner edge of a side panel: a drag changes the panel's width, a double click or Enter
+// restores it, Left and Right step it. It draws the hairline between the panel and the canvas.
+export component PanelGrip inherits Rectangle {
+    // 1: the edge is the panel's right one (the node list); -1: its left one (the settings).
+    in property <int> side: 1;
+    in property <length> value;
+    in property <length> minimum;
+    in property <length> maximum;
+    in property <length> initial;
+    in property <string> label;
+    callback resized(width: length);
+
+    function apply(next: length) {
+        root.resized(Math.clamp(next, root.minimum, Math.max(root.minimum, root.maximum)));
+    }
+
+    width: Theme.grip;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: Math.round(root.value / 1px) + " pixels";
+    accessible-value-minimum: root.minimum / 1px;
+    accessible-value-maximum: root.maximum / 1px;
+    accessible-value-step: Theme.space-4 / 1px;
+    accessible-description: "Left and Right change the width; Enter restores it.";
+    accessible-action-increment => {
+        root.apply(root.value + Theme.space-4);
+    }
+    accessible-action-decrement => {
+        root.apply(root.value - Theme.space-4);
+    }
+
+    Rectangle {
+        x: root.side > 0 ? parent.width - self.width : 0px;
+        width: touch.pressed || focus.has-focus ? 2px : 1px;
+        background: touch.pressed || focus.has-focus ? Theme.accent : touch.has-hover ? Theme.hairline-strong : Theme.hairline;
+        animate background { duration: Theme.quick; }
+    }
+
+    // A drag must not take the keyboard from the canvas: Tab reaches the grip.
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.RightArrow) {
+                root.apply(root.value + root.side * Theme.space-4);
+                return accept;
+            }
+            if (event.text == Key.LeftArrow) {
+                root.apply(root.value - root.side * Theme.space-4);
+                return accept;
+            }
+            if (event.text == Key.Return) {
+                root.apply(root.initial);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    // The grip moves with the edge, so each move adds only what the pointer travelled since.
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.ew-resize;
+        moved => {
+            root.apply(root.value + root.side * (self.mouse-x - self.pressed-x));
+        }
+        double-clicked => {
+            root.apply(root.initial);
+        }
+    }
+}

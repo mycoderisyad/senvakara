@@ -305,6 +305,18 @@ Not part of this round; each needs its own decision before it becomes a task.
 - Drag from palette to canvas, align and distribute, system clipboard, minimap, node search (Ctrl+F), script syntax highlighting.
 - `SecretStore` for macOS and Linux and non-Windows CI (a prerequisite for cross-platform, outside Workflows).
 
+## Phase 12 — Editor and workspace usability round (2026-12-06)
+
+Asked for by the owner on 2026-12-06. Boxes are ticked only after the behaviour is seen in the running app.
+
+- [ ] **UX-01 [P1]** Workspace panel picker: entries grouped by kind (Terminal, Files, Desktop, Screen, Logcat) with a search field in the list. *Pass: typing filters the list as you type, Up/Down skip the section titles, Return picks, Esc closes, and Add adds the picked panel.*
+- [ ] **UX-02 [P1]** Workflow side panels can be resized by dragging their inner edge, within a minimum and maximum width. *Pass: both edges drag with a resize cursor, the canvas never gets narrower than its minimum, a double click restores the default width.*
+- [ ] **UX-03 [P1]** Frame title at the top-left of the frame, one text size larger. *Pass: the title and its rename editor sit in the title strip at every zoom level.*
+- [ ] **UX-04 [P1]** Run one frame. *Pass: "Run this frame" (frame menu, frame settings, Ctrl+Enter on a selected frame) runs only the frame's steps in run order after the same checks and confirmation as any run; a frame with no step says why it cannot run.*
+- [ ] **UX-05 [P0]** Auto layout keeps every node in the frame that held it. *Pass: a test with two frames and loose nodes keeps each node's frame, no frame gains a node, and one Undo restores nodes and frames.*
+- [ ] **UX-06 [P1]** Canvas tools as icon buttons with tooltips at the bottom centre of the canvas. *Pass: Hand, Undo, Redo and Auto layout show their name and shortcut on hover, and a disabled one shows why.*
+- [ ] **UX-07 [P1]** Side panel headers: each panel has a title and a collapse button; a collapsed panel leaves a small bar with its title over the canvas corner. *Pass: one click collapses and one click restores each panel; the two toolbar buttons are gone.*
+
 ## Always-on quality tasks
 
 - [ ] **QA-01** Set up test fixtures/mocks for adapters and error states.

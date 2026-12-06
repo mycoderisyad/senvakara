@@ -17,17 +17,32 @@ export component IconButton inherits Rectangle {
     in property <length> size: Theme.control-small;
     // A switch that is on (a panel that is shown): drawn held down. `label` says what a click does.
     in property <bool> checked;
+    // Opt-in tip above the button after the pointer rests on it: the label, the shortcut and,
+    // while the button is disabled, why. With it on, a disabled button still takes the pointer
+    // so that it can say why.
+    in property <bool> tooltip;
+    in property <string> shortcut;
+    // Why the button cannot be used ("" when it can).
+    in property <string> reason;
+    // The tip stays between these window x positions (the edges of what holds the button).
+    in property <length> tip-left: -10000px;
+    in property <length> tip-right: 10000px;
     callback clicked();
+
+    // The pointer has rested long enough; a press hides the tip until the pointer leaves.
+    private property <bool> armed;
+    private property <bool> blocked;
+    private property <bool> tip-shown: root.tooltip && root.armed && touch.has-hover && !touch.pressed;
 
     width: size;
     height: size;
     border-radius: Theme.radius-small + 2px;
-    background: !enabled ? transparent : touch.pressed ? Theme.surface-selected : touch.has-hover || focus.has-focus ? Theme.surface-hover : checked ? Theme.surface : transparent;
+    background: !enabled ? transparent : touch.pressed ? Theme.surface-selected : touch.has-hover || focus.has-focus ? Theme.surface-hover : checked ? Theme.surface-selected : transparent;
     border-width: focus.has-focus ? 1px : 0px;
     border-color: Theme.accent;
-    opacity: enabled ? 1 : 0.4;
     accessible-role: button;
-    accessible-label: label;
+    accessible-label: root.reason == "" ? root.label : root.label + ". Unavailable: " + root.reason;
+    accessible-description: root.shortcut == "" ? "" : "Shortcut " + root.shortcut;
     accessible-enabled: enabled;
     accessible-action-default => {
         if (enabled) {
@@ -47,17 +62,91 @@ export component IconButton inherits Rectangle {
         }
     }
 
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
+    Timer {
+        interval: Theme.tip-delay;
+        running: root.tooltip && touch.has-hover && !root.armed && !root.blocked;
+        triggered => {
+            root.armed = true;
         }
     }
 
+    touch := TouchArea {
+        enabled: root.enabled || root.tooltip;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.armed = false;
+                root.blocked = true;
+            }
+        }
+        changed has-hover => {
+            if !self.has-hover {
+                root.armed = false;
+                root.blocked = false;
+            }
+        }
+    }
+
+    // The icon alone fades when disabled, so the tip above stays readable.
     Icon {
         source: root.icon;
-        tint: touch.has-hover || root.checked ? Theme.text : Theme.text-muted;
+        tint: (touch.has-hover && root.enabled) || root.checked ? Theme.text : Theme.text-muted;
+        opacity: root.enabled ? 1 : 0.4;
+    }
+
+    // The tip: above the button, centred on it, kept between `tip-left` and `tip-right`. It has
+    // no pointer area of its own and never takes the focus.
+    if root.tip-shown: Rectangle {
+        x: Math.max(root.tip-left - root.absolute-position.x, Math.min((root.width - self.width) / 2, root.tip-right - root.absolute-position.x - self.width));
+        y: -self.height - Theme.space-2;
+        width: lines.preferred-width;
+        height: lines.preferred-height;
+        border-radius: Theme.radius-small;
+        border-width: 1px;
+        border-color: Theme.hairline-strong;
+        background: Theme.surface;
+        drop-shadow-blur: 12px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: #00000059;
+
+        lines := VerticalLayout {
+            padding-top: Theme.space-1 + 2px;
+            padding-bottom: Theme.space-1 + 2px;
+            padding-left: Theme.space-2;
+            padding-right: Theme.space-2;
+            spacing: 2px;
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.space-2;
+
+                Text {
+                    text: root.label;
+                    color: Theme.text;
+                    font-size: Theme.text-small;
+                    font-weight: Theme.weight-medium;
+                }
+
+                if root.shortcut != "": Text {
+                    text: root.shortcut;
+                    color: Theme.text-faint;
+                    font-size: Theme.text-small;
+                }
+            }
+
+            if !root.enabled && root.reason != "": Text {
+                max-width: 240px;
+                text: root.reason;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+                wrap: word-wrap;
+            }
+        }
     }
 }
 

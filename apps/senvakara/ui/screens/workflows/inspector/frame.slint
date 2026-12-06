@@ -1,6 +1,7 @@
 // The inspector while a frame is selected (WF-PROD-16): its title, its colour among the eight of
-// the palette (each named by its word, the chosen one with a check mark), how many nodes it holds
-// and Ungroup, which removes the frame and keeps the nodes.
+// the palette (each named by its word, the chosen one with a check mark), how many nodes it holds,
+// Run this frame, which runs its nodes alone, and Ungroup, which removes the frame and keeps the
+// nodes.
 
 import { Theme } from "../../../theme.slint";
 import { Button, Hint, Labeled, TextField } from "../../../components/widgets.slint";
@@ -107,11 +108,26 @@ export component FrameSection inherits Section {
 
     HorizontalLayout {
         alignment: start;
+        spacing: Theme.space-2;
+        // Secondary: Run in the toolbar stays the only accent button. It takes the same path as
+        // every run: block reason, script review, sudo, preflight and the confirmation.
+        Button {
+            text: "Run this frame";
+            enabled: Workflows.sel-frame-run-reason == "";
+            reason: Workflows.sel-frame-run-reason;
+            clicked => {
+                Workflows.command("run-node");
+            }
+        }
         Button {
             text: "Ungroup";
             clicked => {
                 Workflows.command("ungroup");
             }
         }
+    }
+
+    if Workflows.sel-frame-run-reason != "": Hint {
+        text: Workflows.sel-frame-run-reason;
     }
 }

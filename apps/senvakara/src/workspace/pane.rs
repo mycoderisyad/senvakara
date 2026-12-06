@@ -7,6 +7,7 @@ use slint::VecModel;
 
 use crate::{Pane, SlotView};
 
+use super::labels::PanelOption;
 use super::{Layout, Spec};
 
 /// One panel position of a workspace tab.
@@ -36,8 +37,8 @@ pub struct WorkspacePane {
     pub view: Rc<VecModel<SlotView>>,
     /// Name, layout and panels as last saved; `None` for a workspace never saved.
     pub(super) stored: RefCell<Option<Stored>>,
-    /// The picker entries, in the order shown.
-    pub(super) options: RefCell<Vec<(String, Spec)>>,
+    /// What an empty panel can become; a slot's `choice` is a position in this list.
+    pub(super) options: RefCell<Vec<PanelOption>>,
     /// (is good news, text) next to Save.
     pub(super) message: RefCell<(bool, String)>,
 }

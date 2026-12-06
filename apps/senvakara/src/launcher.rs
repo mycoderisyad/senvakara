@@ -94,8 +94,14 @@ pub fn rows(sections: &[(&str, Vec<Item>)], query: &str) -> Vec<Row> {
 /// stopping at both ends. When the current line cannot be chosen (the list changed), the
 /// nearest one after it is taken, or else the last one before it.
 pub fn step(rows: &[Row], current: usize, by: i32) -> usize {
-    let choosable: Vec<usize> = (0..rows.len())
-        .filter(|&index| matches!(rows[index], Row::Item(_)))
+    let choosable: Vec<bool> = rows.iter().map(|row| matches!(row, Row::Item(_))).collect();
+    step_among(&choosable, current, by)
+}
+
+/// [`step`] for any list of lines: `choosable` says which of them can be chosen.
+pub fn step_among(choosable: &[bool], current: usize, by: i32) -> usize {
+    let choosable: Vec<usize> = (0..choosable.len())
+        .filter(|&index| choosable[index])
         .collect();
     let Some(&last) = choosable.last() else {
         return 0;

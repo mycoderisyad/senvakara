@@ -7,7 +7,7 @@
 // pointer or selected (`menu.slint`). Shortcuts are in `command-keys.slint`.
 
 import { Theme } from "../../theme.slint";
-import { Button } from "../../components/widgets.slint";
+import { IconButton } from "../../components/controls.slint";
 import { WfCanvas, Workflows } from "model.slint";
 import { NodeCard } from "node-card.slint";
 import { CommandKeys } from "command-keys.slint";
@@ -243,21 +243,40 @@ export component WorkflowCanvas inherits Rectangle {
     }
 
     // How to select and pan since drag-to-pan became the marquee (ADR-039), until the first
-    // press on the canvas in this session.
-    if WfCanvas.hint-shown: Text {
-        x: Theme.space-3;
-        y: parent.height - self.height - Theme.space-3;
-        text: "Drag to select · Space+drag or middle button to pan";
-        color: Theme.text-muted;
-        font-size: Theme.text-small;
+    // press on the canvas in this session. Centred above the canvas tools.
+    if WfCanvas.hint-shown: Rectangle {
+        // Wraps within the canvas width; the pill is as wide as its text, never wider.
+        width: Math.min(hint-text.preferred-width, parent.width - 2 * Theme.space-3 - 2 * Theme.space-3 - 2px) + 2 * Theme.space-3 + 2px;
+        height: hint-text.preferred-height + 2 * Theme.space-1 + 2px;
+        x: (parent.width - self.width) / 2;
+        y: bar.y - self.height - Theme.space-2;
+        background: Theme.surface;
+        border-radius: Theme.radius-small;
+        border-width: 1px;
+        border-color: Theme.hairline-strong;
+
+        hint-text := Text {
+            x: Theme.space-3 + 1px;
+            y: Theme.space-1 + 1px;
+            width: parent.width - 2 * Theme.space-3 - 2px;
+            horizontal-alignment: center;
+            text: "Drag to select · Space+drag or middle button to pan";
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
     }
 
-    // Canvas tools, over the cards in the top-right corner (the page toolbar is full at 1280 px).
-    // The Hand tool (H) makes a left drag pan; Undo (Ctrl+Z) and Redo (Ctrl+Y) step through
-    // every change; Auto layout (Ctrl+L) arranges the cards by run order, one lane per machine.
-    Rectangle {
-        x: parent.width - self.width - Theme.space-3;
-        y: Theme.space-3;
+    // Canvas tools, over the cards at the bottom centre: icon buttons whose tip names the action,
+    // its shortcut and, when it cannot be used, why. The Hand tool (H) makes a left drag pan;
+    // Undo (Ctrl+Z) and Redo (Ctrl+Y) step through every change; Auto layout (Ctrl+L) arranges
+    // the cards by run order, one lane per machine.
+    bar := Rectangle {
+        private property <length> tip-left: root.absolute-position.x + Theme.space-2;
+        private property <length> tip-right: root.absolute-position.x + root.width - Theme.space-2;
+
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - Theme.space-3;
         width: tools.preferred-width;
         height: tools.preferred-height;
         background: Theme.surface;
@@ -268,18 +287,38 @@ export component WorkflowCanvas inherits Rectangle {
         tools := HorizontalLayout {
             padding: Theme.space-1;
             spacing: Theme.space-1;
-            // On: filled and named "Hand tool on", so the state is a word as well as a shape.
-            Button {
-                text: WfCanvas.hand ? "Hand tool on" : "Hand tool";
-                kind: WfCanvas.hand ? "secondary" : "ghost";
+            // On: drawn held down and named "Hand tool on", so the state is a word as well.
+            IconButton {
+                tooltip: true;
+                tip-left: bar.tip-left;
+                tip-right: bar.tip-right;
+                icon: @image-url("../../icons/hand.svg");
+                label: WfCanvas.hand ? "Hand tool on" : "Hand tool";
+                shortcut: "H";
+                checked: WfCanvas.hand;
                 clicked => {
                     Workflows.command("hand");
                     keys.focus();
                 }
             }
-            Button {
-                text: "Undo";
-                kind: "ghost";
+
+            // A hairline between the tool and the history.
+            VerticalLayout {
+                padding-top: Theme.space-1;
+                padding-bottom: Theme.space-1;
+                Rectangle {
+                    width: 1px;
+                    background: Theme.hairline;
+                }
+            }
+
+            IconButton {
+                tooltip: true;
+                tip-left: bar.tip-left;
+                tip-right: bar.tip-right;
+                icon: @image-url("../../icons/undo.svg");
+                label: "Undo";
+                shortcut: "Ctrl+Z";
                 enabled: Workflows.undo-reason == "";
                 reason: Workflows.undo-reason;
                 clicked => {
@@ -287,9 +326,14 @@ export component WorkflowCanvas inherits Rectangle {
                     keys.focus();
                 }
             }
-            Button {
-                text: "Redo";
-                kind: "ghost";
+
+            IconButton {
+                tooltip: true;
+                tip-left: bar.tip-left;
+                tip-right: bar.tip-right;
+                icon: @image-url("../../icons/redo.svg");
+                label: "Redo";
+                shortcut: "Ctrl+Y";
                 enabled: Workflows.redo-reason == "";
                 reason: Workflows.redo-reason;
                 clicked => {
@@ -297,9 +341,14 @@ export component WorkflowCanvas inherits Rectangle {
                     keys.focus();
                 }
             }
-            if !Workflows.empty: Button {
-                text: "Auto layout";
-                kind: "ghost";
+
+            if !Workflows.empty: IconButton {
+                tooltip: true;
+                tip-left: bar.tip-left;
+                tip-right: bar.tip-right;
+                icon: @image-url("../../icons/auto-layout.svg");
+                label: "Auto layout";
+                shortcut: "Ctrl+L";
                 clicked => {
                     Workflows.command("auto-layout");
                     keys.focus();

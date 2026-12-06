@@ -149,7 +149,10 @@ pub(crate) fn last_checks(
         return out;
     };
     for run in runs {
-        let real = matches!(run.mode.as_str(), "full" | "node" | "from_here" | "retry");
+        let real = matches!(
+            run.mode.as_str(),
+            "full" | "node" | "from_here" | "frame" | "retry"
+        );
         if run.mode != "dry_run" && !real {
             continue;
         }

@@ -2,6 +2,7 @@
 // palette and the inspector. Rust computes every screen position (the software renderer cannot
 // scale), wording and state; the views only draw and forward.
 
+import { Theme } from "../../theme.slint";
 // node actions (WF-PROD-26, -27, -28, -29)
 import { WfPill, WfNodeAction, WfActionLine, WfSudoHost, WfFact } from "node-actions-model.slint";
 
@@ -269,6 +270,9 @@ export global Workflows {
     // The panels beside the nodes; hiding one gives the canvas its room.
     in-out property <bool> palette-shown: true;
     in-out property <bool> inspector-shown: true;
+    // The widths the user dragged them to, kept for this session; the page clamps what it draws.
+    in-out property <length> palette-width: Theme.palette-width;
+    in-out property <length> inspector-width: Theme.inspector-width;
 
     // Canvas.
     in property <[WfNode]> nodes;
@@ -527,6 +531,8 @@ export global Workflows {
     // `sel-frame-title`, set only when the selection changes, so typing keeps the cursor.
     in property <WfFrame> sel-frame;
     in property <string> sel-frame-title;
+    // Why the selected frame's nodes cannot run on their own now ("" when they can).
+    in property <string> sel-frame-run-reason;
     // The menu Rust built on the last `menu-open`, where to show it (pixels of the view that
     // asked) and what it is for, for a screen reader ("Menu of Install Docker").
     in property <[WfMenuItem]> menu-items;

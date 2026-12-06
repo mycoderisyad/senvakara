@@ -115,6 +115,12 @@ fn a_node_run_says_exactly_which_nodes_run() {
         fact(&retry, "Scope"),
         ["2 steps: what failed and what waits for it"]
     );
+    let frame = consent_of(Scope::Frame {
+        title: "Web".into(),
+        nodes: vec!["n2".into(), "n3".into()],
+    });
+    assert_eq!(frame.title, "Run the frame Web?");
+    assert_eq!(fact(&frame, "Scope"), ["The steps in Web (2 steps)"]);
 }
 
 fn consent_of(scope: Scope) -> Consent {
