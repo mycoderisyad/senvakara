@@ -69,6 +69,25 @@ pub fn command(id: &str) -> Option<Command> {
     }
 }
 
+/// A zoom command: it moves the view, not the graph, so it is carried out in `canvas.rs` and not
+/// by `actions.rs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZoomTo {
+    /// Every card and frame, centred.
+    Fit,
+    /// The selected cards or frame, centred.
+    Selection,
+}
+
+/// The zoom command an id names, or None.
+pub fn zoom_command(id: &str) -> Option<ZoomTo> {
+    match id {
+        "zoom-fit" => Some(ZoomTo::Fit),
+        "zoom-selection" => Some(ZoomTo::Selection),
+        _ => None,
+    }
+}
+
 /// The pointer gesture in progress, as `WfCanvas.gesture` names it; Esc cancels it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gesture {
@@ -107,7 +126,7 @@ mod tests {
     const KEYS: &str = include_str!("../../ui/screens/workflows/command-keys.slint");
 
     /// Every command id, in the order the shortcuts are listed.
-    const IDS: [&str; 24] = [
+    const IDS: [&str; 26] = [
         "select-all",
         "copy",
         "cut",
@@ -132,6 +151,8 @@ mod tests {
         "ungroup",
         "run",
         "run-node",
+        "zoom-fit",
+        "zoom-selection",
     ];
 
     /// (keys, command ids called) of every `KeyBinding` in the shortcut file.
@@ -157,10 +178,13 @@ mod tests {
     #[test]
     fn every_id_names_a_command_and_unknown_ids_none() {
         for id in IDS {
-            assert!(command(id).is_some(), "{id}");
+            assert!(command(id).is_some() || zoom_command(id).is_some(), "{id}");
         }
         assert_eq!(command("format-disk"), None);
         assert_eq!(command(""), None);
+        assert_eq!(zoom_command("format-disk"), None);
+        // A zoom id is never also a graph command, so the two dispatchers cannot both run it.
+        assert_eq!(command("zoom-fit"), None);
     }
 
     #[test]
@@ -171,7 +195,11 @@ mod tests {
         for (keys, ids) in &all {
             assert!(!keys.is_empty(), "a KeyBinding without keys");
             assert_eq!(ids.len(), 1, "{keys} runs {ids:?}");
-            assert!(command(&ids[0]).is_some(), "{keys} runs unknown {}", ids[0]);
+            assert!(
+                command(&ids[0]).is_some() || zoom_command(&ids[0]).is_some(),
+                "{keys} runs unknown {}",
+                ids[0]
+            );
             if let Some(before) = seen.insert(keys.clone(), ids[0].clone()) {
                 panic!("{keys} is declared twice ({before} and {})", ids[0]);
             }
@@ -216,9 +244,20 @@ mod tests {
             ("Control+Shift+G", "ungroup"),
             ("Control+Return", "run-node"),
             ("Control+Shift+Return", "run"),
+            ("Shift+\"1\"", "zoom-fit"),
+            ("Shift+\"!\"", "zoom-fit"),
+            ("Shift+\"2\"", "zoom-selection"),
+            ("Shift+\"@\"", "zoom-selection"),
         ] {
             assert_eq!(by_keys.get(keys).map(String::as_str), Some(id), "{keys}");
         }
+    }
+
+    #[test]
+    fn the_zoom_ids_name_the_two_zoom_commands() {
+        assert_eq!(zoom_command("zoom-fit"), Some(ZoomTo::Fit));
+        assert_eq!(zoom_command("zoom-selection"), Some(ZoomTo::Selection));
+        assert_eq!(zoom_command("hand"), None);
     }
 
     #[test]

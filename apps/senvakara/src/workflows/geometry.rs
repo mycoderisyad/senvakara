@@ -65,7 +65,63 @@ pub fn step_zoom(zoom: f32, dir: i32) -> f32 {
     }
 }
 
-/// A screen rectangle.
+/// Room kept between what "zoom to fit" shows and the canvas edge, in screen pixels. Generous
+/// enough that the canvas tools at the bottom centre do not cover a card.
+pub const FIT_MARGIN: f32 = 64.0;
+/// "Zoom to fit" never enlarges beyond 100 %, so one lonely card is not blown up.
+pub const FIT_MAX_ZOOM: f32 = 1.0;
+
+/// The smallest world rectangle holding every card (`NODE_W` x `NODE_H` at the given corner)
+/// and every frame (x, y, w, h); None when there is neither.
+pub fn content_bounds(
+    nodes: impl IntoIterator<Item = (f32, f32)>,
+    frames: impl IntoIterator<Item = (f32, f32, f32, f32)>,
+) -> Option<Rect> {
+    let boxes = nodes
+        .into_iter()
+        .map(|(x, y)| (x, y, NODE_W, NODE_H))
+        .chain(frames);
+    let (mut left, mut top, mut right, mut bottom) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    let mut any = false;
+    for (x, y, w, h) in boxes {
+        any = true;
+        left = left.min(x);
+        top = top.min(y);
+        right = right.max(x + w);
+        bottom = bottom.max(y + h);
+    }
+    any.then_some(Rect {
+        x: left,
+        y: top,
+        w: right - left,
+        h: bottom - top,
+    })
+}
+
+/// The view that shows the world rectangle `bounds` centred in a canvas of `canvas` pixels with
+/// `margin` pixels to spare on every side. The zoom is as large as fits, kept between the lowest
+/// zoom step and `max_zoom`; when even the lowest step does not fit, the content is centred and
+/// overflows evenly. None while the canvas has no size yet.
+pub fn fit_view(bounds: &Rect, canvas: (f32, f32), margin: f32, max_zoom: f32) -> Option<View> {
+    let (cw, ch) = canvas;
+    if cw <= 0.0 || ch <= 0.0 {
+        return None;
+    }
+    let room_w = (cw - 2.0 * margin).max(1.0);
+    let room_h = (ch - 2.0 * margin).max(1.0);
+    let wanted = (room_w / bounds.w.max(1.0)).min(room_h / bounds.h.max(1.0));
+    let highest = max_zoom
+        .min(ZOOM_STEPS[ZOOM_STEPS.len() - 1])
+        .max(ZOOM_STEPS[0]);
+    let zoom = wanted.clamp(ZOOM_STEPS[0], highest);
+    Some(View {
+        pan_x: cw / 2.0 - (bounds.x + bounds.w / 2.0) * zoom,
+        pan_y: ch / 2.0 - (bounds.y + bounds.h / 2.0) * zoom,
+        zoom,
+    })
+}
+
+/// A screen rectangle (also used for a world rectangle by [`content_bounds`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
     pub x: f32,
@@ -284,6 +340,87 @@ mod tests {
         assert_eq!(step_zoom(0.5, -1), 0.5);
         // A zoom between steps goes to the neighbouring step.
         assert_eq!(step_zoom(0.9, 1), 1.0);
+    }
+
+    #[test]
+    fn content_bounds_hold_every_card_and_frame() {
+        assert_eq!(content_bounds([], []), None);
+        let one = content_bounds([(100.0, 50.0)], []).unwrap();
+        assert_eq!((one.x, one.y, one.w, one.h), (100.0, 50.0, NODE_W, NODE_H));
+        // A frame reaching past the cards widens the box on every side it reaches.
+        let all = content_bounds(
+            [(0.0, 0.0), (400.0, 300.0)],
+            [(-20.0, -40.0, 100.0, 100.0), (500.0, 200.0, 300.0, 500.0)],
+        )
+        .unwrap();
+        assert_eq!((all.x, all.y), (-20.0, -40.0));
+        assert_eq!((all.x + all.w, all.y + all.h), (800.0, 700.0));
+        // Frames alone count too.
+        assert!(content_bounds([], [(10.0, 10.0, 50.0, 60.0)]).is_some());
+    }
+
+    #[test]
+    fn fitting_centres_the_content_with_the_margin_to_spare() {
+        let bounds = Rect {
+            x: 100.0,
+            y: 100.0,
+            w: 800.0,
+            h: 400.0,
+        };
+        // Width decides: room 1000 - 128 = 872 over 800 would be 1.09, capped at 1.0.
+        let view = fit_view(&bounds, (1000.0, 600.0), 64.0, 1.0).unwrap();
+        assert_eq!(view.zoom, 1.0);
+        let (cx, cy) = view.to_screen(500.0, 300.0);
+        assert!((cx - 500.0).abs() < 0.01 && (cy - 300.0).abs() < 0.01);
+        // A narrower canvas shrinks the zoom until the margin still holds on both sides.
+        let view = fit_view(&bounds, (600.0, 600.0), 64.0, 1.0).unwrap();
+        assert!((view.zoom - 472.0 / 800.0).abs() < 1e-4);
+        let (left, _) = view.to_screen(bounds.x, bounds.y);
+        let (right, _) = view.to_screen(bounds.x + bounds.w, bounds.y);
+        assert!((left - 64.0).abs() < 0.01 && (600.0 - right - 64.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn fitting_stays_between_the_lowest_step_and_the_cap() {
+        let huge = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 10_000.0,
+            h: 8_000.0,
+        };
+        let view = fit_view(&huge, (800.0, 600.0), 64.0, 1.0).unwrap();
+        assert_eq!(view.zoom, ZOOM_STEPS[0]);
+        // Too big for the lowest zoom: still centred.
+        let (cx, cy) = view.to_screen(5_000.0, 4_000.0);
+        assert!((cx - 400.0).abs() < 0.01 && (cy - 300.0).abs() < 0.01);
+        let tiny = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: NODE_W,
+            h: NODE_H,
+        };
+        assert_eq!(
+            fit_view(&tiny, (800.0, 600.0), 64.0, 1.0).unwrap().zoom,
+            1.0
+        );
+        assert_eq!(
+            fit_view(&tiny, (800.0, 600.0), 64.0, 9.0).unwrap().zoom,
+            ZOOM_STEPS[ZOOM_STEPS.len() - 1]
+        );
+    }
+
+    #[test]
+    fn fitting_waits_for_a_canvas_with_a_size() {
+        let bounds = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 10.0,
+            h: 10.0,
+        };
+        assert_eq!(fit_view(&bounds, (0.0, 0.0), 64.0, 1.0), None);
+        assert_eq!(fit_view(&bounds, (500.0, 0.0), 64.0, 1.0), None);
+        // A canvas smaller than the margins still gives a usable view.
+        assert!(fit_view(&bounds, (100.0, 100.0), 64.0, 1.0).is_some());
     }
 
     #[test]

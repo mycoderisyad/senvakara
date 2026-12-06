@@ -12,6 +12,8 @@ export component Icon inherits Image {
 // A square, icon-only button. `label` is the accessible name.
 export component IconButton inherits Rectangle {
     in property <image> icon;
+    // Short text drawn in place of the icon (a zoom percent): the button is then wider than tall.
+    in property <string> text;
     in property <string> label;
     in property <bool> enabled: true;
     in property <length> size: Theme.control-small;
@@ -34,7 +36,7 @@ export component IconButton inherits Rectangle {
     private property <bool> blocked;
     private property <bool> tip-shown: root.tooltip && root.armed && touch.has-hover && !touch.pressed;
 
-    width: size;
+    width: root.text == "" ? size : size + Theme.space-4;
     height: size;
     border-radius: Theme.radius-small + 2px;
     background: !enabled ? transparent : touch.pressed ? Theme.surface-selected : touch.has-hover || focus.has-focus ? Theme.surface-hover : checked ? Theme.surface-selected : transparent;
@@ -93,7 +95,16 @@ export component IconButton inherits Rectangle {
     }
 
     // The icon alone fades when disabled, so the tip above stays readable.
-    Icon {
+    if root.text != "": Text {
+        text: root.text;
+        color: touch.has-hover && root.enabled ? Theme.text : Theme.text-muted;
+        font-size: Theme.text-small;
+        font-weight: Theme.weight-medium;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if root.text == "": Icon {
         source: root.icon;
         tint: (touch.has-hover && root.enabled) || root.checked ? Theme.text : Theme.text-muted;
         opacity: root.enabled ? 1 : 0.4;
