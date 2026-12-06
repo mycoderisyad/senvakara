@@ -45,23 +45,92 @@ pub fn panel_kind(spec: &Spec) -> &'static str {
     }
 }
 
-/// Everything an empty panel can become, in the order of the picker. A tmux entry carries an
-/// empty session name: the name is made when the panel is added.
+/// The kind of panel a picker entry opens, which is also the section it is listed under.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Terminal,
+    Files,
+    Desktop,
+    Screen,
+    Logcat,
+}
+
+impl Section {
+    /// Every section, in the order the picker lists them.
+    pub const ALL: [Section; 5] = [
+        Section::Terminal,
+        Section::Files,
+        Section::Desktop,
+        Section::Screen,
+        Section::Logcat,
+    ];
+
+    /// The title of the section, and the start of an entry's full label.
+    pub fn word(self) -> &'static str {
+        match self {
+            Section::Terminal => "Terminal",
+            Section::Files => "Files",
+            Section::Desktop => "Desktop",
+            Section::Screen => "Screen",
+            Section::Logcat => "Logcat",
+        }
+    }
+
+    /// The panel kind, for the icon (the same keys as [`panel_kind`]).
+    pub fn kind(self) -> &'static str {
+        match self {
+            Section::Terminal => "terminal",
+            Section::Files => "files",
+            Section::Desktop => "desktop",
+            Section::Screen => "mirror",
+            Section::Logcat => "logcat",
+        }
+    }
+}
+
+/// One thing an empty panel can become.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PanelOption {
+    pub section: Section,
+    /// What the entry is called under its section title: "PowerShell", "SSH to Fedora".
+    pub name: String,
+    pub spec: Spec,
+}
+
+impl PanelOption {
+    fn new(section: Section, name: impl Into<String>, spec: Spec) -> Self {
+        Self {
+            section,
+            name: name.into(),
+            spec,
+        }
+    }
+
+    /// The full name, as the closed picker shows it: "Terminal: PowerShell".
+    pub fn label(&self) -> String {
+        format!("{}: {}", self.section.word(), self.name)
+    }
+}
+
+/// Everything an empty panel can become, in the order the choices are numbered. A tmux entry
+/// carries an empty session name: the name is made when the panel is added.
 pub fn panel_options(
     hosts: &[HostView],
     devices: &[DeviceView],
     distros: &[String],
-) -> Vec<(String, Spec)> {
-    let mut options = vec![(
-        "Terminal: PowerShell".to_string(),
+) -> Vec<PanelOption> {
+    let mut options = vec![PanelOption::new(
+        Section::Terminal,
+        "PowerShell",
         Spec::Terminal {
             title: "PowerShell".into(),
             shell: Shell::Windows,
         },
     )];
     for distro in distros {
-        options.push((
-            format!("Terminal: WSL {distro}"),
+        options.push(PanelOption::new(
+            Section::Terminal,
+            format!("WSL {distro}"),
             Spec::Terminal {
                 title: format!("WSL {distro}"),
                 shell: Shell::Wsl(Some(distro.clone())),
@@ -70,8 +139,9 @@ pub fn panel_options(
     }
     for host in hosts.iter().filter(|host| !host.is_local && trusted(host)) {
         let name = &host.display_name;
-        options.push((
-            format!("Terminal: SSH to {name}"),
+        options.push(PanelOption::new(
+            Section::Terminal,
+            format!("SSH to {name}"),
             Spec::Terminal {
                 title: format!("SSH {name}"),
                 shell: Shell::Ssh {
@@ -86,8 +156,9 @@ pub fn panel_options(
             .and_then(Value::as_bool)
             .unwrap_or(false)
         {
-            options.push((
-                format!("Terminal: tmux on {name} (survives disconnects)"),
+            options.push(PanelOption::new(
+                Section::Terminal,
+                format!("tmux on {name} (survives disconnects)"),
                 Spec::Terminal {
                     title: format!("tmux {name}"),
                     shell: Shell::Ssh {
@@ -97,14 +168,16 @@ pub fn panel_options(
                 },
             ));
         }
-        options.push((
-            format!("Files: {name}"),
+        options.push(PanelOption::new(
+            Section::Files,
+            name.as_str(),
             Spec::Files {
                 host_id: host.id.clone(),
             },
         ));
-        options.push((
-            format!("Desktop: {name}"),
+        options.push(PanelOption::new(
+            Section::Desktop,
+            name.as_str(),
             Spec::Desktop {
                 host_id: host.id.clone(),
             },
@@ -113,13 +186,18 @@ pub fn panel_options(
     for device in devices {
         let name = format!("{} ({})", device.record.display_name, route_text(device));
         let route_id = device.record.route_id.clone();
-        options.push((
-            format!("Screen: {name}"),
+        options.push(PanelOption::new(
+            Section::Screen,
+            name.as_str(),
             Spec::Mirror {
                 route_id: route_id.clone(),
             },
         ));
-        options.push((format!("Logcat: {name}"), Spec::Logcat { route_id }));
+        options.push(PanelOption::new(
+            Section::Logcat,
+            name,
+            Spec::Logcat { route_id },
+        ));
     }
     options
 }
@@ -145,7 +223,7 @@ mod tests {
     #[test]
     fn the_picker_always_offers_local_shells() {
         let options = panel_options(&[], &[], &["Ubuntu".to_string()]);
-        let labels: Vec<&str> = options.iter().map(|(label, _)| label.as_str()).collect();
+        let labels: Vec<String> = options.iter().map(PanelOption::label).collect();
         assert_eq!(labels, ["Terminal: PowerShell", "Terminal: WSL Ubuntu"]);
     }
 }

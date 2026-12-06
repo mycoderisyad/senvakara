@@ -26,7 +26,8 @@ impl App {
             if slot.spec.is_some() {
                 return;
             }
-            let Some((_, spec)) = pane.options.borrow().get(slot.choice).cloned() else {
+            let chosen = pane.options.borrow().get(slot.choice).cloned();
+            let Some(spec) = chosen.map(|option| option.spec) else {
                 return;
             };
             slot.spec = Some(match spec {

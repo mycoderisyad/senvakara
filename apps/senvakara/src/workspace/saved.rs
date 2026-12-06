@@ -7,10 +7,11 @@ use senvakara_app::{WorkspaceRecord, WorkspaceSave};
 use slint::{ComponentHandle, Model, SharedString, VecModel};
 
 use crate::inventory::{fact, friendly};
-use crate::{App, Pane, Pending, Question, WorkspaceItem, Workspaces};
+use crate::{App, Pane, PanelChoice, Pending, Question, WorkspaceItem, Workspaces};
 
 use super::labels::summary;
 use super::naming::name_problem;
+use super::picker::Picker;
 use super::stored::{read_workspace, write_workspace};
 
 /// The Workspaces section: what is saved.
@@ -18,6 +19,9 @@ use super::stored::{read_workspace, write_workspace};
 pub struct State {
     pub(super) records: RefCell<Vec<WorkspaceRecord>>,
     pub(super) items: Rc<VecModel<WorkspaceItem>>,
+    /// The list an empty panel opens to choose what it shows.
+    pub(super) picker: RefCell<Picker>,
+    pub(super) picker_rows: Rc<VecModel<PanelChoice>>,
 }
 
 impl State {

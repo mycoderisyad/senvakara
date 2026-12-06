@@ -3,7 +3,10 @@
 
 import { Theme } from "../theme.slint";
 import { Icon, IconButton } from "controls.slint";
-import { Button, BoundField, Segmented, Select, Hint } from "widgets.slint";
+import { Button, BoundField, Segmented, Hint } from "widgets.slint";
+import { PanelPicker, PanelChoice } from "panel-picker.slint";
+
+export { PanelChoice }
 import { PanelHost, PanelView } from "panel.slint";
 
 // One saved workspace, as the Workspaces section lists it.
@@ -61,6 +64,17 @@ export global Workspaces {
     callback set-layout(layout: string);
     callback save();
     callback choose(slot: int, index: int);
+
+    // The list an empty panel opens to choose from: one for the tab, as only one is open.
+    in-out property <string> picker-query;
+    in property <[PanelChoice]> picker-rows;
+    // The line the keyboard is on.
+    in property <int> picker-current;
+    callback picker-opening(slot: int);
+    callback picker-edited(text: string);
+    callback picker-move(by: int);
+    callback picker-pick(row: int);
+    callback picker-closed();
     callback add(slot: int);
     callback close-panel(slot: int);
     callback connect(slot: int);
@@ -143,12 +157,26 @@ component SlotFrame inherits Rectangle {
                     font-weight: Theme.weight-strong;
                 }
 
-                Select {
-                    model: Workspaces.options;
-                    index: root.slot.choice;
+                PanelPicker {
+                    value: root.slot.choice >= 0 && root.slot.choice < Workspaces.options.length ? Workspaces.options[root.slot.choice] : "";
                     label: "What to show in " + root.place;
-                    picked(choice) => {
-                        Workspaces.choose(root.index, choice);
+                    rows: Workspaces.picker-rows;
+                    current: Workspaces.picker-current;
+                    query <=> Workspaces.picker-query;
+                    opening => {
+                        Workspaces.picker-opening(root.index);
+                    }
+                    edited(text) => {
+                        Workspaces.picker-edited(text);
+                    }
+                    move(by) => {
+                        Workspaces.picker-move(by);
+                    }
+                    pick(row) => {
+                        Workspaces.picker-pick(row);
+                    }
+                    closed => {
+                        Workspaces.picker-closed();
                     }
                 }
 

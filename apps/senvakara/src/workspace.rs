@@ -10,6 +10,7 @@ mod labels;
 mod naming;
 mod pane;
 mod panels;
+mod picker;
 mod present;
 mod saved;
 mod stored;
