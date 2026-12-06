@@ -9,18 +9,29 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use slint::ComponentHandle;
 
-use crate::{App, Settings, Term};
+use crate::{App, Settings, Term, Workflows};
 
 pub const FILE_NAME: &str = "settings.json";
 /// Seconds between health readings the user can choose from.
 pub const INTERVALS: [u64; 4] = [2, 5, 10, 30];
 /// Terminal font sizes the user can choose from, in px.
 pub const FONT_SIZES: [u32; 7] = [11, 12, 13, 14, 15, 16, 18];
+/// Widths of the workflow editor's node list and settings panel, in logical px: what a fresh
+/// install uses and the range a stored value is clamped to. They mirror `palette-*` and
+/// `inspector-*` in `ui/theme.slint`.
+pub const PALETTE_WIDTH: (u32, u32, u32) = (248, 200, 400);
+pub const INSPECTOR_WIDTH: (u32, u32, u32) = (352, 336, 560);
+/// How long the panel layout must stay still before it is written, so a drag writes once.
+const LAYOUT_SAVE_DELAY: Duration = Duration::from_millis(600);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Values {
     pub metrics_seconds: u64,
     pub font_size: u32,
+    pub palette_shown: bool,
+    pub inspector_shown: bool,
+    pub palette_width: u32,
+    pub inspector_width: u32,
 }
 
 impl Default for Values {
@@ -28,8 +39,21 @@ impl Default for Values {
         Self {
             metrics_seconds: 5,
             font_size: 13,
+            palette_shown: true,
+            inspector_shown: true,
+            palette_width: PALETTE_WIDTH.0,
+            inspector_width: INSPECTOR_WIDTH.0,
         }
     }
+}
+
+/// A stored width in px: a number, rounded and kept inside the panel's range.
+fn stored_width(json: &Value, key: &str, (default, min, max): (u32, u32, u32)) -> u32 {
+    json.get(key)
+        .and_then(Value::as_f64)
+        .filter(|width| width.is_finite())
+        .map(|width| width.round().clamp(f64::from(min), f64::from(max)) as u32)
+        .unwrap_or(default)
 }
 
 impl Values {
@@ -50,6 +74,16 @@ impl Values {
                 .map(|size| size as u32)
                 .filter(|size| FONT_SIZES.contains(size))
                 .unwrap_or(defaults.font_size),
+            palette_shown: json
+                .get("workflow_palette_shown")
+                .and_then(Value::as_bool)
+                .unwrap_or(defaults.palette_shown),
+            inspector_shown: json
+                .get("workflow_inspector_shown")
+                .and_then(Value::as_bool)
+                .unwrap_or(defaults.inspector_shown),
+            palette_width: stored_width(&json, "workflow_palette_width", PALETTE_WIDTH),
+            inspector_width: stored_width(&json, "workflow_inspector_width", INSPECTOR_WIDTH),
         }
     }
 
@@ -57,6 +91,10 @@ impl Values {
         let json = json!({
             "metrics_interval_seconds": self.metrics_seconds,
             "terminal_font_size": self.font_size,
+            "workflow_palette_shown": self.palette_shown,
+            "workflow_inspector_shown": self.inspector_shown,
+            "workflow_palette_width": self.palette_width,
+            "workflow_inspector_width": self.inspector_width,
         });
         serde_json::to_string_pretty(&json).unwrap_or_default() + "\n"
     }
@@ -74,6 +112,15 @@ impl Values {
         let temporary = dir.join(format!("{FILE_NAME}.tmp"));
         std::fs::write(&temporary, self.to_text())?;
         std::fs::rename(&temporary, dir.join(FILE_NAME))
+    }
+}
+
+/// A width the page holds, as the whole px that are stored.
+fn layout_width(width: f32, (default, min, max): (u32, u32, u32)) -> u32 {
+    if width.is_finite() {
+        width.round().clamp(min as f32, max as f32) as u32
+    } else {
+        default
     }
 }
 
@@ -219,6 +266,8 @@ pub struct State {
     testing: Cell<bool>,
     /// What draws the window, once the first frame has said so.
     renderer: RefCell<String>,
+    /// Waits out a drag of a workflow panel before its layout is written.
+    layout_timer: slint::Timer,
 }
 
 impl App {
@@ -306,6 +355,45 @@ impl App {
         }
 
         self.settings_apply(ui);
+
+        // The workflow editor's panels start as the user left them. The page raises
+        // `layout-changed` after a drag, a collapse and when a panel comes back.
+        let editor = ui.global::<Workflows>();
+        editor.set_palette_shown(values.palette_shown);
+        editor.set_inspector_shown(values.inspector_shown);
+        editor.set_palette_width(values.palette_width as f32);
+        editor.set_inspector_width(values.inspector_width as f32);
+        editor.on_layout_changed({
+            let app = self.clone();
+            move || app.settings_layout_changed()
+        });
+    }
+
+    /// The panels may have moved: write their layout once it has been still for a moment. A save
+    /// failure is ignored: the layout is a convenience and the page has nowhere to say it.
+    fn settings_layout_changed(self: &Rc<Self>) {
+        let app = self.clone();
+        self.settings.layout_timer.start(
+            slint::TimerMode::SingleShot,
+            LAYOUT_SAVE_DELAY,
+            move || app.settings_save_layout(),
+        );
+    }
+
+    fn settings_save_layout(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let editor = ui.global::<Workflows>();
+        let mut values = self.settings.values.get();
+        values.palette_shown = editor.get_palette_shown();
+        values.inspector_shown = editor.get_inspector_shown();
+        values.palette_width = layout_width(editor.get_palette_width(), PALETTE_WIDTH);
+        values.inspector_width = layout_width(editor.get_inspector_width(), INSPECTOR_WIDTH);
+        if values == self.settings.values.get() {
+            return;
+        }
+        self.settings.values.set(values);
+        // The file is a few lines: written here like every other setting.
+        let _ = values.save(&self.backend.paths.data_dir);
     }
 
     /// Put the current values on screen and into the parts of the app that use them.
@@ -425,7 +513,8 @@ mod tests {
             Values::default(),
             Values {
                 metrics_seconds: 5,
-                font_size: 13
+                font_size: 13,
+                ..Values::default()
             }
         );
     }
@@ -437,7 +526,7 @@ mod tests {
             values,
             Values {
                 metrics_seconds: 10,
-                font_size: 13
+                ..Values::default()
             }
         );
         let values =
@@ -445,8 +534,8 @@ mod tests {
         assert_eq!(
             values,
             Values {
-                metrics_seconds: 5,
-                font_size: 16
+                font_size: 16,
+                ..Values::default()
             }
         );
         assert_eq!(
@@ -462,6 +551,7 @@ mod tests {
                 let values = Values {
                     metrics_seconds,
                     font_size,
+                    ..Values::default()
                 };
                 assert_eq!(Values::parse(&values.to_text()), values);
             }
@@ -477,6 +567,10 @@ mod tests {
         let values = Values {
             metrics_seconds: 30,
             font_size: 18,
+            palette_shown: false,
+            inspector_shown: true,
+            palette_width: 300,
+            inspector_width: 400,
         };
         values.save(&dir).unwrap();
         assert_eq!(Values::load(&dir), values);
@@ -484,6 +578,46 @@ mod tests {
         std::fs::write(dir.join(FILE_NAME), "{ broken").unwrap();
         assert_eq!(Values::load(&dir), Values::default());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_panel_layout_reads_back() {
+        let values = Values {
+            palette_shown: false,
+            inspector_shown: false,
+            palette_width: 320,
+            inspector_width: 500,
+            ..Values::default()
+        };
+        assert_eq!(Values::parse(&values.to_text()), values);
+    }
+
+    #[test]
+    fn a_missing_or_invalid_panel_key_is_the_default_for_that_key() {
+        let values = Values::parse(
+            r#"{"workflow_palette_shown": "no", "workflow_inspector_shown": false,
+                "workflow_palette_width": "wide", "workflow_inspector_width": 450}"#,
+        );
+        assert!(values.palette_shown);
+        assert!(!values.inspector_shown);
+        assert_eq!(values.palette_width, PALETTE_WIDTH.0);
+        assert_eq!(values.inspector_width, 450);
+        let values =
+            Values::parse(r#"{"workflow_palette_width": null, "workflow_inspector_shown": 1}"#);
+        assert_eq!(values, Values::default());
+    }
+
+    #[test]
+    fn stored_panel_widths_are_clamped_and_rounded() {
+        let values =
+            Values::parse(r#"{"workflow_palette_width": 5000, "workflow_inspector_width": -20}"#);
+        assert_eq!(values.palette_width, PALETTE_WIDTH.2);
+        assert_eq!(values.inspector_width, INSPECTOR_WIDTH.1);
+        let values = Values::parse(r#"{"workflow_palette_width": 250.6}"#);
+        assert_eq!(values.palette_width, 251);
+        assert_eq!(layout_width(f32::NAN, PALETTE_WIDTH), PALETTE_WIDTH.0);
+        assert_eq!(layout_width(10.0, PALETTE_WIDTH), PALETTE_WIDTH.1);
+        assert_eq!(layout_width(1000.4, INSPECTOR_WIDTH), INSPECTOR_WIDTH.2);
     }
 
     #[test]

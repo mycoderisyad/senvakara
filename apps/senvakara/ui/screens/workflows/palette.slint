@@ -88,6 +88,11 @@ export component ModulePalette inherits Rectangle {
 
     background: Theme.ground;
 
+    // Shown again by a pill on the page, which sets the flag itself.
+    init => {
+        Workflows.layout-changed();
+    }
+
     VerticalLayout {
         padding: Theme.space-3;
         spacing: Theme.space-3;
@@ -98,6 +103,7 @@ export component ModulePalette inherits Rectangle {
             label: "Hide the node list";
             toggled => {
                 Workflows.palette-shown = false;
+                Workflows.layout-changed();
             }
         }
 
@@ -164,6 +170,7 @@ export component ModulePalette inherits Rectangle {
         label: "Width of the node list";
         resized(width) => {
             Workflows.palette-width = width;
+            Workflows.layout-changed();
         }
     }
 }
