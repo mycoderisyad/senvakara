@@ -178,9 +178,10 @@ pub struct Lift {
     pub nodes: Vec<String>,
 }
 
-pub fn lift(wf: &Workflow, id: &str) -> Lift {
+/// Frame `id` and the frames wholly inside it, in graph order.
+pub fn frames_within(wf: &Workflow, id: &str) -> Vec<String> {
     let Some(outer) = group(wf, id) else {
-        return Lift::default();
+        return Vec::new();
     };
     let inside = |g: &Group| {
         g.x >= outer.x
@@ -188,12 +189,18 @@ pub fn lift(wf: &Workflow, id: &str) -> Lift {
             && g.x + g.w <= outer.x + outer.w
             && g.y + g.h <= outer.y + outer.h
     };
-    let frames: Vec<String> = wf
-        .groups
+    wf.groups
         .iter()
         .filter(|g| g.id == id || inside(g))
         .map(|g| g.id.clone())
-        .collect();
+        .collect()
+}
+
+pub fn lift(wf: &Workflow, id: &str) -> Lift {
+    let frames = frames_within(wf, id);
+    if frames.is_empty() {
+        return Lift::default();
+    }
     let nodes = wf
         .nodes
         .iter()

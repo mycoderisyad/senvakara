@@ -184,6 +184,11 @@ export struct WfFrame {
     lifted: bool,
     // "3 nodes" | "1 node" | "No nodes"
     count-text: string,
+    // What the latest run says of the steps it holds ("3/5 done", "Running 2/5", "1 failed",
+    // "Up to date"), with a card tone ("live" | "idle" | "busy" | "attention"); empty when none
+    // of its nodes is in the run.
+    status-text: string,
+    status-tone: string,
 }
 
 // One row of the canvas and Outline menu (`menu.rs`).
