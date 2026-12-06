@@ -4,9 +4,15 @@ Changes to documentation and (later) shipped product are tracked separately. For
 
 ## [Unreleased]
 
-### Added — Editor and workspace usability round (UX-01..07)
+### Added — Editor and workspace usability round (UX-01..14)
 
 - Run this frame: run only the nodes of one frame (and the frames wholly inside it), in run order, from the frame's menu, the frame settings or Ctrl+Enter, with the same checks and confirmation as every run; past runs show it as "Frame run".
+- Run selection: run only the selected nodes, in run order, with the same checks and confirmation as every run.
+- Check this node, Check this frame and Check selection: a dry run of only those steps; past runs name the mode.
+- Zoom to fit (Shift+1) and zoom to selection (Shift+2); the zoom controls moved from the top toolbar into the canvas tool bar.
+- Each frame on the canvas shows how its steps stand in the latest run or check ("Running 2/5", "3/5 done", "1 failed", "Up to date"), with a status mark, next to its title.
+- "Tidy up this frame" in the frame menu lays out only the nodes in that frame and the frames inside it; the frame keeps its top-left corner and nothing outside it moves; one Undo.
+- The workflow editor's left panel has a "Layers" tab beside "Nodes": the canvas as a tree of frames and nodes in canvas order. A click selects the item and pans it into view, frames fold with their chevron, and the arrow keys, Home, End and Enter work on the list.
 
 ### Changed — Editor and workspace usability round
 
@@ -14,6 +20,8 @@ Changes to documentation and (later) shipped product are tracked separately. For
 - The workflow canvas tools (Hand tool, Undo, Redo, Auto layout) are icon buttons in a bar at the bottom centre, with tips that give the name, the shortcut and, when unavailable, the reason.
 - A frame's title sits at the top left of the frame in body size (it was drawn half way down).
 - The workflow editor's side panels have a header with their title (Nodes, Settings) and a collapse button, which stays over the canvas corner as a small bar while the panel is collapsed; the two panel buttons left the toolbar. Each panel's inner edge can be dragged to change its width (a double click restores it).
+- The workflow editor's side panels keep their width and whether they are shown between sessions.
+- Every icon-only button shows a tooltip (name, shortcut where one exists, why when disabled); tips stay inside the window and open below buttons at the top edge.
 
 ### Fixed — Editor and workspace usability round
 

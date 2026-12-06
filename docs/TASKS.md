@@ -316,6 +316,13 @@ Asked for by the owner on 2026-12-06. Boxes are ticked only after the behaviour 
 - [ ] **UX-05 [P0]** Auto layout keeps every node in the frame that held it. *Pass: a test with two frames and loose nodes keeps each node's frame, no frame gains a node, and one Undo restores nodes and frames.*
 - [ ] **UX-06 [P1]** Canvas tools as icon buttons with tooltips at the bottom centre of the canvas. *Pass: Hand, Undo, Redo and Auto layout show their name and shortcut on hover, and a disabled one shows why.*
 - [ ] **UX-07 [P1]** Side panel headers: each panel has a title and a collapse button; a collapsed panel leaves a small bar with its title over the canvas corner. *Pass: one click collapses and one click restores each panel; the two toolbar buttons are gone.*
+- [ ] **UX-08 [P2]** The workflow side panels keep their width and whether they are shown between sessions. *Pass: after a restart both panels come back as they were left.*
+- [ ] **UX-09 [P2]** Zoom to fit and zoom to selection, with the zoom controls in the canvas tool bar. *Pass: Shift+1 shows the whole graph, Shift+2 the selection, and the top toolbar no longer holds zoom buttons.*
+- [ ] **UX-10 [P1]** Run the selected nodes, and check (dry run) one node, one frame or the selection. *Pass: each entry lists only the steps it covers in the confirmation, a check changes nothing on the host, and past runs name the mode.*
+- [ ] **UX-11 [P2]** A frame shows the run status of the steps it holds next to its title. *Pass: during a run the frame reads "Running 2/5", afterwards "5/5 done" or "1 failed", with a status mark; dragging a node during a run stays smooth.*
+- [ ] **UX-12 [P2]** Tidy up one frame. *Pass: "Tidy up this frame" lays out only that frame's nodes, the frame keeps its top-left corner, nothing outside moves, one Undo restores it.*
+- [ ] **UX-13 [P2]** Every icon-only button shows a tooltip. *Pass: tips show the name (and the shortcut or the reason where there is one), stay inside the window and open below buttons at the top edge.*
+- [ ] **UX-14 [P2]** Layers tab in the left panel. *Pass: the tree shows frames and nodes in canvas order, a click selects and brings the item into view, frames fold, and the arrow keys work.*
 
 ## Always-on quality tasks
 
