@@ -40,6 +40,9 @@ pub struct DesktopPane {
     /// "" for the view's own words.
     pub note: RefCell<String>,
     pub view_only: Cell<bool>,
+    /// Embedded Remote Desktop without NLA: the user asked to remember the password and is
+    /// offered to save it now that the desktop is on screen.
+    pub save_offer: Cell<bool>,
     size: Cell<(u16, u16)>,
     /// The picture last handed to the view, for when the tab is shown again.
     pub last: RefCell<Option<SharedPixelBuffer<Rgba8Pixel>>>,
@@ -132,6 +135,7 @@ impl DesktopPane {
             detail: RefCell::new(detail.into()),
             note: RefCell::new(String::new()),
             view_only: Cell::new(false),
+            save_offer: Cell::new(false),
             size: Cell::new((0, 0)),
             last: RefCell::new(None),
             buttons: Cell::new(0),
@@ -321,5 +325,16 @@ impl Drop for DesktopPane {
         // calls `desktop_close`. An embedded Remote Desktop session closes when its handle in
         // `link` is dropped right after.
         self.shared.closed.store(true, Ordering::Release);
+        // An embedded Remote Desktop pane takes its flow (and any open question) with it,
+        // however it went: a closed tab, an emptied panel, another layout. Queued, because
+        // the pane may be dropped while the flows are being walked.
+        if self.is_embedded() {
+            let id = self.id;
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(app) = crate::app() {
+                    app.rdp_pane_closed(id);
+                }
+            });
+        }
     }
 }

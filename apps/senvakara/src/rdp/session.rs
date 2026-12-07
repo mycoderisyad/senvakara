@@ -5,7 +5,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use senvakara_app::{HostView, RdpConnect, RdpEnd, RdpEvent, RdpSession, Sink};
+use senvakara_app::{HostView, RdpConnect, RdpEnd, RdpEvent, RdpSecurity, RdpSession, Sink};
 use slint::{ComponentHandle, Model, SharedString};
 
 use crate::desktop::{self, DesktopPane};
@@ -20,6 +20,10 @@ use super::text::security_label;
 /// out yet.
 const CHROME: (f32, f32) = (16.0, 106.0);
 
+/// How long a new workspace panel waits before its flow starts: long enough for the panel to
+/// be laid out and to report its size.
+const PANEL_LAYOUT: std::time::Duration = std::time::Duration::from_millis(80);
+
 /// What the pane says while the flow is at `step`, or "" when the picture or the end speaks.
 fn progress(step: &Step, endpoint: &str) -> String {
     match step {
@@ -33,10 +37,25 @@ fn progress(step: &Step, endpoint: &str) -> String {
     }
 }
 
+/// Whether a session that connected with `security` proves the password was right. With NLA
+/// the host checked it before the session began. With TLS only the host shows its own sign-in
+/// screen inside the picture, so a session also starts with a wrong password.
+fn proves_password(security: RdpSecurity) -> bool {
+    security == RdpSecurity::Nla
+}
+
 impl App {
     /// Wire the desktop view's Remote Desktop buttons and the dialog. Called once at startup.
     pub(crate) fn init_rdp(self: &Rc<Self>, ui: &MainWindow) {
         let remote = ui.global::<Desktop>();
+        remote.on_save_password({
+            let app = self.clone();
+            move |id| app.rdp_save_offer_answer(id, true)
+        });
+        remote.on_discard_password({
+            let app = self.clone();
+            move |id| app.rdp_save_offer_answer(id, false)
+        });
         remote.on_reconnect({
             let app = self.clone();
             move |id| app.rdp_start(id)
@@ -47,12 +66,19 @@ impl App {
         });
         remote.on_area({
             let app = self.clone();
-            move |width, height| {
+            move |id, width, height, panel| {
                 let Some(ui) = app.ui.upgrade() else { return };
-                if width > 0.0 && height > 0.0 {
-                    let window = ui.window().size();
+                if width <= 0.0 || height <= 0.0 {
+                    return;
+                }
+                let window = ui.window().size();
+                let window = (window.width, window.height);
+                app.rdp
+                    .with(id, |entry| entry.area = Some((width, height, window)));
+                // What a tab measures also serves the next tab, before that one is laid out.
+                if !panel {
                     app.rdp.area.set((width, height));
-                    app.rdp.area_window.set((window.width, window.height));
+                    app.rdp.area_window.set(window);
                 }
             }
         });
@@ -87,6 +113,23 @@ impl App {
         self.rdp.add(id, host, Purpose::Connect);
         self.select(self.tabs.row_count() as i32 - 1);
         self.rdp_start(id);
+    }
+
+    /// A workspace panel for the host: the pane and its flow, not started yet. The caller puts
+    /// the pane into its panel and calls [`Self::rdp_panel_start`], or drops it.
+    pub(crate) fn rdp_panel(&self, id: i32, host: &HostView) -> Option<DesktopPane> {
+        host.rdp.as_ref()?;
+        let hue = self.inv.hue(&host.id);
+        let pane = DesktopPane::embedded(id, host.display_name.clone(), hue, notifier(id));
+        self.rdp.add(id, host, Purpose::Connect);
+        Some(pane)
+    }
+
+    /// Start the flow of a panel once the panel was laid out, so the desktop is asked for in
+    /// the panel's size and not the window's.
+    pub(crate) fn rdp_panel_start(self: &Rc<Self>, id: i32) {
+        let app = self.clone();
+        slint::Timer::single_shot(PANEL_LAYOUT, move || app.rdp_start(id));
     }
 
     /// Begin the flow `id`, or begin it again ("Reconnect"). Without the helper nothing is
@@ -219,10 +262,19 @@ impl App {
 
     /// The desktop size to ask for: the picture area of the desktop view, or what it will be
     /// in this window when no desktop view was laid out yet.
-    fn rdp_desktop_size(&self, ui: &MainWindow) -> (u16, u16) {
+    fn rdp_desktop_size(&self, id: i32, ui: &MainWindow) -> (u16, u16) {
         let scale = ui.window().scale_factor();
-        let (mut width, mut height) = self.rdp.area.get();
         let window = ui.window().size();
+        // What this pane's own view measured wins while the window is as it was then.
+        let own = self
+            .rdp
+            .with(id, |entry| entry.area)
+            .flatten()
+            .filter(|(_, _, at)| *at == (window.width, window.height));
+        if let Some((width, height, _)) = own {
+            return desktop::desktop_size(width, height, scale);
+        }
+        let (mut width, mut height) = self.rdp.area.get();
         let stale = self.rdp.area_window.get() != (window.width, window.height);
         if stale || width <= 0.0 || height <= 0.0 {
             let window = window.to_logical(scale);
@@ -242,7 +294,7 @@ impl App {
         let Some(feed) = self.rdp_pane(id, |pane| pane.rdp_begin(attempt)) else {
             return;
         };
-        let (width, height) = self.rdp_desktop_size(&ui);
+        let (width, height) = self.rdp_desktop_size(id, &ui);
         // Runs on the session's reader thread: a picture goes into the pane's one slot, the
         // rest is queued for the UI thread.
         let sink: Sink<RdpEvent> = Arc::new(move |event| match event {
@@ -301,25 +353,16 @@ impl App {
             RdpEvent::Connected { security, .. } => {
                 let remembered = self.rdp.with(id, |entry| {
                     entry.security = Some(security);
-                    (entry.host_id.clone(), entry.remember.take())
+                    // Without NLA "connected" says nothing about the password: it stays in
+                    // memory until the user has seen the desktop and says to save it.
+                    let password = proves_password(security)
+                        .then(|| entry.remember.take())
+                        .flatten();
+                    (entry.host_id.clone(), password)
                 });
                 // The host accepted the password: only now is it saved, if that was asked for.
                 if let Some((host_id, Some(password))) = remembered {
-                    let backend = self.backend.clone();
-                    self.run(
-                        async move {
-                            let saved = backend.rdp_set_password(host_id.clone(), Some(password));
-                            (host_id, saved.await)
-                        },
-                        |app, (host_id, saved)| {
-                            if let Err(error) = saved {
-                                let note =
-                                    format!("The password was not saved. {}", friendly(&error));
-                                app.inv.set_host_error(&host_id, Some(note));
-                            }
-                            app.reload();
-                        },
-                    );
+                    self.rdp_save_password(host_id, password);
                 }
                 self.rdp_step(id, Event::Connected);
             }
@@ -329,6 +372,39 @@ impl App {
             }
             RdpEvent::Frame(_) => {}
         }
+    }
+
+    /// Save the password the user asked to remember, after the host accepted it or the user
+    /// confirmed that it signed them in.
+    fn rdp_save_password(self: &Rc<Self>, host_id: String, password: senvakara_app::Secret) {
+        let backend = self.backend.clone();
+        self.run(
+            async move {
+                let saved = backend.rdp_set_password(host_id.clone(), Some(password));
+                (host_id, saved.await)
+            },
+            |app, (host_id, saved)| {
+                if let Err(error) = saved {
+                    let note = format!("The password was not saved. {}", friendly(&error));
+                    app.inv.set_host_error(&host_id, Some(note));
+                }
+                app.reload();
+            },
+        );
+    }
+
+    /// The pane's "Save password" or "Do not save" on a host without NLA. Either way the
+    /// password leaves the flow; it is saved only while the session it opened still runs.
+    fn rdp_save_offer_answer(self: &Rc<Self>, id: i32, save: bool) {
+        let kept = self.rdp.with(id, |entry| {
+            let password = entry.remember.take();
+            let live = entry.flow.step == Step::Live;
+            (entry.host_id.clone(), password.filter(|_| save && live))
+        });
+        if let Some((host_id, Some(password))) = kept {
+            self.rdp_save_password(host_id, password);
+        }
+        self.rdp_settle(id);
     }
 
     /// Show where the flow `id` stands: in its pane, in the dialog, or (a check that failed)
@@ -351,9 +427,16 @@ impl App {
                 ),
                 _ => progress(&step, &entry.endpoint),
             };
-            (entry.flow.purpose, step, header, entry.host_id.clone())
+            let offer = step == Step::Live && entry.remember.is_some();
+            (
+                entry.flow.purpose,
+                step,
+                header,
+                entry.host_id.clone(),
+                offer,
+            )
         });
-        let Some((purpose, step, header, host_id)) = state else {
+        let Some((purpose, step, header, host_id, offer)) = state else {
             return;
         };
         match purpose {
@@ -366,6 +449,7 @@ impl App {
                     };
                     *pane.note.borrow_mut() = progress(&step, "the host");
                     *pane.detail.borrow_mut() = header;
+                    pane.save_offer.set(offer);
                 });
                 self.refresh(id);
             }
@@ -388,6 +472,12 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_nla_proves_a_password() {
+        assert!(proves_password(RdpSecurity::Nla));
+        assert!(!proves_password(RdpSecurity::Tls));
+    }
 
     #[test]
     fn the_pane_says_what_it_waits_for() {

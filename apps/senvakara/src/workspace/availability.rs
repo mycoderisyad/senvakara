@@ -77,6 +77,23 @@ pub fn blocked(spec: &Spec, hosts: &[HostView], devices: &[DeviceView]) -> Optio
                 connect: None,
             })
         }),
+        // Nothing is connected beforehand: the panel itself reads the certificate, asks for
+        // the password and says what went wrong.
+        Spec::Rdp { host_id } => match hosts.iter().find(|host| host.id == *host_id) {
+            None => Some(Blocked {
+                text: "This host was removed from Senvakara. Close the panel and add another."
+                    .into(),
+                connect: None,
+            }),
+            Some(host) if host.rdp.is_none() => Some(Blocked {
+                text: format!(
+                    "{} is no longer a Remote Desktop host. Close the panel and add another.",
+                    host.display_name
+                ),
+                connect: None,
+            }),
+            Some(_) => None,
+        },
         Spec::Mirror { route_id } | Spec::Logcat { route_id } => {
             let Some(device) = devices
                 .iter()

@@ -238,3 +238,29 @@ fn panels_beyond_the_layout_are_not_saved() {
     assert_eq!(layout, json!({"layout": "single", "slots": [0]}));
     assert_eq!(panels.len(), 1);
 }
+
+#[test]
+fn an_embedded_remote_desktop_panel_reads_back_and_stays_a_desktop_type() {
+    let spec = Spec::Rdp {
+        host_id: "host_r".into(),
+    };
+    let stored = panel_record(&spec);
+    // No new panel type: the database's list is unchanged.
+    assert_eq!(stored.panel_type, "desktop");
+    assert_eq!(parse_panel(&stored), spec);
+    // A desktop panel without a client, or with one this build does not know, is the X11 one.
+    for target in [
+        json!({"host_id": "host_r"}),
+        json!({"host_id": "host_r", "client": "x"}),
+    ] {
+        assert_eq!(
+            parse_panel(&panel("desktop", target)),
+            Spec::Desktop {
+                host_id: "host_r".into()
+            }
+        );
+    }
+    let gone = blocked(&spec, &[], &[]).unwrap();
+    assert!(gone.text.contains("removed"));
+    assert_eq!(gone.connect, None);
+}

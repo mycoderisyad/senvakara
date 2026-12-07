@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use senvakara_app::{CertInfo, Secret};
+use senvakara_app::{CertInfo, RdpSecurity, Secret};
 use slint::ComponentHandle;
 
 use crate::inventory::friendly;
@@ -88,6 +88,13 @@ impl App {
             Step::AskPassword { note, saved_failed } => {
                 dialog.set_note(note.as_str().into());
                 dialog.set_saved_failed(*saved_failed);
+                // Trusted without NLA (or not readable right now): "connected" will not prove
+                // the password, so the dialog says that saving waits for the user.
+                let nla = self
+                    .backend
+                    .rdp_trust(&entry.host_id)
+                    .is_ok_and(|trust| trust.security == Some(RdpSecurity::Nla));
+                dialog.set_confirm_save(!nla);
             }
             _ => {}
         }

@@ -14,7 +14,7 @@
 //! emptied when it is submitted or dismissed.
 //!
 //! Limits of the proof of concept: the desktop gets the size of the pane once and is scaled
-//! afterwards, not resized; no clipboard, sound or drives; tabs only, not workspace panels.
+//! afterwards, not resized; no clipboard, sound or drives.
 
 mod dialog;
 mod flow;
@@ -49,6 +49,9 @@ struct Entry {
     remember: Option<Secret>,
     /// How the running session is secured, for the pane's header.
     security: Option<RdpSecurity>,
+    /// The picture area this pane's view last reported, in logical pixels, and the window's
+    /// size at that moment.
+    area: Option<(f32, f32, (u32, u32))>,
 }
 
 impl Entry {
@@ -92,6 +95,7 @@ impl State {
             typed: None,
             remember: None,
             security: None,
+            area: None,
         });
     }
 

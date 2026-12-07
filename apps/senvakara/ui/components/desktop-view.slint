@@ -29,6 +29,9 @@ export struct DesktopData {
     rdp: bool,
     // What the empty picture says while the session is being set up; "" for the usual words.
     note: string,
+    // Embedded Remote Desktop without NLA: the host cannot say whether the password was right,
+    // so the user is asked to save it once the desktop shows that it was.
+    save-offer: bool,
 }
 
 export global Desktop {
@@ -45,9 +48,12 @@ export global Desktop {
     callback reconnect(id: int);
     // Embedded Remote Desktop: open the host in Remote Desktop Connection instead.
     callback open-external(id: int);
-    // The room a picture has in a tab, in logical pixels: the size a new Remote Desktop session
-    // asks for.
-    callback area(width: float, height: float);
+    // Embedded Remote Desktop without NLA: save the password that was typed, or drop it.
+    callback save-password(id: int);
+    callback discard-password(id: int);
+    // The room the picture of session `id` has, in logical pixels: the size a new Remote
+    // Desktop session asks for. `panel`: the view sits in a workspace panel, not a tab.
+    callback area(id: int, width: float, height: float, panel: bool);
 }
 
 export component DesktopView inherits Rectangle {
@@ -59,11 +65,8 @@ export component DesktopView inherits Rectangle {
     background: Theme.ground;
     forward-focus: keys;
 
-    // Only a tab's view counts: a workspace panel is smaller than the tab a session opens in.
     function report-area() {
-        if (!root.embedded) {
-            Desktop.area((area.width - 2 * Theme.space-2) / 1px, (area.height - 2 * Theme.space-2) / 1px);
-        }
+        Desktop.area(root.data.id, (area.width - 2 * Theme.space-2) / 1px, (area.height - 2 * Theme.space-2) / 1px, root.embedded);
     }
 
     init => {
@@ -165,6 +168,44 @@ export component DesktopView inherits Rectangle {
                 text: "Open in Remote Desktop Connection";
                 clicked => {
                     Desktop.open-external(root.data.id);
+                }
+            }
+        }
+
+        // A host without NLA starts a session with a wrong password too and shows its own
+        // sign-in screen, so the password is saved only when the user says it worked.
+        if root.data.save-offer: HorizontalLayout {
+            padding-left: Theme.space-4;
+            padding-right: Theme.space-4;
+            padding-bottom: Theme.space-2;
+            spacing: Theme.space-2;
+
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: "This host cannot confirm a password before the session starts. Save it only if the desktop signed you in.";
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+                wrap: word-wrap;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Save password";
+                    clicked => {
+                        Desktop.save-password(root.data.id);
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Do not save";
+                    clicked => {
+                        Desktop.discard-password(root.data.id);
+                    }
                 }
             }
         }

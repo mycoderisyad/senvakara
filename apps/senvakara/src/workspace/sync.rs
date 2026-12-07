@@ -62,6 +62,9 @@ impl App {
             });
             if placed == Some(true) {
                 self.pane_started(id);
+                if matches!(spec, Spec::Rdp { .. }) {
+                    self.rdp_panel_start(id);
+                }
             }
         }
         self.workspace_publish(tab);
@@ -140,6 +143,11 @@ impl App {
                     self.inv.hue(&host.id),
                     crate::notifier(id),
                 )))
+            }
+            // The flow is started once the pane sits in its panel (`workspace_sync`).
+            Spec::Rdp { host_id } => {
+                let host = self.inv.host(host_id)?;
+                self.rdp_panel(id, &host).map(Pane::Desktop)
             }
             Spec::Files { host_id } => Some(Pane::Files(crate::files::FilesPane::new(
                 id,

@@ -20,6 +20,7 @@ impl App {
                 ..
             }
             | Spec::Desktop { host_id }
+            | Spec::Rdp { host_id }
             | Spec::Files { host_id } => self.inv.hue(host_id),
             Spec::Terminal {
                 shell: Shell::Wsl(_),

@@ -34,6 +34,9 @@ export global RdpDialog {
     in property <string> note;
     // "password": the saved password was refused and can be forgotten.
     in property <bool> saved-failed;
+    // "password": the host was trusted without NLA, so it cannot say whether a password is
+    // right; saving it then needs the user's word after the desktop is on screen.
+    in property <bool> confirm-save;
 
     // "Trust and connect", "Replace and connect" and their forms without a connection.
     callback accept();
@@ -302,7 +305,7 @@ component PasswordDialog inherits DialogFrame {
     }
 
     if root.remember: Hint {
-        text: "Saved in Windows Credential Manager once the host has accepted it.";
+        text: RdpDialog.confirm-save ? "This host cannot confirm a password before the session starts. You are asked to save it once the desktop is on screen; nothing is saved before that." : "Saved in Windows Credential Manager once the host has accepted it.";
     }
 
     if RdpDialog.saved-failed: HorizontalLayout {
