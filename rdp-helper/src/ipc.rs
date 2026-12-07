@@ -155,7 +155,7 @@ impl EndCode {
                 "The host presented a different certificate than the trusted one."
             }
             Self::Downgrade => {
-                "The host was trusted with NLA but now offers TLS only, so the connection was refused."
+                "The host was trusted with NLA but now offers only weaker security, so the connection was refused."
             }
             Self::LegacySecurityOnly => {
                 "The host offers only Standard RDP Security, which is not encrypted with TLS."

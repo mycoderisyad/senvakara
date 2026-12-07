@@ -10,8 +10,12 @@ use tokio::task::JoinHandle;
 use super::*;
 use crate::tls::tests::{acceptor, identity, Identity, BOTH};
 
+/// PROTOCOL_RDP: Standard RDP Security, an empty set of flags.
+const PROTOCOL_RDP: u32 = 0;
 const SSL: u32 = 1;
 const HYBRID: u32 = 2;
+/// RDP_NEG_FAILURE code: the server only does Standard RDP Security.
+const SSL_NOT_ALLOWED_BY_SERVER: u32 = 2;
 
 /// TPKT + X.224 Connection Confirm + RDP_NEG_RSP selecting `protocol`.
 fn confirm(protocol: u32) -> Vec<u8> {
@@ -19,6 +23,12 @@ fn confirm(protocol: u32) -> Vec<u8> {
     out.extend_from_slice(&[0x02, 0x00, 0x08, 0x00]);
     out.extend_from_slice(&protocol.to_le_bytes());
     out
+}
+
+/// TPKT + X.224 Connection Confirm with no negotiation data at all, as old
+/// servers send it: it means Standard RDP Security.
+fn bare_confirm() -> Vec<u8> {
+    vec![0x03, 0x00, 0x00, 0x0B, 0x06, 0xD0, 0, 0, 0x12, 0x34, 0x00]
 }
 
 /// TPKT + X.224 Connection Confirm + RDP_NEG_FAILURE with `code`.
@@ -146,11 +156,74 @@ async fn a_host_trusted_with_nla_is_not_offered_tls_only() {
 #[tokio::test]
 async fn a_server_with_only_standard_rdp_security_is_refused() {
     let server = identity();
-    let (port, _seen) = fake_server(refusal(2), &server).await;
+    let (port, _seen) = fake_server(refusal(SSL_NOT_ALLOWED_BY_SERVER), &server).await;
     assert!(matches!(
         probe("127.0.0.1", port).await,
         Err(EndCode::LegacySecurityOnly)
     ));
+}
+
+/// Connects to a fake server answering with `reply` and returns the end code;
+/// asserts that no TLS handshake, and so no credential, went out.
+async fn connect_end(reply: Vec<u8>, expect_nla: bool) -> EndCode {
+    let server = identity();
+    let pin = crate::tls::fingerprint(&server.cert);
+    let (port, seen) = fake_server(reply, &server).await;
+    let password = Zeroizing::new("correct horse".to_owned());
+    let code = match connect(&request(port, pin, expect_nla), password).await {
+        Ok(_) => panic!("the connect must be refused"),
+        Err(code) => code,
+    };
+    assert!(seen.await.unwrap().tls_data.is_none());
+    code
+}
+
+#[tokio::test]
+async fn standard_rdp_security_selected_in_a_response_is_legacy_only() {
+    assert_eq!(
+        connect_end(confirm(PROTOCOL_RDP), false).await,
+        EndCode::LegacySecurityOnly
+    );
+}
+
+#[tokio::test]
+async fn a_confirm_without_negotiation_data_is_legacy_only() {
+    assert_eq!(
+        connect_end(bare_confirm(), false).await,
+        EndCode::LegacySecurityOnly
+    );
+}
+
+#[tokio::test]
+async fn a_probe_of_a_server_without_negotiation_data_is_legacy_only() {
+    let server = identity();
+    let (port, seen) = fake_server(bare_confirm(), &server).await;
+    assert!(matches!(
+        probe("127.0.0.1", port).await,
+        Err(EndCode::LegacySecurityOnly)
+    ));
+    assert!(seen.await.unwrap().tls_data.is_none());
+}
+
+#[tokio::test]
+async fn standard_rdp_security_for_a_host_trusted_with_nla_is_a_downgrade() {
+    assert_eq!(
+        connect_end(confirm(PROTOCOL_RDP), true).await,
+        EndCode::Downgrade
+    );
+}
+
+#[tokio::test]
+async fn a_confirm_without_negotiation_data_for_a_host_trusted_with_nla_is_a_downgrade() {
+    assert_eq!(connect_end(bare_confirm(), true).await, EndCode::Downgrade);
+}
+
+#[tokio::test]
+async fn only_standard_rdp_security_for_a_host_trusted_with_nla_is_a_downgrade() {
+    assert_eq!(
+        connect_end(refusal(SSL_NOT_ALLOWED_BY_SERVER), true).await,
+        EndCode::Downgrade
+    );
 }
 
 #[tokio::test]
@@ -190,4 +263,44 @@ fn only_tls_and_credssp_are_accepted_selections() {
         security_of(SecurityProtocol::RDSAAD),
         Err(EndCode::Protocol)
     );
+}
+
+#[test]
+fn anything_weaker_than_nla_is_a_downgrade_for_a_host_trusted_with_nla() {
+    let rdp = SecurityProtocol::empty();
+    assert_eq!(selection_refusal(SecurityProtocol::HYBRID, true), None);
+    assert_eq!(
+        selection_refusal(SecurityProtocol::SSL, true),
+        Some(EndCode::Downgrade)
+    );
+    assert_eq!(selection_refusal(rdp, true), Some(EndCode::Downgrade));
+    assert_eq!(
+        selection_refusal(SecurityProtocol::RDSAAD, true),
+        Some(EndCode::Downgrade)
+    );
+    assert_eq!(selection_refusal(SecurityProtocol::HYBRID, false), None);
+    assert_eq!(selection_refusal(SecurityProtocol::SSL, false), None);
+    assert_eq!(
+        selection_refusal(rdp, false),
+        Some(EndCode::LegacySecurityOnly)
+    );
+}
+
+#[test]
+fn only_a_decoded_response_is_judged_before_the_connector() {
+    assert_eq!(
+        confirm_refusal(&confirm(PROTOCOL_RDP), false),
+        Some(EndCode::LegacySecurityOnly)
+    );
+    assert_eq!(
+        confirm_refusal(&bare_confirm(), false),
+        Some(EndCode::LegacySecurityOnly)
+    );
+    assert_eq!(confirm_refusal(&confirm(HYBRID), true), None);
+    // A failure and a frame that does not decode are the connector's to judge.
+    assert_eq!(
+        confirm_refusal(&refusal(SSL_NOT_ALLOWED_BY_SERVER), true),
+        None
+    );
+    assert_eq!(confirm_refusal(&[0x03, 0x00], false), None);
 }

@@ -2,6 +2,10 @@
 //! input, and whole frames back to the app.
 //!
 //! No virtual channel is joined (no clipboard, drive, smart card or audio).
+//! Input goes as fast-path only when the server advertised it, otherwise as
+//! slow-path ([`crate::input_path`]); the choice is made again after every
+//! reactivation.
+//!
 //! A frame goes to the app at most every [`limits::FRAME_INTERVAL`], only while
 //! the app says the session is visible, only when the image changed, and never
 //! while the previous frame is still being written. Auto-reconnect cookies are
@@ -22,6 +26,7 @@ use tokio::sync::mpsc;
 use tokio::time::{sleep_until, timeout, Instant};
 
 use crate::connect::{Established, Stream};
+use crate::input_path::{self, InputPath};
 use crate::ipc::{self, Command, EndCode};
 use crate::keymap::{self, Pointer};
 use crate::limits;
@@ -32,6 +37,8 @@ struct Session {
     stage: ActiveStage,
     image: DecodedImage,
     input: Database,
+    /// Fast-path or slow-path, from the server's latest Input Capability Set.
+    input_path: InputPath,
     pointer: Pointer,
     io_channel_id: u16,
     user_channel_id: u16,
@@ -66,6 +73,7 @@ pub async fn run(
         share_id,
         static_channels,
         desktop_size,
+        input_flags,
         enable_server_pointer,
         pointer_software_rendering,
         refresh_rect_support,
@@ -95,6 +103,7 @@ pub async fn run(
         stage,
         image,
         input: Database::new(),
+        input_path: InputPath::for_server(input_flags),
         pointer: Pointer::default(),
         io_channel_id,
         user_channel_id,
@@ -210,9 +219,7 @@ impl Session {
         if events.is_empty() {
             return Ok(());
         }
-        let outputs = self
-            .stage
-            .process_fastpath_input(&mut self.image, events)
+        let outputs = input_path::encode(&mut self.stage, &mut self.image, self.input_path, events)
             .map_err(|_| EndCode::Protocol)?;
         self.outputs(framed, outputs).await
     }
@@ -291,6 +298,7 @@ impl Session {
                     ConnectionActivationState::Finalized {
                         desktop_size,
                         share_id,
+                        input_flags,
                         static_channel_chunk_size,
                         enable_server_pointer,
                         pointer_software_rendering,
@@ -298,25 +306,34 @@ impl Session {
                         suppress_output_support,
                         ..
                     } => {
-                        return Ok((
-                            desktop_size,
+                        return Ok(Reactivated {
+                            size: desktop_size,
                             share_id,
-                            static_channel_chunk_size,
-                            enable_server_pointer,
-                            pointer_software_rendering,
-                            refresh_rect_support,
-                            suppress_output_support,
-                        ))
+                            input_path: InputPath::for_server(input_flags),
+                            chunk: static_channel_chunk_size,
+                            server_pointer: enable_server_pointer,
+                            software_pointer: pointer_software_rendering,
+                            refresh: refresh_rect_support,
+                            suppress: suppress_output_support,
+                        })
                     }
                     ConnectionActivationState::Redirected { .. } => return Err(EndCode::Redirect),
                     _ => {}
                 }
             }
         };
-        let (size, share_id, chunk, server_pointer, software_pointer, refresh, suppress) =
-            timeout(limits::FINALIZE, job)
-                .await
-                .map_err(|_| EndCode::Timeout)??;
+        let Reactivated {
+            size,
+            share_id,
+            input_path,
+            chunk,
+            server_pointer,
+            software_pointer,
+            refresh,
+            suppress,
+        } = timeout(limits::FINALIZE, job)
+            .await
+            .map_err(|_| EndCode::Timeout)??;
         if !limits::desktop_fits(size.width, size.height) {
             return Err(EndCode::TooLarge);
         }
@@ -332,6 +349,7 @@ impl Session {
             return Err(EndCode::Protocol);
         }
         self.image = DecodedImage::new(PixelFormat::RgbA32, size.width, size.height);
+        self.input_path = input_path;
         self.refresh_rect_support = refresh;
         self.suppress_output_support = suppress;
         self.dirty = true;
@@ -344,7 +362,9 @@ impl Session {
         let attempt = async {
             let events = self.input.release_all();
             if !events.is_empty() {
-                if let Ok(outputs) = self.stage.process_fastpath_input(&mut self.image, &events) {
+                let encoded =
+                    input_path::encode(&mut self.stage, &mut self.image, self.input_path, &events);
+                if let Ok(outputs) = encoded {
                     for output in outputs {
                         if let ActiveStageOutput::ResponseFrame(bytes) = output {
                             write(framed, &bytes).await?;
@@ -386,6 +406,18 @@ impl Session {
         let _ = timeout(limits::SHUTDOWN, attempt).await;
         EndCode::Closed
     }
+}
+
+/// What a deactivation-reactivation sequence negotiated anew.
+struct Reactivated {
+    size: ironrdp_connector::DesktopSize,
+    share_id: u32,
+    input_path: InputPath,
+    chunk: usize,
+    server_pointer: bool,
+    software_pointer: bool,
+    refresh: bool,
+    suppress: bool,
 }
 
 /// One write to the server, limited to [`limits::WRITE`].

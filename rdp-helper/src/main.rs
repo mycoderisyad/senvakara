@@ -11,6 +11,7 @@
 //! nowhere. stderr carries only short fixed lines without any data.
 
 mod connect;
+mod input_path;
 mod ipc;
 mod keymap;
 mod limits;

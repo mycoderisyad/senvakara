@@ -157,7 +157,7 @@ impl RdpEnd {
                 "The host presented a different certificate than the one you accepted. Do not connect unless you know why it changed; then check the new certificate and trust it."
             }
             Self::Downgrade => {
-                "The host was trusted with Network Level Authentication but now offers only TLS, so the connection was refused. Check the host's Remote Desktop settings."
+                "The host was trusted with Network Level Authentication but now offers only weaker security, so the connection was refused. Check the host's Remote Desktop settings."
             }
             Self::LegacySecurityOnly => {
                 "The host offers only Standard RDP Security without TLS, which Senvakara does not use. Turn on TLS or NLA on the host, or open it in Remote Desktop Connection."

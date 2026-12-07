@@ -20,15 +20,16 @@ use ironrdp_connector::sspi::generator::NetworkRequest;
 use ironrdp_connector::{
     BitmapConfig, ClientConnector, ClientConnectorState, ConnectionOutcome, ConnectionResult,
     ConnectorError, ConnectorErrorExt, ConnectorErrorKind, ConnectorResult, Credentials,
-    DesktopSize, ServerName,
+    DesktopSize, Sequence, ServerName,
 };
-use ironrdp_pdu::gcc;
-use ironrdp_pdu::nego::{FailureCode, SecurityProtocol};
+use ironrdp_pdu::nego::{ConnectionConfirm, FailureCode, SecurityProtocol};
 use ironrdp_pdu::rdp::capability_sets::{
     client_codecs_capabilities, MajorPlatformType, RailSupportLevel,
 };
 use ironrdp_pdu::rdp::client_info::PerformanceFlags;
-use ironrdp_tokio::{NetworkClient, ShouldUpgrade, TokioFramed};
+use ironrdp_pdu::x224::X224;
+use ironrdp_pdu::{gcc, WriteBuf};
+use ironrdp_tokio::{FramedWrite, NetworkClient, ShouldUpgrade, TokioFramed};
 use tokio::net::TcpStream;
 use tokio::time::Instant;
 use tokio_rustls::client::TlsStream;
@@ -160,9 +161,7 @@ async fn negotiate(
     let client_addr = tcp.local_addr().map_err(|_| EndCode::Unreachable)?;
     let mut connector = ClientConnector::new(config(request, String::new()), client_addr);
     let mut framed = TokioFramed::new(tcp);
-    let upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut connector)
-        .await
-        .map_err(|error| connector_end(&error, request))?;
+    let upgrade = begin(&mut framed, &mut connector, request).await?;
     let selected = match connector.state {
         ClientConnectorState::EnhancedSecurityUpgrade { selected_protocol } => selected_protocol,
         _ => return Err(EndCode::Protocol),
@@ -176,6 +175,73 @@ async fn negotiate(
         return Err(EndCode::Protocol);
     }
     Ok((tcp, connector, upgrade, security))
+}
+
+/// Drives the connector up to the security upgrade, as
+/// `ironrdp_tokio::connect_begin` does, but looks at the server's X.224
+/// Connection Confirm before the connector does. IronRDP refuses a selected
+/// protocol the helper did not offer with a bare text reason, which cannot
+/// tell Standard RDP Security apart from any other answer.
+async fn begin(
+    framed: &mut TokioFramed<TcpStream>,
+    connector: &mut ClientConnector,
+    request: Option<&ConnectRequest>,
+) -> Result<ShouldUpgrade, EndCode> {
+    let expect_nla = request.is_some_and(|r| r.expect_nla);
+    let mut buf = WriteBuf::new();
+    while !connector.should_perform_security_upgrade() {
+        buf.clear();
+        let written = match connector.next_pdu_hint() {
+            Some(hint) => {
+                let pdu = framed
+                    .read_by_hint(hint)
+                    .await
+                    .map_err(|error| io_end(&error, EndCode::Protocol))?;
+                let confirm = matches!(
+                    connector.state,
+                    ClientConnectorState::ConnectionInitiationWaitConfirm { .. }
+                );
+                if let Some(code) = confirm.then(|| confirm_refusal(&pdu, expect_nla)).flatten() {
+                    return Err(code);
+                }
+                connector.step(&pdu, framed.last_read_at(), &mut buf)
+            }
+            None => connector.step_no_input(&mut buf),
+        }
+        .map_err(|error| connector_end(&error, request))?;
+        if let Some(size) = written.size() {
+            framed
+                .write_all(&buf[..size])
+                .await
+                .map_err(|error| io_end(&error, EndCode::Protocol))?;
+        }
+    }
+    // The loop only ends once the connector waits for the upgrade.
+    Ok(ironrdp_tokio::skip_connect_begin(connector))
+}
+
+/// The refusal of an X.224 Connection Confirm, if it must be refused. A
+/// confirm without negotiation data decodes as a response selecting
+/// PROTOCOL_RDP, which is what such a confirm means. A frame that does not
+/// decode, and an RDP_NEG_FAILURE, are left to the connector.
+fn confirm_refusal(pdu: &[u8], expect_nla: bool) -> Option<EndCode> {
+    match ironrdp_pdu::decode::<X224<ConnectionConfirm>>(pdu) {
+        Ok(X224(ConnectionConfirm::Response { protocol, .. })) => {
+            selection_refusal(protocol, expect_nla)
+        }
+        _ => None,
+    }
+}
+
+/// The refusal of a protocol the server selected. For a host trusted with NLA
+/// anything but CredSSP is a downgrade, Standard RDP Security included.
+fn selection_refusal(selected: SecurityProtocol, expect_nla: bool) -> Option<EndCode> {
+    match security_of(selected) {
+        Ok(Security::Nla) => None,
+        _ if expect_nla => Some(EndCode::Downgrade),
+        Ok(Security::Tls) => None,
+        Err(code) => Some(code),
+    }
 }
 
 /// The security a selected protocol means, or the refusal.
@@ -268,14 +334,19 @@ fn connector_end(error: &ConnectorError, request: Option<&ConnectRequest>) -> En
     let expect_nla = request.is_some_and(|r| r.expect_nla);
     match error.kind() {
         ConnectorErrorKind::Credssp(_) | ConnectorErrorKind::AccessDenied => EndCode::AuthFailed,
+        // For a host trusted with NLA, a server that can only do less is a
+        // downgrade, whatever it can do instead.
         ConnectorErrorKind::Negotiation(failure) => match failure.code() {
+            FailureCode::SSL_NOT_ALLOWED_BY_SERVER | FailureCode::SSL_REQUIRED_BY_SERVER
+                if expect_nla =>
+            {
+                EndCode::Downgrade
+            }
             FailureCode::SSL_NOT_ALLOWED_BY_SERVER => EndCode::LegacySecurityOnly,
-            FailureCode::SSL_REQUIRED_BY_SERVER if expect_nla => EndCode::Downgrade,
             _ => EndCode::Protocol,
         },
-        // IronRDP refuses a selected protocol it did not offer with a reason;
-        // for a host trusted with NLA that is the server trying TLS only.
-        ConnectorErrorKind::Reason(_) if expect_nla => EndCode::Downgrade,
+        // A selected protocol that was not offered never gets this far:
+        // `confirm_refusal` decides it from the confirm itself.
         _ => match find_io(error) {
             Some(io_error) => io_end(io_error, EndCode::Protocol),
             None => EndCode::Protocol,

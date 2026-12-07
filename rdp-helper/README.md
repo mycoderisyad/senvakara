@@ -112,8 +112,8 @@ End codes:
 | 0    | closed               | the app sent Close or closed stdin |
 | 1    | not_trusted          | no usable pin for this host |
 | 2    | cert_changed         | the host presented another certificate than the pinned one |
-| 3    | downgrade            | trusted with NLA, now TLS only |
-| 4    | legacy_security_only | the host offers only Standard RDP Security |
+| 3    | downgrade            | trusted with NLA, now anything weaker: TLS only or Standard RDP Security |
+| 4    | legacy_security_only | the host offers only Standard RDP Security (not trusted with NLA) |
 | 5    | auth_failed          | CredSSP refused the user name or password |
 | 6    | unreachable          | TCP connect failed, was refused or timed out |
 | 7    | timeout              | the negotiation, TLS or the RDP sequence took too long |
@@ -129,9 +129,18 @@ job ends with an `Ended` message the app can match.
 
 - TLS always. NLA (CredSSP) when the server selects HYBRID or HYBRID_EX; TLS
   only (SSL) is accepted because the certificate is pinned. Standard RDP
-  Security is never offered and is refused when selected. With `expect_nla`
-  the helper offers only HYBRID | HYBRID_EX, and a server that answers with TLS
-  only is refused as a downgrade.
+  Security is never offered and is refused when selected: an RDP_NEG_FAILURE
+  `SSL_NOT_ALLOWED_BY_SERVER`, an RDP_NEG_RSP selecting PROTOCOL_RDP and an
+  X.224 Connection Confirm without negotiation data all end with
+  `legacy_security_only`. The helper reads the confirm itself before IronRDP
+  does, because IronRDP refuses a protocol it did not offer only with a text
+  reason. With `expect_nla` the helper offers only HYBRID | HYBRID_EX, and a
+  server that answers with anything weaker (TLS only or Standard RDP Security)
+  is refused as a downgrade.
+- Input goes as fast-path only when the server's Input Capability Set has
+  `INPUT_FLAG_FASTPATH_INPUT` or `INPUT_FLAG_FASTPATH_INPUT2`; otherwise as a
+  slow-path Input PDU in a Share Data PDU, encoded by IronRDP with the session's
+  channel and share ids. The choice is made again after every reactivation.
 - The X.224 request carries no user name (no `mstshash` cookie). Bytes the
   server sends ahead of the TLS handshake are refused.
 - The certificate is pinned inside the TLS handshake by our own verifier
@@ -163,7 +172,13 @@ job ends with an `Ended` message the app can match.
   loop, frames, input, reactivation and graceful shutdown have only been
   compiled, not run against a server. The probe was tried against the test
   host 10.30.30.3:3389, which was unreachable from the build machine.
-- Fast-path input is sent without checking that the server advertised it.
+- The fast-path or slow-path choice and the slow-path frames are tested only
+  against IronRDP's own decoders, never against a server. The Unicode, mouse X
+  and relative mouse flags of the Input Capability Set are not checked yet:
+  non-ASCII characters go as Unicode events even to a server that did not set
+  `INPUT_FLAG_UNICODE`.
+- The Standard RDP Security answers are tested against a fake server sending
+  the bytes from MS-RDPBCGR, not against a real old server.
 - Copies of the password made inside IronRDP and sspi (the connector's
   configuration, the CredSSP identity, the Client Info PDU) are plain
   `String`s freed without being wiped; the helper cannot reach them. The
