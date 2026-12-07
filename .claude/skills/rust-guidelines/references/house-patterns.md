@@ -274,8 +274,9 @@ pub fn address_problem(address: &str) -> Option<&'static str> { .. }
 
 ## 6. Backend API shape (`crates/app`)
 
-`crates/app/src/lib.rs` is a list of thin methods on `App`, grouped by a banner comment per area;
-the work is a module function that takes `&Arc<App>` first.
+`crates/app/src/api/` holds thin methods on `App`, one file per area (`api/hosts.rs`,
+`api/android.rs`, `api/workflows.rs`); the work is a module function that takes `&Arc<App>` first.
+`lib.rs` keeps the crate docs, the `mod` list, the re-exports and `App` itself.
 
 ```rust
 /// Read the host key the server presents, without authenticating.

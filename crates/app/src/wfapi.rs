@@ -1,8 +1,8 @@
 //! Workflow runs with typed events (ADR-036): the `App` methods of the run
 //! engine that are new with it, preflight (WF-PROD-23) and the risk of a run
 //! (WF-PROD-24). The older `workflow_run` and `workflow_remove`, which
-//! report [`crate::FlowEvent`]s, stay in `lib.rs`; reading old runs is in
-//! `wfhistory.rs`.
+//! report [`crate::FlowEvent`]s, are in `api/workflows.rs`; reading old runs
+//! is in `wfhistory.rs`.
 
 use crate::sink::Sink;
 use crate::state::{db_err, CmdResult};
