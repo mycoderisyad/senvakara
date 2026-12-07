@@ -334,3 +334,112 @@ fn a_moved_sshd_moves_every_endpoint_on_its_old_port_and_keeps_the_key() {
     assert_eq!(db.move_ssh_port(&h.id, 22, 2022).unwrap(), 0);
     assert!(db.move_ssh_port(&h.id, 2222, 0).is_err());
 }
+
+const PIN_A: &str = "SHA256:41:7C:77:63:C4:E3:20:A6:B7:47:B3:CB:0C:6D:22:F9:37:41:B2:9A:32:B4:85:94:B8:EB:4C:14:4F:E6:D7:29";
+const PIN_B: &str = "SHA256:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF";
+
+#[test]
+fn a_remote_desktop_pin_is_only_replaced_by_a_caller_that_names_it() {
+    let mut db = Db::open_in_memory().unwrap();
+    let h = db.create_host(&rdp_input("192.0.2.30")).unwrap();
+    let rdp = h.rdp.unwrap();
+    assert_eq!((rdp.cert_fingerprint, rdp.cert_security), (None, None));
+    assert_eq!(rdp.password_ref, None);
+
+    assert!(db
+        .pin_rdp_cert(&h.id, None, PIN_A, RdpSecurity::Nla)
+        .unwrap());
+    let rdp = db.get_host(&h.id).unwrap().rdp.unwrap();
+    assert_eq!(rdp.cert_fingerprint.as_deref(), Some(PIN_A));
+    assert_eq!(rdp.cert_security, Some(RdpSecurity::Nla));
+    // The trust state of mstsc hosts is untouched.
+    assert_eq!(db.get_host(&h.id).unwrap().trust_state, "external");
+
+    // A caller that does not name the stored pin changes nothing.
+    assert!(!db
+        .pin_rdp_cert(&h.id, None, PIN_B, RdpSecurity::Tls)
+        .unwrap());
+    assert!(!db
+        .pin_rdp_cert(&h.id, Some(PIN_B), PIN_B, RdpSecurity::Tls)
+        .unwrap());
+    let rdp = db.get_host(&h.id).unwrap().rdp.unwrap();
+    assert_eq!(rdp.cert_fingerprint.as_deref(), Some(PIN_A));
+    assert_eq!(rdp.cert_security, Some(RdpSecurity::Nla));
+    // Naming it replaces it.
+    assert!(db
+        .pin_rdp_cert(&h.id, Some(PIN_A), PIN_B, RdpSecurity::Tls)
+        .unwrap());
+    let rdp = db.get_host(&h.id).unwrap().rdp.unwrap();
+    assert_eq!(rdp.cert_fingerprint.as_deref(), Some(PIN_B));
+    assert_eq!(rdp.cert_security, Some(RdpSecurity::Tls));
+
+    db.clear_rdp_cert(&h.id).unwrap();
+    let rdp = db.get_host(&h.id).unwrap().rdp.unwrap();
+    assert_eq!((rdp.cert_fingerprint, rdp.cert_security), (None, None));
+}
+
+#[test]
+fn a_bad_fingerprint_or_a_host_that_is_not_remote_desktop_is_refused() {
+    let mut db = Db::open_in_memory().unwrap();
+    let r = db.create_host(&rdp_input("192.0.2.30")).unwrap();
+    let ssh = db.create_host(&input("192.0.2.10")).unwrap();
+    for bad in [
+        "",
+        "SHA256:AB",
+        &PIN_A.to_lowercase(),
+        &PIN_A.replace("SHA256:", "MD5:"),
+        &format!("{PIN_A}:00"),
+    ] {
+        assert!(
+            db.pin_rdp_cert(&r.id, None, bad, RdpSecurity::Nla).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(db
+        .pin_rdp_cert(&ssh.id, None, PIN_A, RdpSecurity::Nla)
+        .is_err());
+    assert!(db
+        .pin_rdp_cert("host-missing", None, PIN_A, RdpSecurity::Nla)
+        .is_err());
+    assert!(db.clear_rdp_cert(&ssh.id).is_err());
+    assert!(db.set_rdp_password_ref(&ssh.id, Some("secret-x")).is_err());
+    assert_eq!(RdpSecurity::parse("nla"), Some(RdpSecurity::Nla));
+    assert_eq!(RdpSecurity::parse("TLS"), None);
+}
+
+#[test]
+fn moving_a_remote_desktop_host_drops_its_pin_but_keeps_its_saved_password() {
+    let mut db = Db::open_in_memory().unwrap();
+    let h = db.create_host(&rdp_input("192.0.2.30")).unwrap();
+    db.pin_rdp_cert(&h.id, None, PIN_A, RdpSecurity::Nla)
+        .unwrap();
+    db.set_rdp_password_ref(&h.id, Some("secret-rdp")).unwrap();
+
+    // A rename keeps the pin.
+    let renamed = HostUpsert {
+        display_name: "Desk".into(),
+        ..rdp_input("192.0.2.30")
+    };
+    let rdp = db.update_host(&h.id, &renamed).unwrap().rdp.unwrap();
+    assert_eq!(rdp.cert_fingerprint.as_deref(), Some(PIN_A));
+
+    // Another port or address drops it.
+    let other_port = HostUpsert {
+        port: 3390,
+        ..rdp_input("192.0.2.30")
+    };
+    let rdp = db.update_host(&h.id, &other_port).unwrap().rdp.unwrap();
+    assert_eq!((rdp.cert_fingerprint, rdp.cert_security), (None, None));
+    assert_eq!(rdp.password_ref.as_deref(), Some("secret-rdp"));
+
+    db.pin_rdp_cert(&h.id, None, PIN_A, RdpSecurity::Tls)
+        .unwrap();
+    let rdp = db
+        .update_host(&h.id, &rdp_input("192.0.2.31"))
+        .unwrap()
+        .rdp
+        .unwrap();
+    assert_eq!(rdp.cert_fingerprint, None);
+    db.set_rdp_password_ref(&h.id, None).unwrap();
+    assert_eq!(db.get_host(&h.id).unwrap().rdp.unwrap().password_ref, None);
+}

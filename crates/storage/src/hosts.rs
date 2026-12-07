@@ -5,11 +5,13 @@
 //! A host is opened over SSH or, since schema v5, with Windows Remote Desktop
 //! (ADR-026). Secrets are referenced from the OS store, never stored here.
 
+mod rdp;
 mod upsert;
 
 #[cfg(test)]
 mod tests;
 
+pub use rdp::{is_rdp_fingerprint, RdpSecurity};
 pub use upsert::{
     HostUpsert, Protocol, SshAuth, MAX_GROUP_LEN, MAX_SNIPPET_LEN, MAX_TAGS, MAX_TAG_LEN,
 };
@@ -44,6 +46,18 @@ pub struct RdpEndpoint {
     pub username: String,
     /// The `TERMSRV/<address>` entry written to the OS store, if any.
     pub credential_target: Option<String>,
+    /// Pinned leaf-certificate fingerprint of the embedded client (ADR-041).
+    /// `None` until the user accepts one; cleared when the address or port
+    /// changes.
+    #[serde(default)]
+    pub cert_fingerprint: Option<String>,
+    /// How the host was secured when its certificate was accepted.
+    #[serde(default)]
+    pub cert_security: Option<RdpSecurity>,
+    /// Opaque credential-store reference of the embedded client's saved
+    /// password, if any. Not the `TERMSRV/` entry `mstsc.exe` reads.
+    #[serde(default)]
+    pub password_ref: Option<String>,
 }
 
 /// An alternative address of the same host reached through a VPN the user
@@ -86,14 +100,16 @@ pub struct HostRecord {
 }
 
 /// Trust state of a Remote Desktop host: `mstsc.exe` checks the server
-/// certificate itself, so Senvakara pins nothing.
+/// certificate itself. The embedded client (ADR-041) keeps its own pin in
+/// `rdp_settings.cert_fingerprint` and does not use this state.
 const RDP_TRUST: &str = "external";
 
 const SELECT: &str = "
 SELECT h.id, h.display_name, h.os_family, h.is_local, h.trust_state, h.created_at, h.updated_at,
        h.last_seen_at, e.id, e.address, e.port, e.fingerprint, s.username, s.private_key_path,
        s.passphrase_ref, h.capabilities_json, h.protocol, h.group_name, s.auth_method, s.key_id,
-       s.password_ref, s.startup_snippet, r.address, r.port, r.username, r.credential_target
+       s.password_ref, s.startup_snippet, r.address, r.port, r.username, r.credential_target,
+       r.cert_fingerprint, r.cert_security, r.password_ref
 FROM hosts h
 LEFT JOIN host_endpoints e ON e.host_id = h.id AND e.transport = 'ssh'
 LEFT JOIN ssh_settings s ON s.endpoint_id = e.id
@@ -130,6 +146,12 @@ fn map_row(r: &Row<'_>) -> rusqlite::Result<HostRecord> {
             port: r.get(23)?,
             username: r.get(24)?,
             credential_target: r.get(25)?,
+            cert_fingerprint: r.get(26)?,
+            cert_security: r
+                .get::<_, Option<String>>(27)?
+                .as_deref()
+                .and_then(RdpSecurity::parse),
+            password_ref: r.get(28)?,
         }),
     };
     Ok(HostRecord {
@@ -390,10 +412,23 @@ impl Db {
                 )?;
             }
             Protocol::Rdp => {
+                let moved = current
+                    .rdp
+                    .as_ref()
+                    .is_none_or(|rdp| rdp.address != v.address || rdp.port != v.port);
                 tx.execute(
                     "UPDATE rdp_settings SET address=?2, port=?3, username=?4 WHERE host_id=?1",
                     params![id, v.address, v.port, v.username],
                 )?;
+                if moved {
+                    // Another server may answer at the new address: the
+                    // embedded client must ask the user to trust it again.
+                    tx.execute(
+                        "UPDATE rdp_settings SET cert_fingerprint=NULL, cert_security=NULL
+                         WHERE host_id=?1",
+                        [id],
+                    )?;
+                }
             }
         }
         write_tags(&tx, id, &v.tags)?;

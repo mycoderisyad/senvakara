@@ -23,6 +23,7 @@ mod palette;
 mod pane;
 mod platform;
 mod present;
+mod rdp;
 mod run;
 mod settings;
 mod state;
@@ -78,6 +79,7 @@ fn main() -> anyhow::Result<()> {
         settings: settings::State::default(),
         palette: palette::State::default(),
         launcher: launcher::State::default(),
+        rdp: rdp::State::default(),
         ui: ui.as_weak(),
         tabs: Rc::new(VecModel::default()),
         sessions: RefCell::new(Vec::new()),
@@ -143,6 +145,7 @@ fn main() -> anyhow::Result<()> {
     input::wire_mirror(&screen, &app);
     let remote = ui.global::<Desktop>();
     input::wire_desktop(&remote, &app);
+    app.init_rdp(&ui);
     let log = ui.global::<Logcat>();
     input::wire_logcat(&log, &app);
 

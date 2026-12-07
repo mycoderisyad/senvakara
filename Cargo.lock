@@ -5327,6 +5327,7 @@ dependencies = [
  "uuid",
  "vnc-rs",
  "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 //! The host side of Home's state: lookups over the host list and the card built for each host.
 
-use senvakara_app::{HostView, Protocol};
+use senvakara_app::{HostView, Protocol, RdpTrust};
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::{Action, HostItem, KeyValue, PathItem, VpnHint};
@@ -32,8 +32,10 @@ pub fn host_subtitle(protocol: Protocol, username: &str) -> String {
 }
 
 /// The card of a Remote Desktop host: (subtitle, actions, details). It is opened in
-/// Windows' own client, so it has no connection state, terminal, files or host key.
-fn rdp_card(host: &HostView) -> (String, Vec<Action>, Vec<KeyValue>) {
+/// Windows' own client (the first action, as before) or inside a tab by the embedded client
+/// (ADR-041), so it has no connection state, terminal, files or host key. `trust` is what the
+/// embedded client has stored for it.
+fn rdp_card(host: &HostView, trust: Option<&RdpTrust>) -> (String, Vec<Action>, Vec<KeyValue>) {
     let rdp = host.rdp.as_ref();
     let username = rdp.map(|rdp| rdp.username.as_str()).unwrap_or("");
     let mut details = Vec::new();
@@ -56,14 +58,55 @@ fn rdp_card(host: &HostView) -> (String, Vec<Action>, Vec<KeyValue>) {
             false,
         ));
     }
-    let actions = vec![
+    let pinned = trust.and_then(|trust| trust.fingerprint.as_deref());
+    match pinned {
+        Some(fingerprint) => {
+            details.push(fact(
+                "Certificate",
+                crate::rdp::fingerprint_groups(fingerprint, 4),
+                true,
+            ));
+            if let Some(security) = trust.and_then(|trust| trust.security) {
+                details.push(fact(
+                    "Security",
+                    crate::rdp::security_label(security),
+                    false,
+                ));
+            }
+        }
+        None => details.push(fact(
+            "Certificate",
+            "Not trusted yet: Open here shows it and asks first",
+            false,
+        )),
+    }
+    details.push(fact(
+        "Open here",
+        if trust.is_some_and(|trust| trust.has_saved_password) {
+            "Password saved for the embedded client"
+        } else {
+            "Asks for the password"
+        },
+        false,
+    ));
+    let mut actions = vec![
         action("rdp", "Open in Remote Desktop"),
+        action("rdp-here", "Open here"),
+        action("rdp-cert", "Check certificate"),
+    ];
+    if pinned.is_some() {
+        actions.push(action("rdp-forget-cert", "Forget certificate"));
+    }
+    if trust.is_some_and(|trust| trust.has_saved_password) {
+        actions.push(action("rdp-forget-password", "Forget saved password"));
+    }
+    actions.extend([
         action("edit", "Edit"),
         Action {
             danger: true,
             ..action("remove", "Remove host")
         },
-    ];
+    ]);
     (host_subtitle(Protocol::Rdp, username), actions, details)
 }
 
@@ -90,6 +133,16 @@ impl State {
             .iter()
             .map(|host| self.host_item(host))
             .collect()
+    }
+
+    /// Put a failure on a host's card and in its inspector, or clear it (`None`). The caller
+    /// redraws Home.
+    pub fn set_host_error(&self, host_id: &str, error: Option<String>) {
+        let mut errors = self.errors.borrow_mut();
+        match error {
+            Some(error) => errors.insert(host_id.to_string(), error),
+            None => errors.remove(host_id),
+        };
     }
 
     /// A host, as the backend last reported it.
@@ -168,7 +221,8 @@ impl State {
                 true,
             ));
         } else if host.protocol == Protocol::Rdp {
-            (subtitle, actions, details) = rdp_card(host);
+            let trust = self.rdp_trust.borrow();
+            (subtitle, actions, details) = rdp_card(host, trust.get(&host.id));
             tone = if error.is_empty() {
                 "idle"
             } else {

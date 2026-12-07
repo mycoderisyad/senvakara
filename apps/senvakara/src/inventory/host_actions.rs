@@ -125,6 +125,10 @@ impl App {
                     },
                 );
             }
+            "rdp-here" => self.rdp_open_here(&host),
+            "rdp-cert" => self.rdp_check(&host),
+            "rdp-forget-cert" => self.rdp_forget_cert(&host),
+            "rdp-forget-password" => self.rdp_forget_password(&host),
             "files" if host.connected => self.open_files(crate::files::Source::Host(host.id)),
             "desktop" => self.open_desktop(&host),
             "edit" if !host.is_local => {

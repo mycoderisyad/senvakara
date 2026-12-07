@@ -4,6 +4,14 @@ Changes to documentation and (later) shipped product are tracked separately. For
 
 ## [Unreleased]
 
+### Added — Embedded Remote Desktop, proof of concept (ADR-041, DESK-IMPL-01)
+
+- "Open here" on a Remote Desktop host opens it inside a tab through an embedded client that runs in a helper process (`senvakara-rdp.exe`). The host's certificate is shown and must be accepted first (trust on first use); a changed certificate is shown next to the trusted one and is never replaced without asking; the password is asked for afterwards and can be remembered. "Check certificate", "Forget certificate" and "Forget saved password" are in the host's actions. "Open in Remote Desktop" (mstsc) stays the default and is offered whenever the embedded client cannot connect. Not yet tested against a real server.
+- A Remote Desktop host can be a workspace panel: the panel picker lists such hosts under "RDP", and the desktop is asked for in the panel's size.
+- On a host without Network Level Authentication the password is no longer saved as soon as the session starts (such a host starts a session with a wrong password too): with "Remember" ticked, the pane offers "Save password" once the desktop is on screen.
+- The helper process ends with Senvakara, also after a crash (Windows job object). A host that offers only Standard RDP Security is named as such instead of a general protocol error, and input respects what the server says it accepts.
+- The third-party notices list the helper's dependencies.
+
 ### Added — Editor and workspace usability round (UX-01..14)
 
 - Run this frame: run only the nodes of one frame (and the frames wholly inside it), in run order, from the frame's menu, the frame settings or Ctrl+Enter, with the same checks and confirmation as every run; past runs show it as "Frame run".

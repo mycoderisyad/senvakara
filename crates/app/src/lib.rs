@@ -36,6 +36,7 @@ pub mod monitor;
 pub mod paths;
 pub mod posture;
 pub mod rdp;
+pub mod rdpembed;
 pub mod recipes;
 pub mod shells;
 pub mod sink;
@@ -66,6 +67,9 @@ pub use keychain::{KeyCreate, KeyImport, KeyUpdate, KeyView};
 pub use mirror::MirrorStarted;
 pub use paths::AppPaths;
 pub use posture::PostureView;
+pub use rdpembed::{
+    CertInfo, RdpConnect, RdpEnd, RdpEvent, RdpFrame, RdpSession, RdpTrust, HELPER_EXE,
+};
 pub use shells::LocalShell;
 pub use sink::Sink;
 pub use state::{ActivePath, AppState, CmdResult};
@@ -91,9 +95,9 @@ pub use senvakara_adapters_ssh::{Secret, SshConnection};
 pub use senvakara_core::{CoreError, ErrorCode};
 pub use senvakara_metrics::Metrics;
 pub use senvakara_storage::{
-    DeviceRouteRecord, HostUpsert, KeyKind, PanelRecord, Protocol, RecipePermissions, RecipeRecord,
-    RecipeSave, RecipeStep, RunRecord, SshAuth, StepRecord, VpnEndpoint, WorkspaceRecord,
-    WorkspaceSave,
+    DeviceRouteRecord, HostUpsert, KeyKind, PanelRecord, Protocol, RdpSecurity, RecipePermissions,
+    RecipeRecord, RecipeSave, RecipeStep, RunRecord, SshAuth, StepRecord, VpnEndpoint,
+    WorkspaceRecord, WorkspaceSave,
 };
 /// The workflow graph model, for front ends that edit graphs.
 pub use senvakara_workflow as workflow;
@@ -216,6 +220,10 @@ impl App {
             Err(e) => Err(CoreError::internal(format!("background task failed: {e}"))),
         }
     }
+}
+
+fn background_failed(error: tokio::task::JoinError) -> CoreError {
+    CoreError::internal(format!("background task failed: {error}"))
 }
 
 /// `self.run(...)` over a module function that takes `&Arc<App>` first.
@@ -660,6 +668,73 @@ impl App {
     /// Stop the session's x11vnc. Safe to call twice.
     pub async fn desktop_close(self: &Arc<Self>, id: u32) -> CmdResult<()> {
         on_rt!(self, desktop::desktop_close(id))
+    }
+}
+
+// ------------------------------------------------- embedded remote desktop
+impl App {
+    /// Read the certificate a Remote Desktop host presents, through the
+    /// helper process and without sending any credential (ADR-041). The
+    /// user checks it and accepts it with [`App::rdp_trust_cert`].
+    pub async fn rdp_probe(self: &Arc<Self>, host_id: String) -> Result<CertInfo, RdpEnd> {
+        let app = self.clone();
+        self.rt
+            .spawn_blocking(move || rdpembed::probe_host(&app.state, &host_id))
+            .await
+            .unwrap_or_else(|e| Err(RdpEnd::Refused(background_failed(e))))
+    }
+
+    /// The embedded client's trust and saved-password state of a host.
+    pub fn rdp_trust(&self, host_id: &str) -> CmdResult<RdpTrust> {
+        rdpembed::trust_view(&self.state, host_id)
+    }
+
+    /// Pin the certificate the user accepted. A different certificate than
+    /// the pinned one fails with [`RdpEnd::CertChanged`] (NLA to TLS with
+    /// [`RdpEnd::Downgrade`]) and changes nothing, unless `replacing` names
+    /// the pin now stored because the user saw both and chose the new one.
+    pub fn rdp_trust_cert(
+        &self,
+        host_id: &str,
+        cert: &CertInfo,
+        replacing: Option<&str>,
+    ) -> Result<RdpTrust, RdpEnd> {
+        rdpembed::trust_cert(&self.state, host_id, cert, replacing)
+    }
+
+    /// Forget the pinned certificate; the next session needs a new probe
+    /// and acceptance.
+    pub fn rdp_forget_cert(&self, host_id: &str) -> CmdResult<RdpTrust> {
+        rdpembed::forget_cert(&self.state, host_id)
+    }
+
+    /// Save (`Some`) or clear (`None` / empty) the embedded client's
+    /// password in the OS store. Not the `TERMSRV/` entry of `mstsc.exe`.
+    pub async fn rdp_set_password(
+        self: &Arc<Self>,
+        host_id: String,
+        password: Option<Secret>,
+    ) -> CmdResult<RdpTrust> {
+        let app = self.clone();
+        self.blocking(move || rdpembed::set_password(&app.state, &host_id, password))
+            .await
+    }
+
+    /// Open an embedded session. Refused with [`RdpEnd::NotTrusted`] when no
+    /// certificate is pinned. Returns once the helper has the request;
+    /// [`RdpEvent::Connected`], the frames and the final [`RdpEvent::Ended`]
+    /// go to `sink` from a reader thread. Dropping the [`RdpSession`] closes
+    /// the session.
+    pub async fn rdp_connect(
+        self: &Arc<Self>,
+        request: RdpConnect,
+        sink: Sink<RdpEvent>,
+    ) -> Result<RdpSession, RdpEnd> {
+        let app = self.clone();
+        self.rt
+            .spawn_blocking(move || rdpembed::connect(&app.state, request, sink))
+            .await
+            .unwrap_or_else(|e| Err(RdpEnd::Refused(background_failed(e))))
     }
 }
 

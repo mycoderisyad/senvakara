@@ -25,8 +25,9 @@ pub use github::{GithubAccountRecord, GithubAccountSave, GithubTokenRefs, MAX_GI
 pub use graphs::{WorkflowRecord, WorkflowSave, MAX_WORKFLOW_NAME_LEN};
 pub use history::{RunDetail, RunRow, StepRow};
 pub use hosts::{
-    HostRecord, HostUpsert, Protocol, RdpEndpoint, SshAuth, SshEndpoint, VpnEndpoint,
-    MAX_GROUP_LEN, MAX_SNIPPET_LEN, MAX_TAGS, MAX_TAG_LEN, MAX_VPN_ENDPOINTS,
+    is_rdp_fingerprint, HostRecord, HostUpsert, Protocol, RdpEndpoint, RdpSecurity, SshAuth,
+    SshEndpoint, VpnEndpoint, MAX_GROUP_LEN, MAX_SNIPPET_LEN, MAX_TAGS, MAX_TAG_LEN,
+    MAX_VPN_ENDPOINTS,
 };
 pub use keychain::{KeyKind, KeyRecord, KeyUpsert, MAX_KEY_LABEL_LEN};
 pub use outputs::{StepOutput, MAX_OUTPUT_KEY_LEN, MAX_OUTPUT_VALUE_LEN};
@@ -49,6 +50,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0007_host_posture.sql"),
     include_str!("../migrations/0008_github_accounts.sql"),
     include_str!("../migrations/0009_workflow_runs_v2.sql"),
+    include_str!("../migrations/0010_rdp_trust.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -129,9 +131,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("svk-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.db");
-        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 9);
+        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 10);
         // Re-opening must not re-run migrations.
-        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 9);
+        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 10);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -203,7 +205,7 @@ mod tests {
         .unwrap();
 
         let mut db = Db::init(conn).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 9);
+        assert_eq!(db.schema_version().unwrap(), 10);
         assert_eq!(db.get_host("h1").unwrap().display_name, "VPS");
         assert!(db.list_github_accounts().unwrap().is_empty());
         let (account, _) = db
@@ -219,6 +221,38 @@ mod tests {
             })
             .unwrap();
         assert_eq!(db.list_github_accounts().unwrap(), vec![account]);
+    }
+
+    #[test]
+    fn upgrading_from_v9_keeps_remote_desktop_hosts_without_a_pin() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        for sql in &MIGRATIONS[..9] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 9).unwrap();
+        conn.execute_batch(
+            "INSERT INTO hosts(id, display_name, os_family, trust_state, protocol)
+                 VALUES('h1','Office PC','windows','external','rdp');
+             INSERT INTO rdp_settings(host_id, address, port, username, credential_target)
+                 VALUES('h1','192.0.2.30',3389,'alice','TERMSRV/192.0.2.30');",
+        )
+        .unwrap();
+
+        let db = Db::init(conn).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 10);
+        let rdp = db.get_host("h1").unwrap().rdp.unwrap();
+        assert_eq!(rdp.address, "192.0.2.30");
+        assert_eq!(rdp.credential_target.as_deref(), Some("TERMSRV/192.0.2.30"));
+        assert_eq!(rdp.cert_fingerprint, None);
+        assert_eq!(rdp.cert_security, None);
+        assert_eq!(rdp.password_ref, None);
+        // The column only takes the two known values.
+        let refused = db.conn.execute(
+            "UPDATE rdp_settings SET cert_security='rdp' WHERE host_id='h1'",
+            [],
+        );
+        assert!(refused.is_err());
     }
 
     #[test]

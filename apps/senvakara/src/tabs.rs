@@ -130,7 +130,10 @@ impl App {
         // Dropping the pane ends its session: the PTY, the SSH channel or the mirror.
         let closed = self.sessions.borrow_mut().remove(index as usize);
         let workspace = matches!(closed, Pane::Workspace(_));
+        let id = closed.id();
         drop(closed);
+        // An embedded Remote Desktop tab takes its flow (and any open question) with it.
+        self.rdp_pane_closed(id);
         self.tabs.remove(index as usize);
         let active = self.active.get();
         let next = if active == index {

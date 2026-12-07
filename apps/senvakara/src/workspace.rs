@@ -109,6 +109,10 @@ pub enum Spec {
     Files {
         host_id: String,
     },
+    /// A Remote Desktop host through the embedded client (ADR-041).
+    Rdp {
+        host_id: String,
+    },
     /// A stored panel this build cannot read; kept as it was so saving does not destroy it.
     Unavailable {
         panel_type: String,

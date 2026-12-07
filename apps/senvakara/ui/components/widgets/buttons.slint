@@ -27,6 +27,8 @@ export component Button inherits Rectangle {
     accessible-role: button;
     accessible-label: reason == "" ? text : text + ". Unavailable: " + reason;
     accessible-enabled: enabled;
+    // A dialog can put the keyboard on its safe button with `focus()`.
+    forward-focus: focus;
     accessible-action-default => {
         if (enabled) {
             root.clicked();

@@ -8,6 +8,9 @@ use super::{Layout, Shell, Spec};
 /// The panel types the database accepts.
 const PANEL_TYPES: [&str; 5] = ["terminal", "mirror", "desktop", "files", "logcat"];
 
+/// The `client` of a stored desktop panel that is an embedded Remote Desktop session.
+const RDP_CLIENT: &str = "rdp";
+
 fn text(value: &Value, key: &str) -> Option<String> {
     value
         .get(key)
@@ -45,7 +48,15 @@ pub fn parse_panel(record: &PanelRecord) -> Spec {
         }),
         "mirror" => text(target, "route_id").map(|route_id| Spec::Mirror { route_id }),
         "logcat" => text(target, "route_id").map(|route_id| Spec::Logcat { route_id }),
-        "desktop" => text(target, "host_id").map(|host_id| Spec::Desktop { host_id }),
+        // An embedded Remote Desktop panel is stored as a desktop panel that names its client,
+        // so the database's list of panel types stays as it is.
+        "desktop" => text(target, "host_id").map(|host_id| {
+            if text(target, "client").as_deref() == Some(RDP_CLIENT) {
+                Spec::Rdp { host_id }
+            } else {
+                Spec::Desktop { host_id }
+            }
+        }),
         "files" => text(target, "host_id").map(|host_id| Spec::Files { host_id }),
         _ => None,
     };
@@ -71,6 +82,10 @@ pub fn panel_record(spec: &Spec) -> PanelRecord {
         Spec::Mirror { route_id } => ("mirror", json!({ "route_id": route_id })),
         Spec::Logcat { route_id } => ("logcat", json!({ "route_id": route_id })),
         Spec::Desktop { host_id } => ("desktop", json!({ "host_id": host_id })),
+        Spec::Rdp { host_id } => (
+            "desktop",
+            json!({ "host_id": host_id, "client": RDP_CLIENT }),
+        ),
         Spec::Files { host_id } => ("files", json!({ "host_id": host_id })),
         Spec::Unavailable { panel_type, target } => (panel_type.as_str(), target.clone()),
     };

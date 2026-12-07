@@ -28,6 +28,7 @@ pub fn panel_title(spec: &Spec, hosts: &[HostView], devices: &[DeviceView]) -> S
         Spec::Terminal { title, .. } => title.clone(),
         Spec::Desktop { host_id } => format!("Desktop of {}", host_name(hosts, host_id)),
         Spec::Files { host_id } => format!("Files on {}", host_name(hosts, host_id)),
+        Spec::Rdp { host_id } => format!("Remote Desktop of {}", host_name(hosts, host_id)),
         Spec::Mirror { route_id } => format!("Screen of {}", device_name(devices, route_id)),
         Spec::Logcat { route_id } => format!("Logcat of {}", device_name(devices, route_id)),
         Spec::Unavailable { panel_type, .. } => format!("Unavailable panel ({panel_type})"),
@@ -40,7 +41,7 @@ pub fn panel_kind(spec: &Spec) -> &'static str {
         Spec::Terminal { .. } | Spec::Unavailable { .. } => "terminal",
         Spec::Mirror { .. } => "mirror",
         Spec::Logcat { .. } => "logcat",
-        Spec::Desktop { .. } => "desktop",
+        Spec::Desktop { .. } | Spec::Rdp { .. } => "desktop",
         Spec::Files { .. } => "files",
     }
 }
@@ -51,16 +52,19 @@ pub enum Section {
     Terminal,
     Files,
     Desktop,
+    /// Remote Desktop hosts, through the embedded client.
+    Rdp,
     Screen,
     Logcat,
 }
 
 impl Section {
     /// Every section, in the order the picker lists them.
-    pub const ALL: [Section; 5] = [
+    pub const ALL: [Section; 6] = [
         Section::Terminal,
         Section::Files,
         Section::Desktop,
+        Section::Rdp,
         Section::Screen,
         Section::Logcat,
     ];
@@ -71,6 +75,7 @@ impl Section {
             Section::Terminal => "Terminal",
             Section::Files => "Files",
             Section::Desktop => "Desktop",
+            Section::Rdp => "RDP",
             Section::Screen => "Screen",
             Section::Logcat => "Logcat",
         }
@@ -81,7 +86,7 @@ impl Section {
         match self {
             Section::Terminal => "terminal",
             Section::Files => "files",
-            Section::Desktop => "desktop",
+            Section::Desktop | Section::Rdp => "desktop",
             Section::Screen => "mirror",
             Section::Logcat => "logcat",
         }
@@ -137,7 +142,19 @@ pub fn panel_options(
             },
         ));
     }
-    for host in hosts.iter().filter(|host| !host.is_local && trusted(host)) {
+    // A Remote Desktop host needs no connection beforehand: its panel settles the certificate
+    // and the password itself.
+    for host in hosts.iter().filter(|host| host.rdp.is_some()) {
+        options.push(PanelOption::new(
+            Section::Rdp,
+            host.display_name.as_str(),
+            Spec::Rdp {
+                host_id: host.id.clone(),
+            },
+        ));
+    }
+    let ssh = |host: &&HostView| !host.is_local && host.rdp.is_none() && trusted(host);
+    for host in hosts.iter().filter(ssh) {
         let name = &host.display_name;
         options.push(PanelOption::new(
             Section::Terminal,

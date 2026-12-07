@@ -2,17 +2,22 @@
 //! connection (`desktop_open` gives the tunnel and a one-time password) and shown by a native
 //! VNC client. Nothing listens beyond the host's loopback, and closing the pane stops x11vnc.
 //!
+//! A Remote Desktop host can be shown in the same pane through the embedded client
+//! (`rdp_session.rs`, ADR-041): its helper process hands over whole pictures.
+//!
 //! One framebuffer is kept per pane. The screen is copied out for the UI at most about thirty
 //! times a second, only when something changed and only while the tab is on screen.
 
 mod framebuffer;
 mod input;
 mod pane;
+mod rdp_session;
 mod session;
 
 pub use pane::DesktopPane;
+pub use rdp_session::desktop_size;
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -74,6 +79,9 @@ struct Shared {
     /// The tab just came on screen: hand over the screen even if nothing changed.
     want_frame: AtomicBool,
     closed: AtomicBool,
+    /// Which try of an embedded Remote Desktop session may hand over pictures: an older one,
+    /// still closing, is turned away.
+    attempt: AtomicU32,
     notify: Box<dyn Fn() + Send + Sync>,
 }
 
