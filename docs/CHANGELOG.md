@@ -11,7 +11,7 @@ Changes to documentation and (later) shipped product are tracked separately. For
 - Check this node, Check this frame and Check selection: a dry run of only those steps; past runs name the mode.
 - Zoom to fit (Shift+1) and zoom to selection (Shift+2); the zoom controls moved from the top toolbar into the canvas tool bar.
 - Each frame on the canvas shows how its steps stand in the latest run or check ("Running 2/5", "3/5 done", "1 failed", "Up to date"), with a status mark, next to its title.
-- "Tidy up this frame" in the frame menu lays out only the nodes in that frame and the frames inside it; the frame keeps its top-left corner and nothing outside it moves; one Undo.
+- "Tidy up this frame" in the frame menu lays out only the nodes in that frame and the frames inside it; the frame keeps its top-left corner and nothing outside it moves; one Undo. When the tidied frame would grow over a node or frame beside it, the item is unavailable and says so, instead of taking that node into the frame.
 - The workflow editor's left panel has a "Layers" tab beside "Nodes": the canvas as a tree of frames and nodes in canvas order. A click selects the item and pans it into view, frames fold with their chevron, and the arrow keys, Home, End and Enter work on the list.
 
 ### Changed — Editor and workspace usability round
