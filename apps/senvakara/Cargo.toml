@@ -52,8 +52,8 @@ formats = ["nsis"]
 icons = ["ui/icons/app.ico"]
 out-dir = "../../target/release/bundle"
 # The embedded Remote Desktop helper (ADR-041) is built in its own workspace and installed next
-# to senvakara.exe. Build it first (`cargo build --release --locked --manifest-path
-# rdp-helper/Cargo.toml`): a path that matches no file is left out without an error.
+# to senvakara.exe. Build it first (`node tools/build/rdp-helper.mjs --release`): a path that
+# matches no file is left out without an error.
 resources = ["resources/THIRD_PARTY_NOTICES.md", "../../rdp-helper/target/release/senvakara-rdp.exe"]
 
 [package.metadata.packager.nsis]
