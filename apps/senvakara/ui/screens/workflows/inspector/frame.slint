@@ -128,6 +128,11 @@ export component FrameSection inherits Section {
                 Workflows.menu-run("check-frame");
             }
         }
+    }
+
+    // On its own row: three buttons are wider than the panel at its default width.
+    HorizontalLayout {
+        alignment: start;
         Button {
             text: "Ungroup";
             clicked => {

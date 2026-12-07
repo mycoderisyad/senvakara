@@ -343,13 +343,15 @@ export component WorkflowCanvas inherits Rectangle {
                 }
             }
 
-            if !Workflows.empty: IconButton {
+            IconButton {
                 tooltip: true;
                 tip-left: bar.tip-left;
                 tip-right: bar.tip-right;
                 icon: @image-url("../../icons/auto-layout.svg");
                 label: "Auto layout";
                 shortcut: "Ctrl+L";
+                enabled: !Workflows.empty;
+                reason: Workflows.empty ? "Add a node first; there is nothing to arrange." : "";
                 clicked => {
                     Workflows.command("auto-layout");
                     keys.focus();
@@ -411,7 +413,7 @@ export component WorkflowCanvas inherits Rectangle {
                 label: "Zoom to fit";
                 shortcut: "Shift+1";
                 enabled: !Workflows.empty;
-                reason: "Add a node first; there is nothing to fit.";
+                reason: Workflows.empty ? "Add a node first; there is nothing to fit." : "";
                 clicked => {
                     Workflows.command("zoom-fit");
                     keys.focus();
