@@ -4,6 +4,8 @@ Changes to documentation and (later) shipped product are tracked separately. For
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
 ### Added — Embedded Remote Desktop, proof of concept (ADR-041, DESK-IMPL-01)
 
 - "Open here" on a Remote Desktop host opens it inside a tab through an embedded client that runs in a helper process (`senvakara-rdp.exe`). The host's certificate is shown and must be accepted first (trust on first use); a changed certificate is shown next to the trusted one and is never replaced without asking; the password is asked for afterwards and can be remembered. "Check certificate", "Forget certificate" and "Forget saved password" are in the host's actions. "Open in Remote Desktop" (mstsc) stays the default and is offered whenever the embedded client cannot connect. Tried by hand against one real server (Ubuntu with xrdp, TLS only): the certificate was pinned, the session connected and the picture was shown. Network Level Authentication, and a Windows host at all, are not tested yet.
