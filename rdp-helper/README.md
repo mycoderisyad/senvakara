@@ -1,8 +1,9 @@
 # senvakara-rdp
 
 The RDP client of Senvakara as a separate helper process (`senvakara-rdp.exe`).
-Status: proof of concept. Tested against in-process fakes only; no real RDP
-server has been connected to yet (see "Not verified").
+Status: proof of concept. Tested against in-process fakes, and by hand against
+one real server (Ubuntu with xrdp, TLS only: certificate pinned, session
+connected, picture shown). NLA and Windows are not tested (see "Not verified").
 
 Why a separate process and workspace: IronRDP pins pre-release `picky`, `pkcs1`
 and `rsa` versions that conflict with `russh` in the main workspace, so this
@@ -168,10 +169,13 @@ job ends with an `Ended` message the app can match.
 
 ## Not verified
 
-- No connection to a real RDP server (Windows or xrdp): CredSSP, the session
-  loop, frames, input, reactivation and graceful shutdown have only been
-  compiled, not run against a server. The probe was tried against the test
-  host 10.30.30.3:3389, which was unreachable from the build machine.
+- Only one real RDP server was connected to (by the owner, by hand, recorded
+  2026-12-07): Ubuntu with xrdp, TLS only. The certificate was pinned, the
+  session connected and the picture was shown. No Windows host and no NLA:
+  CredSSP has only been compiled, not run against a server. Input,
+  reactivation and graceful shutdown are not reported for that run. The probe
+  was earlier tried against the test host 10.30.30.3:3389, which was
+  unreachable from the build machine.
 - The fast-path or slow-path choice and the slow-path frames are tested only
   against IronRDP's own decoders, never against a server. The Unicode, mouse X
   and relative mouse flags of the Input Capability Set are not checked yet:
