@@ -35,6 +35,8 @@ pub struct Facts {
     pub frames: usize,
     /// Nodes the frame holds, for a frame's menu.
     pub members: usize,
+    /// Why the frame cannot be tidied, for a frame's menu; `None` when it can.
+    pub tidy_block: Option<&'static str>,
     /// Why the node, the selected nodes or the frame's nodes cannot run or be checked now, for a
     /// node's, a selection's or a frame's menu; `None` when they can.
     pub run_block: Option<&'static str>,
@@ -226,6 +228,10 @@ fn empty_frame(facts: &Facts) -> Option<&'static str> {
     (facts.members == 0).then_some("This frame holds no nodes.")
 }
 
+fn no_tidy(facts: &Facts) -> Option<&'static str> {
+    empty_frame(facts).or(facts.tidy_block)
+}
+
 fn no_run(facts: &Facts) -> Option<&'static str> {
     facts.run_block
 }
@@ -268,7 +274,7 @@ const ENTRIES: &[Entry] = &[
     entry("edge-after", "Change to: runs after", &[On::Service]),
     entry("delete", "Delete connection", &[On::Edge]).danger(),
     entry("select-members", "Select members", &[On::Frame]).blocked(empty_frame),
-    entry("tidy-frame", "Tidy up this frame", &[On::Frame]).blocked(empty_frame),
+    entry("tidy-frame", "Tidy up this frame", &[On::Frame]).blocked(no_tidy),
     entry("run-frame", "Run this frame", &[On::Frame])
         .divider()
         .blocked(no_run),

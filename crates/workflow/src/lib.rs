@@ -66,8 +66,8 @@ pub use health::{
 };
 pub use history::{History, MAX_HISTORY_STEPS};
 pub use layout::{
-    auto_layout, auto_layout_framed, tidy_frame, FrameRect, FramedLayout, Placed, LAYOUT_GAP_X,
-    LAYOUT_GAP_Y, LAYOUT_LANE_GAP,
+    auto_layout, auto_layout_framed, keeps_members, tidy_frame, FrameRect, FramedLayout, Placed,
+    LAYOUT_GAP_X, LAYOUT_GAP_Y, LAYOUT_LANE_GAP,
 };
 pub use legacy::{from_recipe, RecipeStepIn};
 pub use load::{load_graph, load_graph_str, LoadError};

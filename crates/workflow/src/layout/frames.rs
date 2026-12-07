@@ -103,10 +103,9 @@ pub fn auto_layout_framed(
 /// out the result again changes nothing.
 ///
 /// A frame that holds no node, even through its children, or an unknown
-/// `frame_id`, gives an empty result. The result is applied as it is: when the
-/// refitted frame grows over a node of no frame or of another frame, that node
-/// stays where it is and the frame then holds it, because the layout never
-/// moves what lies outside the frame.
+/// `frame_id`, gives an empty result. The layout never moves what lies outside
+/// the frame, so a refitted frame can grow over a node or a frame beside it:
+/// ask [`keeps_members`] before applying the result.
 pub fn tidy_frame(
     wf: &Workflow,
     catalog: &Catalog,
@@ -172,6 +171,35 @@ pub fn tidy_frame(
             })
             .collect(),
     }
+}
+
+/// Whether `layout` can be applied to `wf` without a node changing frame and
+/// without a moved card landing on a card that stays. `false` means a frame
+/// grew over something outside it, which the layout does not move.
+pub fn keeps_members(wf: &Workflow, layout: &FramedLayout, card_w: f32, card_h: f32) -> bool {
+    let mut after = wf.clone();
+    for p in &layout.nodes {
+        if let Some(node) = after.nodes.iter_mut().find(|n| n.id == p.id) {
+            (node.x, node.y) = (p.x, p.y);
+        }
+    }
+    for f in &layout.frames {
+        if let Some(g) = after.groups.iter_mut().find(|g| g.id == f.id) {
+            (g.x, g.y, g.w, g.h) = (f.x, f.y, f.w, f.h);
+        }
+    }
+    let frame = |graph: &Workflow, i: usize| {
+        group_of(graph, &graph.nodes[i], card_w, card_h).map(|g| g.id.clone())
+    };
+    let same_frames = (0..wf.nodes.len()).all(|i| frame(wf, i) == frame(&after, i));
+    let moved = |id: &str| layout.nodes.iter().any(|p| p.id == id);
+    let covered = layout.nodes.iter().any(|p| {
+        after
+            .nodes
+            .iter()
+            .any(|n| !moved(&n.id) && (n.x - p.x).abs() < card_w && (n.y - p.y).abs() < card_h)
+    });
+    same_frames && !covered
 }
 
 /// Each frame's parent: the smallest other frame wholly containing it (the

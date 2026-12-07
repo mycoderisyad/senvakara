@@ -527,7 +527,7 @@ fn a_frame_with_no_node_or_an_unknown_frame_is_left_as_it_is() {
 }
 
 #[test]
-fn a_frame_that_grows_over_an_outside_node_is_still_applied_and_that_node_stays() {
+fn a_frame_that_would_grow_over_an_outside_node_does_not_keep_its_members() {
     // Two nodes fill the frame's first column on two rows, so it grows down
     // over y, which sat just below it.
     let mut wf = graph(
@@ -554,6 +554,31 @@ fn a_frame_that_grows_over_an_outside_node_is_still_applied_and_that_node_stays(
             TITLE_H + 2.0 * PAD + 2.0 * H + LAYOUT_GAP_Y
         )
     );
-    // The limit: the frame now holds the outside node.
+    // Applied, the frame would hold the outside node: the check says so.
     assert_eq!(owners(&after)[2].1.as_deref(), Some("g"));
+    assert!(!keeps_members(&wf, &layout, W, H));
+
+    // With that node out of the way the same layout is fine.
+    wf.nodes[2].y = 900.0;
+    let layout = tidied(&wf, "g");
+    assert!(keeps_members(&wf, &layout, W, H));
+}
+
+#[test]
+fn a_frame_that_would_grow_over_another_frames_node_does_not_keep_its_members() {
+    // g grows down into h, whose node then lies under both frames.
+    let mut wf = graph(
+        vec![
+            action("x", 40.0, 60.0),
+            action("w", 40.0, 100.0),
+            action("y", 40.0, 230.0),
+        ],
+        Vec::new(),
+    );
+    wf.groups = vec![
+        frame("g", 0.0, 0.0, 300.0, 200.0),
+        frame("h", 0.0, 210.0, 2000.0, 2000.0),
+    ];
+    assert_eq!(owners(&wf)[2].1.as_deref(), Some("h"));
+    assert!(!keeps_members(&wf, &tidied(&wf, "g"), W, H));
 }

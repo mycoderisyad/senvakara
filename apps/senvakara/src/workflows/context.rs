@@ -165,6 +165,7 @@ impl App {
         let (nodes, frames) = (o.graph.nodes.len(), o.graph.groups.len());
         // The plan is made from the open graph: the borrow ends first.
         drop(open);
+        let tidy_block = self.workflows_tidy_block();
         let node = self.workflows_selected();
         let several = self.wf.selected.borrow().nodes().len() > 1;
         let run_block = match &frame {
@@ -177,6 +178,7 @@ impl App {
             nodes,
             frames,
             members,
+            tidy_block,
             run_block,
             log: !node.is_empty() && self.workflows_log_of(&node).is_some(),
         }

@@ -24,9 +24,28 @@ fn busy() -> Facts {
         nodes: 4,
         frames: 1,
         members: 2,
+        tidy_block: None,
         run_block: None,
         log: true,
     }
+}
+
+#[test]
+fn a_frame_that_cannot_be_tidied_says_why_and_an_empty_one_says_that_first() {
+    let no_room = Facts {
+        tidy_block: Some("No room."),
+        ..busy()
+    };
+    let it = item(Target::Frame(0), &no_room, "tidy-frame");
+    assert_eq!((it.enabled, it.reason.as_str()), (false, "No room."));
+    assert!(item(Target::Frame(0), &no_room, "select-members").enabled);
+
+    let empty = Facts {
+        members: 0,
+        ..no_room
+    };
+    let it = item(Target::Frame(0), &empty, "tidy-frame");
+    assert_eq!(it.reason.as_str(), "This frame holds no nodes.");
 }
 
 fn every_target() -> Vec<Target> {

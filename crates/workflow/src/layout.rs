@@ -12,7 +12,7 @@
 
 mod frames;
 
-pub use frames::{auto_layout_framed, tidy_frame, FrameRect, FramedLayout};
+pub use frames::{auto_layout_framed, keeps_members, tidy_frame, FrameRect, FramedLayout};
 
 use crate::graph::{EdgeKind, Workflow};
 use crate::Catalog;
