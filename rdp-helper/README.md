@@ -20,6 +20,16 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
+To build the helper and put it next to the app in one step, from any folder:
+
+```sh
+node tools/build/rdp-helper.mjs            # target/debug/senvakara-rdp.exe
+node tools/build/rdp-helper.mjs --release  # target/release/senvakara-rdp.exe
+```
+
+It runs the `cargo build --locked` above and copies the result into the main
+workspace's target folder, beside `senvakara.exe` of the same profile.
+
 The build uses the ring crypto provider only: no `aws-lc-sys` (NASM/CMake) and
 no `zstd-sys`. One C build remains: `libz-sys` (zlib, built with the C compiler
 through `cc`), pulled in by `winscard` through `sspi`'s `scard` feature, which
