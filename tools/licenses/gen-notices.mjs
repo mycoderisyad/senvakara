@@ -1,7 +1,8 @@
 // Generate THIRD_PARTY_NOTICES.md for the Windows installer (task QA-04).
 //
 // Covers everything that ends up in the shipped program:
-//  - Rust crates linked into senvakara (the Slint app) for x86_64-pc-windows-msvc
+//  - Rust crates linked into senvakara (the Slint app) and into senvakara-rdp (the RDP helper
+//    built from rdp-helper/, its own Cargo workspace) for x86_64-pc-windows-msvc
 //    (normal dependencies only; build/dev dependencies are not shipped),
 //  - the scrcpy-server binary embedded in the executable,
 //  - the Slint attribution required by its royalty-free licence.
@@ -30,28 +31,54 @@ const licenseFiles = (dir) =>
     .sort();
 
 // ---------- Rust ----------
-const tree = run("cargo", [
-  "tree", "-p", "senvakara", "-e", "normal", "--target", "x86_64-pc-windows-msvc", "--prefix", "none", "-f", "{p}",
-]);
-const wanted = new Set(
-  tree
-    .split(/\r?\n/)
-    .map((l) => l.trim().match(/^(\S+) v(\S+)/))
-    .filter(Boolean)
-    .map((m) => `${m[1]}@${m[2]}`),
-);
-const meta = JSON.parse(run("cargo", ["metadata", "--format-version", "1", "--filter-platform", "x86_64-pc-windows-msvc"]));
-const rust = meta.packages
-  .filter((p) => wanted.has(`${p.name}@${p.version}`) && !p.name.startsWith("senvakara-"))
-  .map((p) => ({
-    eco: "Rust crate",
-    name: p.name,
-    version: p.version,
-    license: p.license ?? p.license_file ?? "unknown",
-    repo: p.repository ?? "",
-    authors: p.authors ?? [],
-    dir: path.dirname(p.manifest_path),
-  }));
+// Two Cargo workspaces ship: the main one (senvakara.exe) and rdp-helper/ (senvakara-rdp.exe, its
+// own Cargo.lock). Same rules for both; packages are de-duplicated by name+version and tagged
+// with the binary they are linked into.
+const TARGET = "x86_64-pc-windows-msvc";
+const workspaces = [
+  { bin: "senvakara", treeArgs: ["-p", "senvakara"], metaArgs: [] },
+  {
+    bin: "senvakara-rdp",
+    treeArgs: ["--locked", "--manifest-path", "rdp-helper/Cargo.toml"],
+    metaArgs: ["--locked", "--manifest-path", "rdp-helper/Cargo.toml"],
+  },
+];
+const byKey = new Map();
+for (const ws of workspaces) {
+  const tree = run("cargo", [
+    "tree", ...ws.treeArgs, "-e", "normal", "--target", TARGET, "--prefix", "none", "-f", "{p}",
+  ]);
+  const wanted = new Set(
+    tree
+      .split(/\r?\n/)
+      .map((l) => l.trim().match(/^(\S+) v(\S+)/))
+      .filter(Boolean)
+      .map((m) => `${m[1]}@${m[2]}`),
+  );
+  const meta = JSON.parse(run("cargo", ["metadata", "--format-version", "1", "--filter-platform", TARGET, ...ws.metaArgs]));
+  for (const p of meta.packages) {
+    const key = `${p.name}@${p.version}`;
+    if (!wanted.has(key) || p.name.startsWith("senvakara-")) continue;
+    if (!byKey.has(key)) {
+      byKey.set(key, {
+        eco: "Rust crate",
+        name: p.name,
+        version: p.version,
+        license: p.license ?? p.license_file ?? "unknown",
+        repo: p.repository ?? "",
+        authors: p.authors ?? [],
+        dir: path.dirname(p.manifest_path),
+        bins: new Set(),
+      });
+    }
+    byKey.get(key).bins.add(ws.bin);
+  }
+}
+// Kind column: plain "Rust crate" when it is in the main app, otherwise name the helper binary.
+const rust = [...byKey.values()].map((p) => ({
+  ...p,
+  eco: p.bins.has("senvakara") ? "Rust crate" : "Rust crate (senvakara-rdp.exe only)",
+}));
 
 // ---------- texts ----------
 const all = [...rust].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
