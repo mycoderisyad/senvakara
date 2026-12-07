@@ -108,10 +108,11 @@ impl App {
             .backend
             .workflow_runs(&id, HISTORY_RUNS)
             .unwrap_or_default();
-        // A dry run changes nothing: the cards name the last run that could have.
+        // A dry run (whole or partial) changes nothing: the cards name the last run that could
+        // have.
         let last = runs
             .iter()
-            .find(|r| r.mode != "dry_run")
+            .find(|r| !matches!(r.mode.as_str(), "dry_run" | "dry_steps"))
             .and_then(|r| self.backend.workflow_run_detail(&r.id).ok());
         *self.wf.last_run.borrow_mut() = last
             .iter()
@@ -356,6 +357,9 @@ impl App {
         self.workflows_repo_forget_stale();
         self.workflows_schedule_save();
         self.workflows_fill_undo();
+        // A change that is only laid out again (a drop, a nudge, auto layout) reaches the Layers
+        // list here; one that is refreshed fills it once more, which changes no row.
+        self.workflows_layers_changed();
     }
 
     pub(super) fn workflows_schedule_save(self: &Rc<Self>) {

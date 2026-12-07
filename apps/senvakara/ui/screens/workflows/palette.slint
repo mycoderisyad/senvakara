@@ -1,11 +1,13 @@
-// The module palette beside the canvas: every bundled module by category, searchable. A click
-// or Enter adds the module to the middle of the canvas; a click on a category heading folds it.
+// The left panel beside the canvas, with two tabs. "Nodes" is the module palette: every bundled
+// module by category, searchable; a click or Enter adds the module to the middle of the canvas and
+// a click on a category heading folds it. "Layers" lists what is on the canvas (`layers.slint`).
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../../theme.slint";
 import { Icon } from "../../components/controls.slint";
-import { GroupTitle, MenuRow, SearchField } from "../../components/widgets.slint";
+import { GroupTitle, MenuRow, SearchField, Segmented } from "../../components/widgets.slint";
 import { Workflows } from "model.slint";
+import { LayersList, WfLayers } from "layers.slint";
 import { PanelGrip, PanelHeader } from "panels.slint";
 
 // A category heading: a chevron, the name and how many modules it holds. A click folds or
@@ -98,16 +100,26 @@ export component ModulePalette inherits Rectangle {
         spacing: Theme.space-3;
 
         PanelHeader {
-            title: "Nodes";
+            title: WfLayers.tab == "layers" ? "Layers" : "Nodes";
             icon: @image-url("../../icons/panel-left.svg");
-            label: "Hide the node list";
+            label: WfLayers.tab == "layers" ? "Hide the layers list" : "Hide the node list";
             toggled => {
                 Workflows.palette-shown = false;
                 Workflows.layout-changed();
             }
         }
 
-        SearchField {
+        Segmented {
+            items: [{ id: "nodes", label: "Nodes" }, { id: "layers", label: "Layers" }];
+            current: WfLayers.tab;
+            picked(id) => {
+                WfLayers.tab = id;
+            }
+        }
+
+        if WfLayers.tab == "layers": LayersList { }
+
+        if WfLayers.tab != "layers": SearchField {
             text: Workflows.query;
             placeholder: "Find a node";
             edited(text) => {
@@ -115,7 +127,7 @@ export component ModulePalette inherits Rectangle {
             }
         }
 
-        ScrollView {
+        if WfLayers.tab != "layers": ScrollView {
             VerticalLayout {
                 width: root.width - 2 * Theme.space-3;
                 alignment: start;
@@ -167,7 +179,7 @@ export component ModulePalette inherits Rectangle {
         minimum: Theme.palette-min;
         maximum: root.grip-max;
         initial: Theme.palette-width;
-        label: "Width of the node list";
+        label: "Width of the left panel";
         resized(width) => {
             Workflows.palette-width = width;
             Workflows.layout-changed();

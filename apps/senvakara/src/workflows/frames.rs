@@ -6,12 +6,15 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use slint::Model;
+
 use senvakara_app::workflow::Group;
 use senvakara_app::Workflow;
 
 use super::geometry::View;
 use super::groups::{self, count_text, shown_title, Line};
-use super::scope::Scope;
+use super::live::{frame_status, run_shape, run_word_holds, FrameStatus, Member};
+use super::scope::{Part, Scope};
 use crate::{App, WfFrame, WfOutlineItem, Workflows};
 
 /// How many nodes each frame holds, by frame id; asked once per fill, since a pan fills the rows
@@ -24,8 +27,15 @@ fn member_counts(wf: &Workflow) -> HashMap<&str, usize> {
     counts
 }
 
-/// The screen row of frame `g`, which holds `count` nodes.
-fn frame_row(g: &Group, count: usize, view: &View, selected: bool, lifted: bool) -> WfFrame {
+/// The screen row of frame `g`, which holds `count` nodes and says `status` of the run.
+fn frame_row(
+    g: &Group,
+    count: usize,
+    status: &FrameStatus,
+    view: &View,
+    selected: bool,
+    lifted: bool,
+) -> WfFrame {
     let (x, y) = view.to_screen(g.x, g.y);
     WfFrame {
         id: g.id.clone().into(),
@@ -39,6 +49,8 @@ fn frame_row(g: &Group, count: usize, view: &View, selected: bool, lifted: bool)
         selected,
         lifted,
         count_text: count_text(count).into(),
+        status_text: status.text.as_str().into(),
+        status_tone: status.tone.into(),
     }
 }
 
@@ -94,10 +106,19 @@ impl App {
                 Some(o) => {
                     let wf = &o.graph;
                     let counts = member_counts(wf);
+                    let statuses = self.workflows_frame_statuses(o.id.as_str(), wf);
                     let row = |g: &Group| {
                         let selected = group.as_deref() == Some(g.id.as_str());
                         let count = counts.get(g.id.as_str()).copied().unwrap_or(0);
-                        frame_row(g, count, &view, selected, drag.is_frame_lifted(&g.id))
+                        let status = statuses.get(g.id.as_str()).cloned().unwrap_or_default();
+                        frame_row(
+                            g,
+                            count,
+                            &status,
+                            &view,
+                            selected,
+                            drag.is_frame_lifted(&g.id),
+                        )
                     };
                     let rows: Vec<WfFrame> = groups::draw_order(wf)
                         .into_iter()
@@ -124,6 +145,79 @@ impl App {
             }
             v.set_sel_frame(selected.unwrap_or_default());
         });
+    }
+
+    /// What the latest run of workflow `id` says of each frame of `wf`, by frame id: its own
+    /// nodes and those of the frames wholly inside it, as "Run this frame" takes them, counted
+    /// while their cards still show the run's word. Frames with no step in the run are left out;
+    /// with no run at all this costs nothing.
+    fn workflows_frame_statuses(&self, id: &str, wf: &Workflow) -> HashMap<String, FrameStatus> {
+        let lives = self.wf.live.borrow();
+        let Some(live) = lives.get(id) else {
+            return HashMap::new();
+        };
+        if wf.groups.is_empty() {
+            return HashMap::new();
+        }
+        let dry = live.mode.dry();
+        let outdated = dry && live.outdated(&run_shape(wf));
+        let mut own: HashMap<&str, Vec<Member>> = HashMap::new();
+        for node in &wf.nodes {
+            let Some(frame) = groups::frame_of(wf, node) else {
+                continue;
+            };
+            let Some(member) = live.member(&node.id, outdated) else {
+                continue;
+            };
+            let state_ms = self.workflows_node_state(&node.id).map(|(_, at)| at);
+            if run_word_holds(live.active(), dry, live.ended_at(), state_ms) {
+                own.entry(frame.id.as_str()).or_default().push(member);
+            }
+        }
+        if own.is_empty() {
+            return HashMap::new();
+        }
+        wf.groups
+            .iter()
+            .filter_map(|g| {
+                let members: Vec<Member> = groups::frames_within(wf, &g.id)
+                    .iter()
+                    .filter_map(|inner| own.get(inner.as_str()))
+                    .flatten()
+                    .copied()
+                    .collect();
+                Some((g.id.clone(), frame_status(&members, dry)?))
+            })
+            .collect()
+    }
+
+    /// A run event arrived: rewrites the status of the frames whose words changed, and only
+    /// those; a batch that changed none touches no row.
+    pub(super) fn workflows_live_frames(&self) {
+        let selected = self.wf.selected.borrow().group().map(str::to_string);
+        let mut chosen = None;
+        {
+            let open = self.wf.open.borrow();
+            let Some(o) = open.as_ref() else { return };
+            let statuses = self.workflows_frame_statuses(&o.id, &o.graph);
+            for index in 0..self.wf.frames.row_count() {
+                let Some(mut row) = self.wf.frames.row_data(index) else {
+                    continue;
+                };
+                let status = statuses.get(row.id.as_str()).cloned().unwrap_or_default();
+                if row.status_text != status.text.as_str() || row.status_tone != status.tone {
+                    row.status_text = status.text.as_str().into();
+                    row.status_tone = status.tone.into();
+                    self.wf.frames.set_row_data(index, row.clone());
+                    if selected.as_deref() == Some(row.id.as_str()) {
+                        chosen = Some(row);
+                    }
+                }
+            }
+        }
+        if let Some(row) = chosen {
+            self.with_view(|v| v.set_sel_frame(row));
+        }
     }
 
     /// An Outline heading was picked: its frame is selected alone.
@@ -211,10 +305,11 @@ impl App {
         });
     }
 
-    /// "Run this frame": the selected frame's nodes, and those of frames wholly inside it, run
-    /// alone. The ids are taken now; the run then goes the way every run goes (block reason,
-    /// script review, sudo, preflight, confirmation).
-    pub(super) fn workflows_frame_run(self: &Rc<Self>) {
+    /// "Run this frame", and "Check this frame" with `dry`: the selected frame's nodes, and those
+    /// of frames wholly inside it, run alone, or only their checks. The ids are taken now; the
+    /// run then goes the way every run goes (block reason, script review, sudo, preflight,
+    /// confirmation).
+    pub(super) fn workflows_frame_run(self: &Rc<Self>, dry: bool) {
         let scope = {
             let open = self.wf.open.borrow();
             let selection = self.wf.selected.borrow();
@@ -224,9 +319,10 @@ impl App {
             let Some(g) = groups::group(&o.graph, id) else {
                 return;
             };
-            Scope::Frame {
-                title: shown_title(g),
+            Scope::Steps {
+                part: Part::Frame(shown_title(g)),
                 nodes: groups::lift(&o.graph, id).nodes,
+                dry,
             }
         };
         self.workflows_launch(scope);

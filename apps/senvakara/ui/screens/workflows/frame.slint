@@ -8,7 +8,7 @@
 // While selected, at zoom 0.67 and above, it has four corner handles (drawn) and four edge strips;
 // a resize (gesture "resize") is drawn here and sent to Rust once, on release, on the grid unless
 // Alt is held. Below zoom 0.67 only the outline and the title are drawn. Unselected, a frame costs
-// three items (body, title area, title text); selected, fifteen (plus 4 edge strips and 4 corner
+// three items (body, title area, title text), plus three while a run status shows (measure, mark, text); selected, fifteen (plus 4 edge strips and 4 corner
 // handles of two items each).
 
 import { Theme } from "../../theme.slint";
@@ -45,6 +45,13 @@ export component FrameBox inherits Rectangle {
     private property <[int]> corner-y: [-1, -1, 1, 1];
     private property <[int]> side-x: [0, 1, 0, -1];
     private property <[int]> side-y: [-1, 0, 1, 0];
+    // The run status right of the title (WF-PROD-22): a shape plus words, scaled with the zoom;
+    // hidden when empty and while renaming. The title elides first, the status keeps its width.
+    private property <bool> has-status: frame.status-text != "" && !root.editing;
+    private property <length> mark: 8px * root.zoom;
+    private property <length> status-gap: 6px * root.zoom;
+    private property <length> status-w: root.has-status ? Math.min(root.mark + root.status-gap + measure.preferred-width, root.width - 20px * root.zoom) : 0px;
+    private property <color> status-ink: frame.status-tone == "live" ? Theme.success : frame.status-tone == "attention" ? Theme.warning : frame.status-tone == "busy" ? Theme.info : Theme.text-faint;
     private property <int> handles: frame.selected && root.detailed && !root.editing ? 4 : 0;
 
     function begin(hx: int, hy: int, px: length, py: length) {
@@ -99,7 +106,7 @@ export component FrameBox inherits Rectangle {
         height: root.bar;
         mouse-cursor: WfCanvas.gesture == "pan" ? MouseCursor.grabbing : root.pans ? MouseCursor.grab : self.pressed ? MouseCursor.grabbing : MouseCursor.move;
         accessible-role: button;
-        accessible-label: frame.title + ", frame, " + frame.color-name + ", " + frame.count-text;
+        accessible-label: frame.title + ", frame, " + frame.color-name + ", " + frame.count-text + (frame.status-text != "" ? ", " + frame.status-text : "");
         accessible-item-selectable: true;
         accessible-item-selected: frame.selected;
         accessible-action-default => {
@@ -154,12 +161,45 @@ export component FrameBox inherits Rectangle {
         // The title names the frame, so its colour is never the only cue.
         Text {
             x: 10px * root.zoom;
-            width: parent.width - 20px * root.zoom;
+            width: parent.width - 20px * root.zoom - root.status-w - (root.has-status ? root.status-gap : 0px);
             height: parent.height;
             vertical-alignment: center;
             text: frame.title;
             color: Theme.text;
             font-size: Math.max(10px, Theme.text-body * root.zoom);
+            font-weight: Theme.weight-strong;
+            overflow: elide;
+        }
+
+        // Measures the status words, which are drawn elided to the room left.
+        measure := Text {
+            visible: false;
+            text: frame.status-text;
+            font-size: Math.max(10px, Theme.text-small * root.zoom);
+            font-weight: Theme.weight-strong;
+        }
+
+        // The status: a shape (filled round = done, filled square = needs attention, ring =
+        // idle, half-filled ring = busy) and its words, as on a card.
+        if root.has-status: Rectangle {
+            x: parent.width - 10px * root.zoom - root.status-w;
+            y: (parent.height - root.mark) / 2;
+            width: root.mark;
+            height: root.mark;
+            border-radius: frame.status-tone == "attention" ? 1px : root.mark / 2;
+            border-width: frame.status-tone == "idle" || frame.status-tone == "busy" ? 1.5px : 0px;
+            border-color: root.status-ink;
+            background: frame.status-tone == "live" || frame.status-tone == "attention" ? root.status-ink : frame.status-tone == "busy" ? root.status-ink.with-alpha(0.45) : transparent;
+        }
+
+        if root.has-status: Text {
+            x: parent.width - 10px * root.zoom - root.status-w + root.mark + root.status-gap;
+            width: root.status-w - root.mark - root.status-gap;
+            height: parent.height;
+            vertical-alignment: center;
+            text: frame.status-text;
+            color: frame.status-tone == "idle" ? Theme.text-muted : root.status-ink;
+            font-size: Math.max(10px, Theme.text-small * root.zoom);
             font-weight: Theme.weight-strong;
             overflow: elide;
         }

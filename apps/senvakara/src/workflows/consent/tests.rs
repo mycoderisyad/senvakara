@@ -115,12 +115,47 @@ fn a_node_run_says_exactly_which_nodes_run() {
         fact(&retry, "Scope"),
         ["2 steps: what failed and what waits for it"]
     );
-    let frame = consent_of(Scope::Frame {
-        title: "Web".into(),
-        nodes: vec!["n2".into(), "n3".into()],
-    });
+    let frame = consent_of(part(Part::Frame("Web".into()), false));
     assert_eq!(frame.title, "Run the frame Web?");
     assert_eq!(fact(&frame, "Scope"), ["The steps in Web (2 steps)"]);
+    let selection = consent_of(part(Part::Selection, false));
+    assert_eq!(selection.title, "Run the selected nodes?");
+    assert_eq!(fact(&selection, "Scope"), ["The selected steps (2 steps)"]);
+    assert_eq!(selection.confirm, "Run");
+}
+
+fn part(part: Part, dry: bool) -> Scope {
+    Scope::Steps {
+        part,
+        nodes: vec!["n2".into(), "n3".into()],
+        dry,
+    }
+}
+
+#[test]
+fn a_check_of_a_node_a_frame_or_a_selection_names_it_and_changes_nothing() {
+    let mut node = ask(part(Part::Node, true));
+    node.steps.truncate(1);
+    let node = consent(&node);
+    assert_eq!(node.title, "Check Install Docker?");
+    assert_eq!(
+        fact(&node, "Scope"),
+        ["The check of Install Docker (1 step); nothing is changed"]
+    );
+    let frame = consent_of(part(Part::Frame("Web".into()), true));
+    assert_eq!(frame.title, "Check the frame Web?");
+    assert!(frame.body.contains("Nothing will be changed on any host"));
+    let selection = consent_of(part(Part::Selection, true));
+    assert_eq!(selection.title, "Check the selected nodes?");
+    assert_eq!(
+        fact(&selection, "Scope"),
+        ["The check of the selected steps (2 steps); nothing is changed"]
+    );
+    for dry in [node, frame, selection] {
+        assert_eq!(dry.confirm, "Check");
+        assert_eq!(dry.risk, None);
+        assert!(dry.warning.is_empty() && fact(&dry, "Risk").is_empty());
+    }
 }
 
 fn consent_of(scope: Scope) -> Consent {

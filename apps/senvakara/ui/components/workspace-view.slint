@@ -119,6 +119,8 @@ component SlotFrame inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     IconButton {
+                        // The panel frame clips, so a tip would be cut at its top edge.
+                        tooltip: false;
                         size: 22px;
                         icon: @image-url("../icons/close.svg");
                         label: "Close " + root.slot.title + " in " + root.place;

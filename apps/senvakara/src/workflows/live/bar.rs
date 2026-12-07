@@ -8,7 +8,8 @@ use crate::workflows::scope::Mode;
 /// What the run bar shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bar {
-    /// "Run" | "Check only" | "Node" | "From here" | "Retry" | "Action · Stop"
+    /// "Run" | "Check only" | "Node" | "From here" | "Frame" | "Selection" | "Partial check" |
+    /// "Retry" | "Action · Stop"
     pub mode: String,
     /// "live" | "idle" | "busy" | "attention"
     pub tone: &'static str,
@@ -25,7 +26,8 @@ pub struct Bar {
     pub cancelling: bool,
     /// The run failed and has an id: "Retry failed".
     pub retry: bool,
-    /// A dry run found changes and the graph is as it checked: "Run changes".
+    /// A dry run of the whole workflow found changes and the graph is as it checked: "Run
+    /// changes".
     pub run_changes: bool,
 }
 
@@ -51,7 +53,7 @@ pub fn dry_summary(counts: &Counts) -> String {
 /// The bar for `live`; `outdated` when the graph changed since a dry run.
 pub fn bar(live: &RunLive, outdated: bool) -> Bar {
     let counts = live.counts();
-    let dry = live.mode == Mode::Check;
+    let dry = live.mode.dry();
     let steps = if counts.total == 1 { "step" } else { "steps" };
     let mut count = format!("{} of {} {steps}", counts.ended, counts.total);
     if counts.failed > 0 && !dry {
@@ -95,6 +97,7 @@ pub fn bar(live: &RunLive, outdated: bool) -> Bar {
             && live.phase == Phase::Ended(Ended::Failed)
             && counts.failed > 0
             && live.run_id.is_some(),
-        run_changes: ended_dry && counts.will_change > 0 && !outdated,
+        // "Run changes" runs the whole workflow: offered only after the whole of it was checked.
+        run_changes: ended_dry && live.mode == Mode::Check && counts.will_change > 0 && !outdated,
     }
 }

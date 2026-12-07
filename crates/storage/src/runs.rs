@@ -13,6 +13,9 @@ pub const RUN_MODES: &[&str] = &[
     "node",
     "from_here",
     "frame",
+    "selection",
+    // A dry run of some steps: one node, a frame's or a selection.
+    "dry_steps",
     "retry",
     "action",
 ];

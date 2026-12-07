@@ -5,8 +5,10 @@
 //! tab, and is replaced when a new run of the workflow starts.
 
 mod bar;
+mod frames;
 
 pub use bar::bar;
+pub use frames::{frame_status, FrameStatus, Member};
 
 use std::collections::HashSet;
 
@@ -334,7 +336,7 @@ impl RunLive {
 
     /// A dry run whose graph changed since: its verdicts are out of date.
     pub fn outdated(&self, shape: &str) -> bool {
-        self.mode == Mode::Check && self.shape != shape
+        self.mode.dry() && self.shape != shape
     }
 
     /// The line a card shows for `node_id` (tone, words), or `None` when this run says nothing
@@ -345,7 +347,7 @@ impl RunLive {
         if !step.covered || self.phase == Phase::Ended(Ended::Refused) {
             return None;
         }
-        let dry = self.mode == Mode::Check;
+        let dry = self.mode.dry();
         if dry && outdated && step.ended() {
             return Some(("idle", "Outdated check".into()));
         }
@@ -362,6 +364,20 @@ impl RunLive {
             dry,
         };
         Some(card_word(&facts))
+    }
+
+    /// How `node_id`'s step stands for the frame that holds it, or `None` when this run says
+    /// nothing about it (the cases [`word`](Self::word) leaves out).
+    pub fn member(&self, node_id: &str, outdated: bool) -> Option<Member> {
+        let (_, step) = self.step_of(node_id)?;
+        if !step.covered || self.phase == Phase::Ended(Ended::Refused) {
+            return None;
+        }
+        Some(Member::of(
+            step.status,
+            step.verdict,
+            self.mode.dry() && outdated,
+        ))
     }
 
     pub fn counts(&self) -> Counts {

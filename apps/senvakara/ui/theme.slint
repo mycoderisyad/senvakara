@@ -8,6 +8,10 @@ import "fonts/Inter-Medium.ttf";
 import "fonts/Inter-SemiBold.ttf";
 
 export global Theme {
+    // The window's width, written by the main window (never bound to a layout result); a tip
+    // keeps inside it.
+    in-out property <length> window-width: 1280px;
+
     // Surfaces, darkest (window chrome) to lightest (selection).
     out property <color> shell: #141729;
     out property <color> ground: #1d2033;

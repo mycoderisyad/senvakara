@@ -137,8 +137,9 @@ fn nodes_on<'a>(graph: &'a Workflow, host_id: &str) -> Vec<&'a senvakara_workflo
         .collect()
 }
 
-/// The last check of each of `wanted`: a dry run's verdict, or a real run
-/// in which the node succeeded (an apply leaves its check up to date).
+/// The last check of each of `wanted`: a dry run's verdict (of the whole
+/// workflow or of some steps), or a real run in which the node succeeded
+/// (an apply leaves its check up to date).
 pub(crate) fn last_checks(
     db: &Db,
     workflow_id: &str,
@@ -151,9 +152,10 @@ pub(crate) fn last_checks(
     for run in runs {
         let real = matches!(
             run.mode.as_str(),
-            "full" | "node" | "from_here" | "frame" | "retry"
+            "full" | "node" | "from_here" | "frame" | "selection" | "retry"
         );
-        if run.mode != "dry_run" && !real {
+        let dry = matches!(run.mode.as_str(), "dry_run" | "dry_steps");
+        if !dry && !real {
             continue;
         }
         let Ok(detail) = db.get_run_detail(&run.id) else {
@@ -316,4 +318,54 @@ fn anchor_views(
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wfrun::tests::{app_in, saved};
+    use senvakara_storage::RunStart;
+
+    /// Records a finished run of `mode` in which "seed" succeeded with
+    /// `result`.
+    fn record(db: &mut Db, workflow_id: &str, mode: &str, result: serde_json::Value) {
+        let summary = serde_json::json!({ "workflow": "Imported", "steps": 1 });
+        let start = RunStart {
+            workflow_id,
+            mode,
+            parent_run_id: None,
+            summary: &summary,
+            graph_snapshot: None,
+            graph_sha256: None,
+        };
+        let run_id = db
+            .start_workflow_run(&start, &[("seed", "automation.custom_script")])
+            .unwrap();
+        db.set_step(&run_id, 0, "succeeded", Some(&result)).unwrap();
+        db.finish_run(&run_id, "succeeded", &summary).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_dry_run_of_some_steps_gives_its_verdict_and_never_counts_as_an_apply() {
+        let dir = std::env::temp_dir().join(format!("sv-checks-{}", uuid::Uuid::new_v4()));
+        let app = app_in(&dir);
+        let id = saved(&app, false);
+        let wanted = BTreeSet::from(["seed".to_string()]);
+        let mut db = app.state.db.lock().unwrap();
+        record(&mut db, &id, "selection", serde_json::json!({}));
+        assert_eq!(
+            last_checks(&db, &id, &wanted).get("seed"),
+            Some(&CheckVerdict::UpToDate)
+        );
+        // A succeeded step of a dry run is its check's verdict, not an apply.
+        let will = serde_json::json!({ "verdict": "will_change" });
+        record(&mut db, &id, "dry_steps", will);
+        assert_eq!(
+            last_checks(&db, &id, &wanted).get("seed"),
+            Some(&CheckVerdict::WillChange)
+        );
+        drop(db);
+        drop(app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -398,3 +398,162 @@ fn without_frames_the_layout_is_the_plain_one() {
     };
     assert_eq!(framed(&bare), FramedLayout::default());
 }
+
+fn tidied(wf: &Workflow, id: &str) -> FramedLayout {
+    tidy_frame(wf, &catalog(), id, W, H, PAD, TITLE_H)
+}
+
+fn position(wf: &Workflow, id: &str) -> (f32, f32) {
+    let n = wf.nodes.iter().find(|n| n.id == id).unwrap();
+    (n.x, n.y)
+}
+
+#[test]
+fn tidying_a_frame_rearranges_its_nodes_compactly_and_leaves_the_rest_alone() {
+    // c and d wait for p, which lies outside: in the whole graph they sit in
+    // columns 1 and 2, but the frame only needs two.
+    let mut wf = graph(
+        vec![
+            action("p", 20.0, 20.0),
+            action("c", 520.0, 160.0),
+            action("d", 800.0, 230.0),
+            action("q", 1300.0, 600.0),
+            action("r", 50.0, 550.0),
+        ],
+        vec![
+            edge("p", "c", EdgeKind::After),
+            edge("c", "d", EdgeKind::After),
+        ],
+    );
+    wf.groups = vec![
+        frame("g1", 500.0, 100.0, 700.0, 300.0),
+        frame("g2", 0.0, 500.0, 400.0, 300.0),
+    ];
+    let before = owners(&wf);
+    assert_eq!(before[1].1.as_deref(), Some("g1"));
+    assert_eq!(before[2].1.as_deref(), Some("g1"));
+
+    let layout = tidied(&wf, "g1");
+    // Only the frame's own nodes and frame are in the result.
+    let ids: Vec<&str> = layout.nodes.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["c", "d"]);
+    assert_eq!(layout.frames.len(), 1);
+    assert_eq!(layout.frames[0].id, "g1");
+    // The first column in use sits at the frame's left edge.
+    let col = W + LAYOUT_GAP_X;
+    assert_eq!(at(&layout.nodes, "c"), (500.0 + PAD, 100.0 + TITLE_H + PAD));
+    assert_eq!(
+        at(&layout.nodes, "d"),
+        (500.0 + PAD + col, 100.0 + TITLE_H + PAD)
+    );
+    assert_ne!(at(&layout.nodes, "d"), position(&wf, "d"));
+
+    let after = applied(&wf, &layout);
+    // The frame keeps its top-left corner and hugs what it holds.
+    assert_eq!(
+        rect(&after, "g1"),
+        (
+            500.0,
+            100.0,
+            2.0 * W + LAYOUT_GAP_X + 2.0 * PAD,
+            TITLE_H + 2.0 * PAD + H
+        )
+    );
+    assert_eq!(owners(&after), before);
+    assert_eq!(foreign(&after), None);
+    // Nodes and frames outside keep their exact positions.
+    for id in ["p", "q", "r"] {
+        assert_eq!(position(&after, id), position(&wf, id), "{id}");
+    }
+    assert_eq!(rect(&after, "g2"), rect(&wf, "g2"));
+    // Tidying again changes nothing.
+    assert_eq!(tidied(&after, "g1"), layout);
+}
+
+#[test]
+fn tidying_a_frame_keeps_a_nested_frame_inside_and_its_corner_in_place() {
+    let mut wf = graph(
+        vec![
+            host("h", 140.0, 160.0),
+            action("a", 450.0, 350.0),
+            action("b", 560.0, 480.0),
+            action("z", 1300.0, 150.0),
+        ],
+        vec![
+            edge("a", "h", EdgeKind::Target),
+            edge("b", "h", EdgeKind::Target),
+            edge("a", "b", EdgeKind::After),
+        ],
+    );
+    wf.groups = vec![
+        frame("outer", 100.0, 100.0, 800.0, 600.0),
+        frame("inner", 400.0, 300.0, 400.0, 300.0),
+        frame("other", 1200.0, 100.0, 400.0, 300.0),
+    ];
+    let before = owners(&wf);
+    assert_eq!(before[0].1.as_deref(), Some("outer"));
+    assert_eq!(before[1].1.as_deref(), Some("inner"));
+    assert_eq!(before[3].1.as_deref(), Some("other"));
+
+    let layout = tidied(&wf, "outer");
+    let ids: Vec<&str> = layout.frames.iter().map(|f| f.id.as_str()).collect();
+    assert_eq!(ids, ["outer", "inner"]);
+    assert_eq!(layout.nodes.len(), 3);
+    let after = applied(&wf, &layout);
+    let (outer, inner) = (rect(&after, "outer"), rect(&after, "inner"));
+    assert_eq!((outer.0, outer.1), (100.0, 100.0));
+    assert!(strictly_inside(inner, outer), "{inner:?} {outer:?}");
+    assert_eq!(owners(&after), before);
+    assert_eq!(foreign(&after), None);
+    assert_eq!(overlapping(&layout.nodes), None);
+    assert_eq!(position(&after, "z"), position(&wf, "z"));
+    assert_eq!(rect(&after, "other"), rect(&wf, "other"));
+    assert_eq!(tidied(&after, "outer"), layout);
+}
+
+#[test]
+fn a_frame_with_no_node_or_an_unknown_frame_is_left_as_it_is() {
+    let mut wf = graph(vec![action("x", 900.0, 900.0)], Vec::new());
+    wf.groups = vec![
+        frame("empty", 0.0, 0.0, 300.0, 200.0),
+        frame("empty_inner", 20.0, 40.0, 100.0, 100.0),
+    ];
+    assert_eq!(tidied(&wf, "empty"), FramedLayout::default());
+    assert_eq!(tidied(&wf, "nope"), FramedLayout::default());
+    assert_eq!(
+        tidy_frame(&Workflow::default(), &catalog(), "g", W, H, PAD, TITLE_H),
+        FramedLayout::default()
+    );
+}
+
+#[test]
+fn a_frame_that_grows_over_an_outside_node_is_still_applied_and_that_node_stays() {
+    // Two nodes fill the frame's first column on two rows, so it grows down
+    // over y, which sat just below it.
+    let mut wf = graph(
+        vec![
+            action("x", 40.0, 60.0),
+            action("w", 40.0, 100.0),
+            action("y", 40.0, 200.0),
+        ],
+        Vec::new(),
+    );
+    wf.groups = vec![frame("g", 0.0, 0.0, 300.0, 200.0)];
+    assert_eq!(owners(&wf)[2].1, None);
+
+    let layout = tidied(&wf, "g");
+    let after = applied(&wf, &layout);
+    assert_eq!(position(&after, "y"), position(&wf, "y"));
+    let g = rect(&after, "g");
+    assert_eq!(
+        g,
+        (
+            0.0,
+            0.0,
+            W + 2.0 * PAD,
+            TITLE_H + 2.0 * PAD + 2.0 * H + LAYOUT_GAP_Y
+        )
+    );
+    // The limit: the frame now holds the outside node.
+    assert_eq!(owners(&after)[2].1.as_deref(), Some("g"));
+}

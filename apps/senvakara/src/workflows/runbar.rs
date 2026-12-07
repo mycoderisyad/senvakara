@@ -8,7 +8,7 @@ use std::rc::Rc;
 use slint::Model;
 
 use super::live::{bar, now_ms, run_shape, run_word_holds, status_line, RunLive, Sources};
-use super::scope::{Mode, Scope};
+use super::scope::Scope;
 use crate::run::{past_title, Header, LiveBatch, RunPane};
 use crate::{App, Pane, TabInfo};
 
@@ -62,6 +62,7 @@ impl App {
             self.workflows_refresh(false);
         } else {
             self.workflows_live_rows(&changed);
+            self.workflows_live_frames();
             self.workflows_fill_bar();
         }
         if was_active != is_active {
@@ -83,8 +84,7 @@ impl App {
         let Some(o) = open.as_ref() else { return };
         let lives = self.wf.live.borrow();
         let live = lives.get(&o.id);
-        let outdated =
-            live.is_some_and(|l| l.mode == Mode::Check && l.outdated(&run_shape(&o.graph)));
+        let outdated = live.is_some_and(|l| l.mode.dry() && l.outdated(&run_shape(&o.graph)));
         let base = self.wf.base.borrow();
         for id in nodes {
             let Some(index) = o.graph.nodes.iter().position(|n| &n.id == id) else {
@@ -125,8 +125,8 @@ impl App {
         let Some(live) = lives.get(id) else {
             return Sources::default();
         };
-        let outdated = live.mode == Mode::Check
-            && live.outdated(shape.get_or_insert_with(|| run_shape(graph)));
+        let outdated =
+            live.mode.dry() && live.outdated(shape.get_or_insert_with(|| run_shape(graph)));
         self.workflows_run_sources(live, node_id, outdated)
     }
 
@@ -136,7 +136,7 @@ impl App {
             return Sources::default();
         };
         let line = Some((tone.to_string(), text));
-        let dry = live.mode == Mode::Check;
+        let dry = live.mode.dry();
         let state_ms = self.workflows_node_state(node_id).map(|(_, at)| at);
         if !run_word_holds(live.active(), dry, live.ended_at(), state_ms) {
             return Sources::default();
@@ -161,7 +161,7 @@ impl App {
             let lives = self.wf.live.borrow();
             open.as_ref().and_then(|o| {
                 let live = lives.get(&o.id).filter(|l| !l.hidden)?;
-                let outdated = live.mode == Mode::Check && live.outdated(&run_shape(&o.graph));
+                let outdated = live.mode.dry() && live.outdated(&run_shape(&o.graph));
                 Some(bar(live, outdated))
             })
         };
@@ -188,7 +188,7 @@ impl App {
         let check = self.workflows_check_reason(problems);
         let checking = match self.wf.preflight.borrow().as_ref() {
             None => "",
-            Some(Scope::Check) => "check",
+            Some(scope) if scope.dry() => "check",
             Some(_) => "run",
         };
         let frame = self.wf.selected.borrow().group().map(str::to_string);

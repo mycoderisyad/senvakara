@@ -1,0 +1,219 @@
+// The Layers tab of the left panel: the open workflow as a tree, like the layers list of a design
+// tool. A frame holds the frames inside it and its nodes; nodes in no frame are at the top level;
+// the order follows the canvas, top to bottom. A click selects the row's node or frame on the
+// canvas and brings it into view (Ctrl toggles a node, Shift adds it); the chevron folds a frame.
+// With the keyboard on the list: Up and Down move, Left and Right fold and unfold a frame or step
+// to the frame around and into it, Home and End jump, Enter or Space selects. Rust builds the
+// rows and decides what every click and key does (`workflows/layer_tree.rs`).
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { Icon } from "../../components/controls.slint";
+
+// One row: a frame or a node.
+export struct WfLayer {
+    frame: bool,
+    // How many frames it is nested in.
+    depth: int,
+    // Never empty: a frame without a title reads "Untitled frame".
+    title: string,
+    // What a screen reader says: "Install Docker, node, in Web".
+    label: string,
+    // A node's picture, as on its card; empty for a frame.
+    glyph: image,
+    // A frame's palette index into `Theme.frame-hues`.
+    color: int,
+    // A frame that holds something: it has a chevron.
+    has-children: bool,
+    collapsed: bool,
+    selected: bool,
+}
+
+export global WfLayers {
+    // "nodes" | "layers": the tab of the left panel, kept for the session.
+    in-out property <string> tab: "nodes";
+    in property <[WfLayer]> rows;
+    // The row the keyboard is on; -1 when none.
+    in property <int> current: -1;
+    // The list came on screen: Rust fills `rows`, which it leaves alone while the tab is hidden.
+    callback opened();
+    // A click, Enter or Space on a row, with the keys held.
+    callback pick(index: int, ctrl: bool, shift: bool);
+    // The chevron of a frame's row.
+    callback fold(index: int);
+    // "up" | "down" | "left" | "right" | "home" | "end" | "select"; returns whether it was used.
+    callback key(name: string, ctrl: bool, shift: bool) -> bool;
+}
+
+component LayerRow inherits Rectangle {
+    in property <WfLayer> layer;
+    in property <int> index;
+    // The keyboard is on this row and the list has the focus.
+    in property <bool> current;
+    callback picked(ctrl: bool, shift: bool);
+    callback folded();
+    // Ctrl and Shift as held when the row was pressed, for the click that follows.
+    private property <bool> ctrl;
+    private property <bool> shift;
+
+    height: Theme.control-small;
+    border-radius: Theme.radius-small;
+    border-width: root.current ? 1px : 0px;
+    border-color: Theme.accent;
+    background: layer.selected ? Theme.surface-selected : touch.has-hover ? Theme.surface-hover : transparent;
+    accessible-role: list-item;
+    accessible-label: layer.label;
+    accessible-item-index: root.index;
+    accessible-item-selectable: true;
+    accessible-item-selected: layer.selected;
+    accessible-expandable: layer.has-children;
+    accessible-expanded: layer.has-children && !layer.collapsed;
+    accessible-action-default => {
+        root.picked(false, false);
+    }
+    accessible-action-expand => {
+        if layer.has-children {
+            root.folded();
+        }
+    }
+    animate background { duration: Theme.quick; }
+
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.ctrl = event.modifiers.control;
+                root.shift = event.modifiers.shift;
+            }
+        }
+        clicked => {
+            root.picked(root.ctrl, root.shift);
+        }
+    }
+
+    // A selected row is marked by this bar and a heavier title, not by its fill alone.
+    if layer.selected: Rectangle {
+        x: 0px;
+        y: Theme.space-1;
+        width: 2px;
+        height: parent.height - 2 * Theme.space-1;
+        border-radius: 1px;
+        background: Theme.accent;
+    }
+
+    HorizontalLayout {
+        // Deep nesting stops stepping in, so a title keeps some room in a narrow panel.
+        padding-left: Theme.space-2 + Math.min(layer.depth, 6) * Theme.space-3;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-1;
+
+        // The chevron's place, kept empty on a row without one so the pictures line up.
+        Rectangle {
+            width: 16px;
+
+            if layer.has-children: Rectangle {
+                fold := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        root.folded();
+                    }
+                }
+
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    source: layer.collapsed ? @image-url("../../icons/right.svg") : @image-url("../../icons/chevron-down.svg");
+                    tint: fold.has-hover ? Theme.text : Theme.text-muted;
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: layer.frame ? @image-url("../../icons/frame.svg") : layer.glyph;
+                tint: layer.frame ? Theme.frame-hue(layer.color) : layer.selected ? Theme.text : Theme.text-muted;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            vertical-alignment: center;
+            text: layer.title;
+            color: Theme.text;
+            font-size: Theme.text-body;
+            font-weight: layer.selected ? Theme.weight-strong : layer.frame ? Theme.weight-medium : Theme.weight-regular;
+            overflow: elide;
+        }
+    }
+}
+
+export component LayersList inherits Rectangle {
+    private property <length> row-height: Theme.control-small;
+    private property <int> current: WfLayers.current;
+
+    // Keep the keyboard's row in view.
+    changed current => {
+        if (current >= 0 && current * row-height < -list.content-y) {
+            list.content-y = -current * row-height;
+        } else if (current >= 0 && (current + 1) * row-height > list.visible-height - list.content-y) {
+            list.content-y = list.visible-height - (current + 1) * row-height;
+        }
+    }
+
+    init => {
+        WfLayers.opened();
+    }
+
+    pure function key-name(text: string) -> string {
+        text == Key.UpArrow ? "up" : text == Key.DownArrow ? "down" : text == Key.LeftArrow ? "left" : text == Key.RightArrow ? "right" : text == Key.Home ? "home" : text == Key.End ? "end" : text == Key.Return || text == " " ? "select" : ""
+    }
+
+    // One stop for Tab: the arrow keys move inside the list.
+    focus := FocusScope {
+        key-pressed(event) => {
+            if root.key-name(event.text) == "" || event.modifiers.alt {
+                return reject;
+            }
+            WfLayers.key(root.key-name(event.text), event.modifiers.control, event.modifiers.shift) ? accept : reject
+        }
+
+        list := ListView {
+            width: parent.width;
+            height: parent.height;
+            accessible-role: AccessibleRole.list;
+            accessible-label: "Layers";
+            accessible-item-count: WfLayers.rows.length;
+
+            for layer[i] in WfLayers.rows: LayerRow {
+                layer: layer;
+                index: i;
+                current: focus.has-focus && i == WfLayers.current;
+                picked(ctrl, shift) => {
+                    focus.focus();
+                    WfLayers.pick(i, ctrl, shift);
+                }
+                folded => {
+                    focus.focus();
+                    WfLayers.fold(i);
+                }
+            }
+        }
+    }
+
+    // The list has the focus but the keyboard is on no row yet: the ring is around the list.
+    if focus.has-focus && WfLayers.current < 0: Rectangle {
+        border-radius: Theme.radius-small;
+        border-width: 1px;
+        border-color: Theme.accent;
+    }
+
+    if WfLayers.rows.length == 0: Text {
+        x: 0px;
+        y: Theme.space-1;
+        width: parent.width;
+        text: "Nothing on the canvas yet";
+        color: Theme.text-muted;
+        font-size: Theme.text-small;
+        wrap: word-wrap;
+    }
+}

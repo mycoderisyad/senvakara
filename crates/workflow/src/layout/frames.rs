@@ -10,6 +10,9 @@
 //! user gave them; columns stay those of the whole graph, so order
 //! connections still point right across frames. A frame that holds no node,
 //! even through its children, keeps its size and moves with its children.
+//!
+//! [`tidy_frame`] does the same for one frame and what lies inside it, and
+//! leaves the rest of the graph alone.
 
 use super::{auto_layout, placed, Grid, Placed, LAYOUT_LANE_GAP};
 use crate::graph::{group_of, Group, Workflow};
@@ -57,63 +60,26 @@ pub fn auto_layout_framed(
     if n == 0 {
         return FramedLayout::default();
     }
-    let groups = wf.groups.as_slice();
-    let owner: Vec<Option<usize>> = wf
-        .nodes
-        .iter()
-        .map(|node| {
-            group_of(wf, node, card_w, card_h)
-                .and_then(|g| groups.iter().position(|o| std::ptr::eq(o, g)))
-        })
-        .collect();
-    let parent = parents(groups);
-    let mut children: Vec<Vec<usize>> = vec![Vec::new(); groups.len()];
-    for (g, p) in parent.iter().enumerate() {
-        if let Some(p) = *p {
-            children[p].push(g);
-        }
-    }
-    let mut filled = vec![false; groups.len()];
-    for &first in &owner {
-        let mut at = first;
-        while let Some(g) = at.filter(|&g| !filled[g]) {
-            filled[g] = true;
-            at = parent[g];
-        }
-    }
-
-    let left = wf.nodes.iter().map(|node| node.x).fold(f32::MAX, f32::min);
+    let mut framer = Framer::read(wf, catalog, card_w, card_h, pad, title_h);
     let top = wf
         .nodes
         .iter()
         .map(|node| node.y)
-        .chain(groups.iter().map(|g| g.y))
+        .chain(wf.groups.iter().map(|g| g.y))
         .fold(f32::MAX, f32::min);
-    let mut items: Vec<Item> = (0..groups.len())
-        .filter(|&g| parent[g].is_none())
+    let mut items: Vec<Item> = (0..wf.groups.len())
+        .filter(|&g| framer.parent[g].is_none())
         .map(Item::Frame)
         .collect();
-    let loose: Vec<usize> = (0..n).filter(|&i| owner[i].is_none()).collect();
+    let loose: Vec<usize> = (0..n).filter(|&i| framer.owner[i].is_none()).collect();
     if !loose.is_empty() {
         items.push(Item::Band(loose));
     }
-
-    let mut framer = Framer {
-        grid: Grid::new(wf, catalog, card_w, card_h),
-        groups,
-        owner,
-        children,
-        filled,
-        left: left.round(),
-        pad,
-        title_h,
-        pos: vec![(0.0, 0.0); n],
-        rects: groups.iter().map(|g| (g.x, g.y, g.w, g.h)).collect(),
-    };
     framer.stack(items, top.round());
     FramedLayout {
         nodes: placed(wf, &framer.pos),
-        frames: groups
+        frames: wf
+            .groups
             .iter()
             .zip(&framer.rects)
             .map(|(g, &(x, y, w, h))| FrameRect {
@@ -122,6 +88,87 @@ pub fn auto_layout_framed(
                 y,
                 w,
                 h,
+            })
+            .collect(),
+    }
+}
+
+/// "Tidy up this frame": the layout of [`auto_layout_framed`] for the frame
+/// `frame_id` alone, with the nodes it holds and the frames wholly inside it.
+/// Everything else stays where it is and is not in the result. The frame's
+/// top-left corner stays; the frame and the frames inside it are refitted
+/// around their nodes. Columns are compact inside the frame: the first column
+/// in use sits at its left edge, instead of the column the node had in the
+/// whole graph. Each node still belongs to the frame that held it, and laying
+/// out the result again changes nothing.
+///
+/// A frame that holds no node, even through its children, or an unknown
+/// `frame_id`, gives an empty result. The result is applied as it is: when the
+/// refitted frame grows over a node of no frame or of another frame, that node
+/// stays where it is and the frame then holds it, because the layout never
+/// moves what lies outside the frame.
+pub fn tidy_frame(
+    wf: &Workflow,
+    catalog: &Catalog,
+    frame_id: &str,
+    card_w: f32,
+    card_h: f32,
+    pad: f32,
+    title_h: f32,
+) -> FramedLayout {
+    let Some(root) = wf.groups.iter().position(|g| g.id == frame_id) else {
+        return FramedLayout::default();
+    };
+    let mut framer = Framer::read(wf, catalog, card_w, card_h, pad, title_h);
+    if !framer.filled[root] {
+        return FramedLayout::default();
+    }
+    // The frame and every frame under it.
+    let mut scope = vec![root];
+    let mut next = 0;
+    while next < scope.len() {
+        scope.extend(framer.children[scope[next]].iter().copied());
+        next += 1;
+    }
+    let members: Vec<usize> = (0..wf.nodes.len())
+        .filter(|&i| framer.owner[i].is_some_and(|g| scope.contains(&g)))
+        .collect();
+    let first = members
+        .iter()
+        .map(|&i| framer.grid.column[i])
+        .min()
+        .unwrap_or(0);
+    for &i in &members {
+        framer.grid.column[i] -= first;
+    }
+
+    let corner = &wf.groups[root];
+    let (x, y) = (corner.x, corner.y);
+    framer.left = x;
+    framer.place(&Item::Frame(root), y);
+    // Nested frames push the frame's edge left of the first column; move
+    // everything so the frame's corner is where it was.
+    let (dx, dy) = (x - framer.rects[root].0, y - framer.rects[root].1);
+    FramedLayout {
+        nodes: members
+            .iter()
+            .map(|&i| Placed {
+                id: wf.nodes[i].id.clone(),
+                x: (framer.pos[i].0 + dx).round(),
+                y: (framer.pos[i].1 + dy).round(),
+            })
+            .collect(),
+        frames: scope
+            .iter()
+            .map(|&g| {
+                let (rx, ry, w, h) = framer.rects[g];
+                FrameRect {
+                    id: wf.groups[g].id.clone(),
+                    x: rx + dx,
+                    y: ry + dy,
+                    w,
+                    h,
+                }
             })
             .collect(),
     }
@@ -174,6 +221,7 @@ struct Framer<'a> {
     grid: Grid<'a>,
     groups: &'a [Group],
     owner: Vec<Option<usize>>,
+    parent: Vec<Option<usize>>,
     children: Vec<Vec<usize>>,
     filled: Vec<bool>,
     left: f32,
@@ -183,7 +231,58 @@ struct Framer<'a> {
     rects: Vec<(f32, f32, f32, f32)>,
 }
 
-impl Framer<'_> {
+impl<'a> Framer<'a> {
+    /// Reads the frame of every node and the frame tree of `wf`, which has at
+    /// least one node, before anything moves. `left` starts at the graph's
+    /// leftmost node.
+    fn read(
+        wf: &'a Workflow,
+        catalog: &Catalog,
+        card_w: f32,
+        card_h: f32,
+        pad: f32,
+        title_h: f32,
+    ) -> Self {
+        let groups = wf.groups.as_slice();
+        let owner: Vec<Option<usize>> = wf
+            .nodes
+            .iter()
+            .map(|node| {
+                group_of(wf, node, card_w, card_h)
+                    .and_then(|g| groups.iter().position(|o| std::ptr::eq(o, g)))
+            })
+            .collect();
+        let parent = parents(groups);
+        let mut children: Vec<Vec<usize>> = vec![Vec::new(); groups.len()];
+        for (g, p) in parent.iter().enumerate() {
+            if let Some(p) = *p {
+                children[p].push(g);
+            }
+        }
+        let mut filled = vec![false; groups.len()];
+        for &first in &owner {
+            let mut at = first;
+            while let Some(g) = at.filter(|&g| !filled[g]) {
+                filled[g] = true;
+                at = parent[g];
+            }
+        }
+        let left = wf.nodes.iter().map(|node| node.x).fold(f32::MAX, f32::min);
+        Framer {
+            grid: Grid::new(wf, catalog, card_w, card_h),
+            groups,
+            owner,
+            parent,
+            children,
+            filled,
+            left: left.round(),
+            pad,
+            title_h,
+            pos: vec![(0.0, 0.0); wf.nodes.len()],
+            rects: groups.iter().map(|g| (g.x, g.y, g.w, g.h)).collect(),
+        }
+    }
+
     /// The top-left corner `item` had before the layout, as (y, x).
     fn corner(&self, item: &Item) -> (f32, f32) {
         match item {

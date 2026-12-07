@@ -93,7 +93,7 @@ pub(crate) async fn workflow_preflight(
         Err(e) => return blocked("invalid", e.message),
     };
     let covered = workflow::covers(&plan, &mode);
-    let dry_run = req.mode == RunMode::DryRun;
+    let dry_run = req.mode.dry();
     let mut items = Vec::new();
 
     // The SSH steps of the run, grouped by host in plan order.

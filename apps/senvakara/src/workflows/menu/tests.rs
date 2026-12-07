@@ -51,6 +51,7 @@ fn a_node_offers_details_rename_the_clipboard_a_frame_and_delete() {
             "Rename",
             "Run this node (only this one)",
             "Run from here",
+            "Check this node",
             "Show log",
             "Duplicate",
             "Copy",
@@ -65,7 +66,15 @@ fn a_node_offers_details_rename_the_clipboard_a_frame_and_delete() {
 fn several_nodes_offer_what_applies_to_all_of_them() {
     assert_eq!(
         labels(Target::Many, &busy()),
-        ["Duplicate", "Copy", "Cut", "Frame selection", "Delete"]
+        [
+            "Duplicate",
+            "Copy",
+            "Cut",
+            "Frame selection",
+            "Run selected nodes",
+            "Check selected nodes",
+            "Delete"
+        ]
     );
 }
 
@@ -92,7 +101,9 @@ fn a_frame_offers_rename_a_run_its_eight_colours_by_word_and_both_ways_to_remove
         [
             "Rename",
             "Select members",
+            "Tidy up this frame",
             "Run this frame",
+            "Check this frame",
             "Colour: Teal",
             "Colour: Blue",
             "Colour: Violet",
@@ -139,8 +150,13 @@ fn a_disabled_item_stays_in_the_menu_and_says_why() {
             (false, "The workflow has no nodes yet.")
         );
     }
-    let members = item(Target::Frame(0), &empty, "select-members");
-    assert!(!members.enabled && !members.reason.is_empty());
+    for id in ["select-members", "tidy-frame"] {
+        let it = item(Target::Frame(0), &empty, id);
+        assert_eq!(
+            (it.enabled, it.reason.as_str()),
+            (false, "This frame holds no nodes.")
+        );
+    }
     let full = Facts {
         frames: MAX_GROUPS,
         ..busy()
@@ -197,6 +213,7 @@ fn every_item_id_is_handled_by_exactly_one_action() {
         "details",
         "new-frame-here",
         "select-members",
+        "tidy-frame",
         "delete-frame-and-members",
         "edge-service",
         "edge-after",
@@ -204,11 +221,16 @@ fn every_item_id_is_handled_by_exactly_one_action() {
         "color-7",
         "run-from-here",
         "run-frame",
+        "run-selection",
+        "check-node",
+        "check-frame",
+        "check-selection",
         "show-log",
     ] {
         assert!(command(id).is_none(), "{id}");
         assert!(seen.contains(id), "{id} is in no menu");
     }
+    assert_eq!(action("tidy-frame"), Some(Action::TidyFrame));
     assert_eq!(action("color-3"), Some(Action::Color(3)));
     assert_eq!(action("edge-service"), Some(Action::UsesService(true)));
     assert_eq!(action("color-8"), None);
@@ -218,25 +240,44 @@ fn every_item_id_is_handled_by_exactly_one_action() {
 }
 
 #[test]
-fn only_a_single_node_or_a_frame_offers_the_run_actions() {
+fn a_node_a_selection_and_a_frame_offer_their_run_and_check_actions() {
     for target in every_target() {
         let runs: Vec<String> = ids(target, &busy())
             .into_iter()
-            .filter(|id| id.starts_with("run") || id == "show-log")
+            .filter(|id| id.starts_with("run") || id.starts_with("check") || id == "show-log")
             .collect();
         match target {
-            Target::Node => assert_eq!(runs, ["run-node", "run-from-here", "show-log"]),
-            Target::Frame(_) => assert_eq!(runs, ["run-frame"]),
+            Target::Node => assert_eq!(
+                runs,
+                ["run-node", "run-from-here", "check-node", "show-log"]
+            ),
+            Target::Many => assert_eq!(runs, ["run-selection", "check-selection"]),
+            Target::Frame(_) => assert_eq!(runs, ["run-frame", "check-frame"]),
             _ => assert!(runs.is_empty(), "{target:?} offers {runs:?}"),
         }
     }
-    // A frame that cannot run keeps the item and says why.
-    let blocked = Facts {
-        run_block: Some(NO_FRAME_STEP),
-        ..busy()
-    };
-    let it = item(Target::Frame(0), &blocked, "run-frame");
-    assert_eq!((it.enabled, it.reason.as_str()), (false, NO_FRAME_STEP));
+    // A frame or a selection that cannot run keeps its items and says why.
+    for (target, block, ids) in [
+        (
+            Target::Frame(0),
+            NO_FRAME_STEP,
+            ["run-frame", "check-frame"],
+        ),
+        (
+            Target::Many,
+            NO_SELECTED_STEP,
+            ["run-selection", "check-selection"],
+        ),
+    ] {
+        let blocked = Facts {
+            run_block: Some(block),
+            ..busy()
+        };
+        for id in ids {
+            let it = item(target, &blocked, id);
+            assert_eq!((it.enabled, it.reason.as_str()), (false, block));
+        }
+    }
 }
 
 #[test]
@@ -246,7 +287,7 @@ fn a_node_that_cannot_run_or_has_no_log_says_why() {
         log: false,
         ..busy()
     };
-    for id in ["run-node", "run-from-here"] {
+    for id in ["run-node", "run-from-here", "check-node"] {
         let it = item(Target::Node, &blocked, id);
         assert_eq!((it.enabled, it.reason.as_str()), (false, RUN_GOING));
     }

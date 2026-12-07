@@ -25,6 +25,8 @@ component TabButton inherits Rectangle {
     in property <bool> active;
     in property <bool> exited;
     in property <bool> closable: true;
+    // The close button's tip; off for tabs inside the scrolling row, which would cut it.
+    in property <bool> close-tip: true;
     callback selected();
     callback closed();
     // The tab became the active one: the strip scrolls it into view.
@@ -100,6 +102,7 @@ component TabButton inherits Rectangle {
         if root.closable: VerticalLayout {
             alignment: center;
             IconButton {
+                tooltip: root.close-tip;
                 size: 22px;
                 icon: @image-url("../icons/close.svg");
                 label: "Close " + root.title;
@@ -198,6 +201,7 @@ export component TabStrip inherits Rectangle {
                             // The New Tab page belongs to no machine yet.
                             tinted: tab.kind != "new-tab";
                             exited: tab.exited;
+                            close-tip: false;
                             active: root.active == index;
                             selected => {
                                 root.select(index);
@@ -228,6 +232,7 @@ export component TabStrip inherits Rectangle {
                     size: Theme.tab-height;
                     icon: @image-url("../icons/plus.svg");
                     label: "New tab";
+                    shortcut: "Ctrl+Shift+T";
                     clicked => {
                         root.new-session();
                     }
@@ -236,8 +241,7 @@ export component TabStrip inherits Rectangle {
                 chevron := IconButton {
                     size: Theme.tab-height;
                     icon: @image-url("../icons/chevron-down.svg");
-                    label: "Open a shell or a host in a new tab";
-                    clicked => {
+                    label: "Open a shell or a host in a new tab";                    clicked => {
                         root.quick-opening();
                         menu.show();
                     }

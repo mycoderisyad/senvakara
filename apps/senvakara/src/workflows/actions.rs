@@ -63,12 +63,18 @@ impl App {
             Command::Group => self.workflows_frame_selection(),
             Command::Ungroup => self.workflows_ungroup(),
             Command::Run => self.workflows_launch(Scope::Full),
+            // Ctrl+Enter: the frame, the selected nodes or the one node runs alone.
             Command::RunNode => {
                 let id = self.workflows_selected();
+                let several = self.wf.selected.borrow().nodes().len() > 1;
                 if self.wf.selected.borrow().group().is_some() {
-                    self.workflows_frame_run();
+                    self.workflows_frame_run(false);
+                } else if several {
+                    self.workflows_selection_run(false);
                 } else if id.is_empty() {
-                    self.workflows_error("Select one node or a frame to run it on its own.");
+                    self.workflows_error(
+                        "Select a node, several nodes or a frame to run them on their own.",
+                    );
                 } else {
                     self.workflows_launch(Scope::Only(id));
                 }

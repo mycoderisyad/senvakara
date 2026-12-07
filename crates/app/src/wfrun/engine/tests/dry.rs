@@ -79,3 +79,25 @@ async fn a_dry_run_where_every_check_answers_succeeds() {
     assert_eq!(ran.status, RunStatus::Succeeded);
     assert_eq!(ran.message, "0 would change, 1 up to date, 1 unknown");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_dry_run_of_some_steps_checks_only_those_and_counts_only_their_verdicts() {
+    // b waits for a, which is not chosen: it counts as met, so b is checked.
+    let plan = plan_of(
+        vec![node("a", "h1"), node("b", "h1"), node("c", "h2")],
+        &[(0, 1, When::Success)],
+    );
+    let chosen = ["b", "c"].map(String::from).into_iter().collect();
+    let will: &[Act] = &[Act::Verdict(DryVerdict::WillChange)];
+    let up: &[Act] = &[Act::Verdict(DryVerdict::UpToDate)];
+    let mode = RunMode::Steps(chosen);
+    let ran = run_in(&plan, &mode, 3, &[(1, will), (2, up)], SECOND, None, true).await;
+    assert!(ran.calls_of(0).is_empty());
+    let RunEvent::Step { status, .. } = ran.last(0) else {
+        unreachable!()
+    };
+    assert_eq!(*status, StepStatus::Skipped);
+    assert_eq!((ran.calls_of(1).len(), ran.calls_of(2).len()), (1, 1));
+    assert_eq!(ran.status, RunStatus::Succeeded);
+    assert_eq!(ran.message, "1 would change, 1 up to date");
+}

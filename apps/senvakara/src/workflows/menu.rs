@@ -2,8 +2,8 @@
 //! offers for what it was asked on, and what each item id does. Pure: the items are one table,
 //! so a new item is one entry, and every id resolves to exactly one [`Action`]. An item that
 //! cannot be used now stays in the menu with the reason. A node offers its run actions
-//! (WF-PROD-21): run it alone, run from it, and its log in the latest run; a frame offers to run
-//! its nodes alone.
+//! (WF-PROD-21): run it alone, run from it, check it, and its log in the latest run; a frame and
+//! a selection of several nodes offer to run their nodes alone or to check only them.
 
 use senvakara_app::workflow::{EdgeKind, NodeAction, GROUP_COLORS, MAX_GROUPS};
 
@@ -35,8 +35,8 @@ pub struct Facts {
     pub frames: usize,
     /// Nodes the frame holds, for a frame's menu.
     pub members: usize,
-    /// Why the node, or the frame's nodes, cannot run now, for a node's or a frame's menu; `None`
-    /// when it can.
+    /// Why the node, the selected nodes or the frame's nodes cannot run or be checked now, for a
+    /// node's, a selection's or a frame's menu; `None` when they can.
     pub run_block: Option<&'static str>,
     /// The latest run wrote a log for the node.
     pub log: bool,
@@ -47,6 +47,9 @@ pub const NOT_A_STEP: &str =
     "Only an action that runs on a machine can run on its own; this node is not one.";
 /// Why a frame cannot run on its own: none of its nodes is an action.
 pub const NO_FRAME_STEP: &str = "This frame holds no action that runs on a machine.";
+/// Why the selected nodes cannot run on their own: none of them is an action.
+pub const NO_SELECTED_STEP: &str =
+    "None of the selected nodes is an action that runs on a machine.";
 /// Why no node can run while the workflow cannot.
 pub const NOT_READY: &str = "The workflow cannot run yet: the toolbar says why.";
 /// Why no node can run while a run of the workflow is going.
@@ -78,6 +81,8 @@ pub enum Action {
     /// An empty frame where the canvas menu was opened.
     NewFrameHere,
     SelectMembers,
+    /// Auto layout of the selected frame alone.
+    TidyFrame,
     DeleteFrameAndMembers,
     /// Gives the selected frame this palette colour.
     Color(u8),
@@ -87,6 +92,14 @@ pub enum Action {
     RunFromHere,
     /// Runs the nodes of the selected frame alone.
     RunFrame,
+    /// Runs the selected nodes alone.
+    RunSelection,
+    /// Only the check of the selected node.
+    CheckNode,
+    /// Only the checks of the selected frame's nodes.
+    CheckFrame,
+    /// Only the checks of the selected nodes.
+    CheckSelection,
     /// Opens the run tab at the selected node's step of the latest run.
     ShowLog,
     // node actions (ADR-038)
@@ -103,11 +116,16 @@ pub fn action(id: &str) -> Option<Action> {
         "details" => Some(Action::Details),
         "new-frame-here" => Some(Action::NewFrameHere),
         "select-members" => Some(Action::SelectMembers),
+        "tidy-frame" => Some(Action::TidyFrame),
         "delete-frame-and-members" => Some(Action::DeleteFrameAndMembers),
         "edge-service" => Some(Action::UsesService(true)),
         "edge-after" => Some(Action::UsesService(false)),
         "run-from-here" => Some(Action::RunFromHere),
         "run-frame" => Some(Action::RunFrame),
+        "run-selection" => Some(Action::RunSelection),
+        "check-node" => Some(Action::CheckNode),
+        "check-frame" => Some(Action::CheckFrame),
+        "check-selection" => Some(Action::CheckSelection),
         "show-log" => Some(Action::ShowLog),
         _ if id.starts_with("node-") => {
             super::node_state::action_of(&id["node-".len()..]).map(Action::Node)
@@ -226,6 +244,7 @@ const ENTRIES: &[Entry] = &[
         .divider()
         .blocked(no_run),
     entry("run-from-here", "Run from here", &[On::Node]).blocked(no_run),
+    entry("check-node", "Check this node", &[On::Node]).blocked(no_run),
     entry("show-log", "Show log", &[On::Node]).blocked(no_log),
     entry("duplicate", "Duplicate", NODES).divider(),
     entry("copy", "Copy", NODES),
@@ -236,6 +255,10 @@ const ENTRIES: &[Entry] = &[
     entry("frame-selection", "Frame selection", &[On::Many])
         .divider()
         .blocked(full),
+    entry("run-selection", "Run selected nodes", &[On::Many])
+        .divider()
+        .blocked(no_run),
+    entry("check-selection", "Check selected nodes", &[On::Many]).blocked(no_run),
     entry("delete", "Delete", NODES).danger(),
     entry(
         "edge-service",
@@ -245,9 +268,11 @@ const ENTRIES: &[Entry] = &[
     entry("edge-after", "Change to: runs after", &[On::Service]),
     entry("delete", "Delete connection", &[On::Edge]).danger(),
     entry("select-members", "Select members", &[On::Frame]).blocked(empty_frame),
+    entry("tidy-frame", "Tidy up this frame", &[On::Frame]).blocked(empty_frame),
     entry("run-frame", "Run this frame", &[On::Frame])
         .divider()
         .blocked(no_run),
+    entry("check-frame", "Check this frame", &[On::Frame]).blocked(no_run),
     entry("paste", "Paste", &[On::Canvas]).blocked(no_paste),
     entry("select-all", "Select all", &[On::Canvas]).blocked(no_nodes),
     entry("auto-layout", "Auto layout", &[On::Canvas]).blocked(no_nodes),
