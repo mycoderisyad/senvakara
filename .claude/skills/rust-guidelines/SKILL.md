@@ -145,7 +145,7 @@ Code for each point is in `references/house-patterns.md`.
   (`crates/app/src/terminal.rs:12-25`). Match the crate you are in.
 - In a module root or crate root, write `mod` declarations first, then `pub use` re-exports, then
   `use` imports (`main.rs`, `jobs.rs`, `files.rs`, `inventory.rs`, `term.rs`;
-  `crates/app/src/lib.rs:20-69`). The Style Guide puts imports before module declarations
+  `crates/app/src/lib.rs:20-70`). The Style Guide puts imports before module declarations
   ([items][sg-items]); the house order is preferred because a root then reads as a table of
   contents.
 - Tests come last in a file. `impl App` comes after the types and helpers it uses.
@@ -177,7 +177,7 @@ Code for each point is in `references/house-patterns.md`.
   The message must already be redacted: no secrets, key paths or credentials
   (`crates/core/src/error.rs:34-35`).
 - Use `anyhow` with `.with_context(...)` inside adapters and at startup, and `thiserror` for error
-  types callers match on (`crates/app/src/lib.rs:97-102`, `crates/core/src/error.rs:36`).
+  types callers match on (`crates/app/src/lib.rs:98-103`, `crates/core/src/error.rs:36`).
 - Reject bad input at the boundary with `ErrorCode::InvalidInput`, before any side effect
   (`crates/app/src/terminal.rs:88-94`).
 - In the UI, turn a `CoreError` into words with `inventory::friendly` or `friendly_with`
