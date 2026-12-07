@@ -3,7 +3,7 @@
 
 import { TextEdit } from "std-widgets.slint";
 import { Theme } from "../../theme.slint";
-import { Icon } from "../controls.slint";
+import { Icon, Tip } from "../controls.slint";
 
 // One chip of a wrapped list. `index` is its position in the list the chips were made from.
 export struct ChipItem {
@@ -463,9 +463,14 @@ export component ToolButton inherits Rectangle {
     in property <image> icon;
     in property <string> text;
     in property <bool> filled;
-    // Read out instead of `text` when the button shows no word (a chevron).
+    // Read out instead of `text` when the button shows no word (a chevron); it is then also the
+    // tip shown after the pointer rests on the button.
     in property <string> label: text;
     callback clicked();
+
+    // The pointer has rested long enough; a press hides the tip until the pointer leaves.
+    private property <bool> armed;
+    private property <bool> blocked;
 
     // Filled: the page's own actions (New host, New key, ...). Plain: the ones next to them.
     private property <color> fill: filled ? Theme.surface-hover : transparent;
@@ -494,11 +499,39 @@ export component ToolButton inherits Rectangle {
         }
     }
 
+    Timer {
+        interval: Theme.tip-delay;
+        running: root.text == "" && touch.has-hover && !root.armed && !root.blocked;
+        triggered => {
+            root.armed = true;
+        }
+    }
+
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
             root.clicked();
         }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.armed = false;
+                root.blocked = true;
+            }
+        }
+        changed has-hover => {
+            if !self.has-hover {
+                root.armed = false;
+                root.blocked = false;
+            }
+        }
+    }
+
+    if root.armed && touch.has-hover && !touch.pressed: Tip {
+        anchor-x: root.absolute-position.x;
+        anchor-y: root.absolute-position.y;
+        anchor-width: root.width;
+        anchor-height: root.height;
+        label: root.label;
     }
 
     row := HorizontalLayout {

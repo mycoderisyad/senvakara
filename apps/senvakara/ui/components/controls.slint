@@ -9,6 +9,70 @@ export component Icon inherits Image {
     colorize: tint;
 }
 
+// The tip of an icon-only button, a child of that button: above it, centred on it, kept between
+// `tip-left` and `tip-right` and inside the window. A button too near the top of the window for
+// it, or just under the tab strip (which is drawn over what lies below it), gets the tip below
+// instead. It has no pointer area of its own and never takes the focus.
+export component Tip inherits Rectangle {
+    // The button's place in the window and its size.
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    in property <length> anchor-width;
+    in property <length> anchor-height;
+    in property <string> label;
+    in property <string> shortcut;
+    // Why the button cannot be used ("" when it can).
+    in property <string> reason;
+    in property <length> tip-left: -10000px;
+    in property <length> tip-right: 10000px;
+
+    x: Math.max(Math.max(root.tip-left, Theme.space-2) - root.anchor-x, Math.min((root.anchor-width - self.width) / 2, Math.min(root.tip-right, Theme.window-width - Theme.space-2) - root.anchor-x - self.width));
+    y: root.anchor-y < Theme.tab-strip + self.height + Theme.space-2 + Theme.space-1 ? root.anchor-height + Theme.space-2 : -self.height - Theme.space-2;
+    width: lines.preferred-width;
+    height: lines.preferred-height;
+    border-radius: Theme.radius-small;
+    border-width: 1px;
+    border-color: Theme.hairline-strong;
+    background: Theme.surface;
+    drop-shadow-blur: 12px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000059;
+
+    lines := VerticalLayout {
+        padding-top: Theme.space-1 + 2px;
+        padding-bottom: Theme.space-1 + 2px;
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-2;
+        spacing: 2px;
+
+        HorizontalLayout {
+            alignment: start;
+            spacing: Theme.space-2;
+
+            Text {
+                text: root.label;
+                color: Theme.text;
+                font-size: Theme.text-small;
+                font-weight: Theme.weight-medium;
+            }
+
+            if root.shortcut != "": Text {
+                text: root.shortcut;
+                color: Theme.text-faint;
+                font-size: Theme.text-small;
+            }
+        }
+
+        if root.reason != "": Text {
+            max-width: 240px;
+            text: root.reason;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
+    }
+}
+
 // A square, icon-only button. `label` is the accessible name.
 export component IconButton inherits Rectangle {
     in property <image> icon;
@@ -113,55 +177,16 @@ export component IconButton inherits Rectangle {
         opacity: root.enabled ? 1 : 0.4;
     }
 
-    // The tip: above the button, centred on it, kept between `tip-left` and `tip-right` and inside
-    // the window. A button too near the top of the window for it goes below instead. It has no
-    // pointer area of its own and never takes the focus.
-    if root.tip-shown: Rectangle {
-        x: Math.max(Math.max(root.tip-left, Theme.space-2) - root.absolute-position.x, Math.min((root.width - self.width) / 2, Math.min(root.tip-right, Theme.window-width - Theme.space-2) - root.absolute-position.x - self.width));
-        y: root.absolute-position.y < self.height + Theme.space-2 + Theme.space-1 ? root.height + Theme.space-2 : -self.height - Theme.space-2;
-        width: lines.preferred-width;
-        height: lines.preferred-height;
-        border-radius: Theme.radius-small;
-        border-width: 1px;
-        border-color: Theme.hairline-strong;
-        background: Theme.surface;
-        drop-shadow-blur: 12px;
-        drop-shadow-offset-y: 4px;
-        drop-shadow-color: #00000059;
-
-        lines := VerticalLayout {
-            padding-top: Theme.space-1 + 2px;
-            padding-bottom: Theme.space-1 + 2px;
-            padding-left: Theme.space-2;
-            padding-right: Theme.space-2;
-            spacing: 2px;
-
-            HorizontalLayout {
-                alignment: start;
-                spacing: Theme.space-2;
-
-                Text {
-                    text: root.label;
-                    color: Theme.text;
-                    font-size: Theme.text-small;
-                    font-weight: Theme.weight-medium;
-                }
-
-                if root.shortcut != "": Text {
-                    text: root.shortcut;
-                    color: Theme.text-faint;
-                    font-size: Theme.text-small;
-                }
-            }
-
-            if !root.enabled && root.reason != "": Text {
-                max-width: 240px;
-                text: root.reason;
-                color: Theme.text-muted;
-                font-size: Theme.text-small;
-                wrap: word-wrap;
-            }
-        }
+    if root.tip-shown: Tip {
+        anchor-x: root.absolute-position.x;
+        anchor-y: root.absolute-position.y;
+        anchor-width: root.width;
+        anchor-height: root.height;
+        label: root.label;
+        shortcut: root.shortcut;
+        reason: root.enabled ? "" : root.reason;
+        tip-left: root.tip-left;
+        tip-right: root.tip-right;
     }
 }
 

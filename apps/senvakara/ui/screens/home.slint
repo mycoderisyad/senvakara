@@ -265,8 +265,10 @@ component Sidebar inherits Rectangle {
         spacing: Theme.space-1;
 
         // The product name, as the vault title is in Termius, and the button that collapses the
-        // sidebar to its icons. Collapsed, the button alone stays, over the icons.
+        // sidebar to its icons. Collapsed, the button alone stays, over the icons. Raised, so the
+        // button's tip, which opens below it, is drawn over the items that follow.
         HorizontalLayout {
+            z: 1;
             height: Theme.control-small;
             padding-left: root.compact ? (Theme.row - Theme.control-small) / 2 : Theme.space-2;
             spacing: Theme.space-2;
