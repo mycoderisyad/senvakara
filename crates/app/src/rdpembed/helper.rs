@@ -4,7 +4,11 @@
 //! stdout piped and stderr discarded, no extra environment and no console
 //! window. Every started helper is owned by a watchdog thread that kills it
 //! when its job is over, when it misses its deadline, or when everything that
-//! could stop it is gone, so no error path leaves a helper running.
+//! could stop it is gone, so no error path leaves a helper running. On
+//! Windows every helper is also in a job object that ends it when the
+//! Senvakara process ends, even when Senvakara is killed.
+
+mod job;
 
 use super::RdpEnd;
 use crate::logging;
@@ -127,6 +131,7 @@ pub(super) fn spawn(path: &Path, deadline: Duration) -> Result<Helper, RdpEnd> {
             RdpEnd::HelperFailed
         }
     })?;
+    job::adopt(&child);
     let pipes = (child.stdin.take(), child.stdout.take());
     let child = Reaped(child);
     let (Some(stdin), Some(stdout)) = pipes else {
