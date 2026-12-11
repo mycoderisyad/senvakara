@@ -14,4 +14,6 @@ description = "The app's one HTTPS client and read-only provider adapters (ureq 
 # through russh (ADR-016). JSON goes through serde_json below, not ureq's
 # `json` feature. MIT OR Apache-2.0. Moved here from adapters-github.
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+serde.workspace = true
+serde_json = "1"
 thiserror.workspace = true
