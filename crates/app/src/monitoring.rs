@@ -15,7 +15,9 @@
 
 mod api;
 mod collect;
+mod connections;
 mod live;
+mod providers;
 mod scheduler;
 mod views;
 
@@ -24,6 +26,9 @@ mod tests;
 
 use std::sync::{Arc, OnceLock};
 
+pub use connections::{
+    CheckOutcome, ConnectionState, ConnectionView, ProviderKind, ProviderPermissions,
+};
 pub use scheduler::{Budget, MIN_INTERVAL};
 pub use senvakara_monitor_core::cgroup::CgroupVersion;
 pub use senvakara_monitor_core::scan::{Proposal, Unseen};
@@ -41,6 +46,8 @@ use scheduler::Scheduler;
 #[derive(Default)]
 pub struct Service {
     scheduler: OnceLock<Arc<Scheduler>>,
+    connections: connections::State,
+    providers: providers::State,
 }
 
 impl Service {
