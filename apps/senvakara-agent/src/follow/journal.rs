@@ -8,7 +8,8 @@
 //! line.
 
 use senvakara_monitor_core::logquery::{
-    valid_container_name, valid_identifier, valid_unit_name, CommandError, JournalSelector,
+    valid_container_name, valid_full_id, valid_identifier, valid_unit_name, CommandError,
+    JournalSelector,
 };
 
 /// Fields asked for; `__CURSOR` and `__REALTIME_TIMESTAMP` are always
@@ -71,6 +72,10 @@ pub fn follow_args(selector: &JournalSelector, start: Start) -> Result<Vec<Strin
             args.push(format!("CONTAINER_NAME={name}"));
         }
         JournalSelector::Container(name) => return Err(CommandError::BadContainer(name.clone())),
+        JournalSelector::ContainerId(id) if valid_full_id(id) => {
+            args.push(format!("CONTAINER_ID_FULL={id}"));
+        }
+        JournalSelector::ContainerId(id) => return Err(CommandError::BadContainer(id.clone())),
     }
     Ok(args)
 }

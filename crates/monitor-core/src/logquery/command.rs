@@ -226,7 +226,7 @@ fn push_selector(args: &mut Vec<String>, selector: &JournalSelector) -> Result<(
 }
 
 /// A full Docker id: 64 lowercase hexadecimal digits.
-fn valid_full_id(id: &str) -> bool {
+pub fn valid_full_id(id: &str) -> bool {
     id.len() == 64
         && id
             .bytes()
