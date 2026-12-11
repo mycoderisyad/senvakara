@@ -4,6 +4,7 @@
 //! `from`; the desktop thins the answer to at most `max_points` per series.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_monitor_core::model::Unit;
@@ -13,7 +14,7 @@ use senvakara_monitor_core::protocol::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
-use super::client::AgentClient;
+use super::client::{AgentClient, AgentError};
 use super::reach;
 use super::rules::agent_subject;
 use crate::monitoring::collect;
@@ -26,6 +27,8 @@ pub const MAX_HISTORY_SIGNALS: usize = 16;
 pub const MAX_HISTORY_POINTS: usize = 5000;
 /// Longest span one call reads: the 15-minute tier's 180 days.
 pub const MAX_HISTORY_SPAN_SECS: i64 = 180 * 86_400;
+/// Longest one series may take to arrive, chunks or not.
+pub const SERIES_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Whose history is read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,13 +167,19 @@ fn series_name(scope: &HistoryScope, subject: &str, signal: &str) -> CmdResult<S
 }
 
 /// Reads one series. Fails with a sentence.
-async fn read_series(
+pub(super) async fn read_series(
     client: &AgentClient,
     name: &str,
     from: i64,
     to: i64,
 ) -> Result<(Option<Tier>, u32, Vec<Point>), String> {
-    let (_keep, cancel) = watch::channel(false);
+    // An agent that streams on forever (empty chunks pass the point cap)
+    // is stopped after SERIES_TIMEOUT.
+    let (stop, cancel) = watch::channel(false);
+    let timer = tokio::spawn(async move {
+        tokio::time::sleep(SERIES_TIMEOUT).await;
+        let _ = stop.send(true);
+    });
     let request = Request::SeriesRead(SeriesReadParams {
         name: name.to_string(),
         from,
@@ -180,7 +189,7 @@ async fn read_series(
     let mut tier = None;
     let mut step = 0;
     let mut points = Vec::new();
-    client
+    let read = client
         .stream(&request, cancel, |chunk: SeriesChunk| {
             tier = Some(chunk.tier);
             step = chunk.step_secs;
@@ -188,9 +197,16 @@ async fn read_series(
             // A bound on what one series may hold in memory.
             points.len() < 200_000
         })
-        .await
-        .map_err(|e| e.sentence())?;
-    Ok((tier, step, points))
+        .await;
+    let timed_out = timer.is_finished();
+    timer.abort();
+    match read {
+        Ok(_) => Ok((tier, step, points)),
+        Err(AgentError::Cancelled) if timed_out => {
+            Err("The agent took too long to send this history".to_string())
+        }
+        Err(e) => Err(e.sentence()),
+    }
 }
 
 /// History of `signals` of `scope` from `from` to `to` (Unix seconds).
