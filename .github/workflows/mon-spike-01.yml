@@ -79,7 +79,7 @@ jobs:
           rustc --version --verbose
           cargo --version
           zig version
-          cargo zigbuild --version
+          cargo install --list | grep -A1 cargo-zigbuild
 
       - name: Build
         run: |
