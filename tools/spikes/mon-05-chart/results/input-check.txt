@@ -1,0 +1,4 @@
+hovered callbacks: [(0, 300.0), (0, 450.0), (0, 500.0), (0, 550.0), (0, 600.0)]
+dirty px after a hover move (no Rust read-out set): 0
+drag band frame: 1.099 ms, dirty px 87750
+zoomed: chart 0, x 450.0..600.0 px -> 12:00 .. 16:00 (240 min); expected x 450..600

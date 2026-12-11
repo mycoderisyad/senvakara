@@ -1,0 +1,17 @@
+{
+  "method": "POST",
+  "target": "/api/1/envelope/",
+  "http_version": "1.1",
+  "headers": {
+    "host": "127.0.0.1:8766",
+    "user-agent": "sentry.php.laravel/4.31.0",
+    "accept": "*/*",
+    "accept-encoding": "deflate, gzip, br, zstd",
+    "content-type": "application/x-sentry-envelope",
+    "x-sentry-auth": "Sentry sentry_version=7, sentry_client=sentry.php.laravel/4.31.0, sentry_key=fedcba9876543210fedcba9876543210",
+    "content-encoding": "gzip"
+  },
+  "note": "body is the decompressed envelope in laravel.envelope; original Content-Encoding is in headers",
+  "raw_size": 7274,
+  "decompressed_size_before_scrub": 59859
+}

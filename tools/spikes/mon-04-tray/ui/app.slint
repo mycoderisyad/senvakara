@@ -1,0 +1,34 @@
+// MON-SPIKE-04: a window that closes to the tray, and the tray icon with its menu.
+import { Button, VerticalBox } from "std-widgets.slint";
+
+export component MainWindow inherits Window {
+    in property <string> last-event: "started";
+    in property <string> window-title: "Senvakara spike MON-04";
+    callback notify();
+    title: root.window-title;
+    preferred-width: 420px;
+    preferred-height: 200px;
+    VerticalBox {
+        Text { text: "MON-SPIKE-04. Closing this window hides it in the tray."; wrap: word-wrap; }
+        Text { text: "Last event: " + root.last-event; wrap: word-wrap; }
+        Button { text: "Show a test notification"; clicked => { root.notify(); } }
+    }
+}
+
+// The real app would set `mark` to the worst open alert.
+export component Tray inherits SystemTrayIcon {
+    in property <image> mark;
+    in property <string> status: "all OK";
+    callback open();
+    callback notify();
+    callback quit();
+    icon: root.mark;
+    tooltip: "Senvakara spike MON-04: " + root.status;
+    clicked => { root.open(); }
+    Menu {
+        MenuItem { title: "Open"; activated => { root.open(); } }
+        MenuItem { title: "Show a test notification"; activated => { root.notify(); } }
+        MenuSeparator { }
+        MenuItem { title: "Quit"; activated => { root.quit(); } }
+    }
+}

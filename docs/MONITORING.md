@@ -1,6 +1,6 @@
 # App Monitoring — Plan (Phase 13)
 
-**Status:** plan, written 2026-12-11 from the owner's decisions of that day. Nothing in this file is built. Every technology named is a candidate until its spike in phase 0 has run; every number is a starting value to be measured, not a result. Tasks are in `TASKS.md` (Phase 13), decisions in `DECISIONS.md` (ADR-042 to ADR-048), requirements in `PRD.md` §6.5 (MON-02 to MON-14).
+**Status:** plan, written 2026-12-11 from the owner's decisions of that day. Nothing in this file is built. Phase 0 (the seven spikes) ran on 2026-12-11: its results are in §12 and in the records under `tools/spikes/MON-SPIKE-*.md`, and the text below says where a value was measured. Whatever is not marked as measured is still a starting value or a candidate. Tasks are in `TASKS.md` (Phase 13), decisions in `DECISIONS.md` (ADR-042 to ADR-048), requirements in `PRD.md` §6.5 (MON-02 to MON-14).
 
 ## 1. Goal
 
@@ -113,30 +113,33 @@ apps/senvakara-agent      the agent binary (Linux, static), built on monitor-cor
 crates/workflow/modules   monitoring.agent and monitoring.hub install modules
 ```
 
-Names and the place of the agent in the workspace are candidates; MON-SPIKE-01 settles the build layout, MON-IMPL-10 whether `crates/metrics` is extended or absorbed.
+MON-SPIKE-01 settled the build layout: the agent is `apps/senvakara-agent`, a member of the root workspace with its Linux-only code behind `cfg`, built for both targets with `cargo-zigbuild` and a pinned Zig, in CI and on a Windows PC alike (no Docker or WSL). MON-IMPL-10 decides whether `crates/metrics` is extended or absorbed.
 
 `crates/monitor-core` has no I/O, like `crates/workflow`. A parser takes text or bytes and returns typed values, so the agent (reading a file) and the agentless source (reading the same file through `cat` over SSH) share it, and both are tested from fixtures without a host.
 
 ### 5.1 The agent
 
-One static binary for `x86_64` and `aarch64` Linux. Roles are switched on in its configuration, which the desktop writes.
+One static binary for `x86_64` and `aarch64` Linux (musl). Measured in MON-SPIKE-01: a hello binary with bundled SQLite is about 2.1 MB per target, of which SQLite is 1.2 to 1.75 MB, and it ran in containers of Debian 12 and 13, Ubuntu 22.04 and 24.04, Fedora 45 and Rocky Linux 9 on both architectures. Roles are switched on in its configuration, which the desktop writes.
 
 - **Autonomous per host.** It collects, stores, evaluates the rules of its host and records alert events locally. It never talks to another agent and opens no connection to the desktop. There is no agent-to-hub network, so no inter-host trust and no extra open port.
-- **Unprivileged.** A dedicated system user with no shell, a systemd unit with the sandboxing directives the spike confirms, and only the group memberships its collectors need (`systemd-journal`, and `adm` where log files require it). How it reads Docker without membership of the `docker` group, which Docker's own documentation calls root-level, is MON-SPIKE-03.
-- **Reached over SSH only.** It listens on a Unix socket; the desktop opens it through the host's existing SSH connection (`direct-streamlocal`). Candidate fallback when a host's sshd forbids stream-local forwarding: the same requests through `senvakara-agent query` over SSH exec. MON-SPIKE-02 decides.
-- **Versioned protocol.** Length-prefixed frames, a protocol version in the first exchange, a stated range of versions each side accepts; a mismatch offers an update instead of failing a request. `API.md` gets the contract when the spike has fixed it.
-- **Local store.** SQLite (`rusqlite`, bundled, already used by `crates/storage`). Metrics in tiers that are rolled up and pruned; events and alert states; positions of every log source. Starting values, to be measured in MON-SPIKE-07: 15 s samples for 48 h, 1 min for 14 days, 15 min for 180 days, and a total disk cap the user can change.
+- **Unprivileged.** A dedicated system user with no shell, in `systemd-journal` on every distribution and in `adm` on Debian and Ubuntu (where that group owns `auth.log`, the nginx logs and `fail2ban.log`); never in `wheel`. The unit carries the sandboxing directives listed in MON-SPIKE-03 (`systemd-analyze security` 1.3 with every source still readable); `ProcSubset=pid`, `PrivateNetwork=yes` and `ProtectProc=invisible` are left out because each removes a source.
+- **Docker without the `docker` group**, which Docker's own documentation calls root-level (MON-SPIKE-03). Resource use per container comes from cgroups and needs no grant. Names, state, logs, stats and events come through a read-only gate of ours: a socket unit for the agent's group, and a separate helper that alone holds the `docker` group and forwards a fixed list of `GET` endpoints (list, logs, stats, events), never inspect, which holds the container's environment. With the gate off, containers show as ids with resource use only. Joining the `docker` group is an explicit opt-in with the warning. No source of container names was readable without root on the three test hosts.
+- **Reported as "needs root", never silently missing:** `fail2ban-client` (its log file is read instead), the process behind another user's listening port (port and owning uid are read), other users' `authorized_keys` (account changes and key use from the journal remain), certificate files under `/etc/letsencrypt` (expiry is read from the TLS handshake; not tested yet), and on Fedora `/var/log/secure`, `audit.log` and the web server log directories.
+- **Reached over SSH only.** It listens on a Unix socket (`/run/senvakara/agent.sock`, mode 0660, the agent's group); the desktop opens it through the host's existing SSH connection (`direct-streamlocal`), one channel per host. Observed in MON-SPIKE-02 on stock sshd of Ubuntu 24.04 (OpenSSH 9.6) and Fedora 45 (OpenSSH 10.5), as root and as another user, and after `security.ssh_hardening` with its defaults; no Debian host was available. A round trip costs the network's round-trip time (median 4 to 37 ms on the test hosts).
+- **Fallback.** When sshd refuses the channel, the same frames go through one long-lived SSH exec of `senvakara-agent query`. On OpenSSH 9.6 the channel is refused not only by `AllowStreamLocalForwarding no` but also by `AllowTcpForwarding no` and by a `PermitOpen` other than `any`; the fallback worked in each of these cases. A forced command (`ForceCommand`, `command=` in `authorized_keys`) leaves no transport, and the UI says so. Every refusal looks the same to the SSH client, so the desktop finds the cause through the exec: it works (sshd forbids forwarding), permission denied (the SSH user is not in the agent's group), or no such file (no agent).
+- **Versioned protocol.** Frames with a `u32` little-endian length (at most 1 MiB), a kind and a request id, so several requests share one channel. The first exchange is HELLO, with a magic that tells an agent from a forced command's output and the range of versions the sender accepts, answered by WELCOME or MISMATCH; a mismatch offers an update of the older side instead of failing a request. A streamed answer is CHUNK frames closed by END; CANCEL and PING/PONG exist; payloads are JSON. Written down in MON-SPIKE-02; `API.md` gets the contract in phase 5.
+- **Local store.** SQLite (`rusqlite`, bundled, already used by `crates/storage`). Metrics in tiers that are rolled up and pruned; events and alert states; positions of every log source. Tiers: 15 s samples for 48 h, 1 min for 14 days, 15 min for 180 days, kept after MON-SPIKE-07 measured them over 180 simulated days: 62 MB for a host of 175 series and 139 MB for one of 395 series (20 containers), about 360 KB per series for the three tiers. That is with one row per timestamp holding packed values and 16 KB pages, which was 2 to 4 times smaller than a row per sample. Default disk cap: 256 MB, changeable; what is dropped first when the cap is reached is not tested yet. Series need name normalisation and garbage collection: units such as `session-N.scope` made 54 series in 40 minutes.
 - **Logs stay where they are.** The agent does not copy logs into its own store. It follows each source from a saved position, derives counters from it (errors per source, access statistics, security events) and answers searches by reading the source for the asked time range. A bounded buffer keeps the lines around an error for sources that rotate fast.
-- **Resource budget.** Targets for the gate of phase 5, measured on a 1 vCPU / 1 GB host: resident memory under 40 MB, CPU under 1 % of one core on average. Not achieved until measured.
+- **Resource budget.** Targets for the gate of phase 5, measured on a 1 vCPU / 1 GB host: resident memory under 40 MB, CPU under 1 % of one core on average. These stay starting values. MON-SPIKE-07 measured only a prototype collector without socket, rules or hub, for 1.08 h on such a host: 2.5 MB resident for the collector, 11 MB for its `journalctl` child, 0.015 % of one core for both. The day-long run was moved by the owner (2026-12-11) to when the agent is complete, at the gate of phase 5.
 
 What it reads, from the kernel, systemd and Docker documentation (§15):
 
 | Signal | Source |
 |---|---|
 | Host CPU, memory, load, disk and network counters, pressure | `/proc/stat`, `/proc/meminfo`, `/proc/loadavg`, `/proc/diskstats`, `/proc/net/dev`, `/proc/pressure/*`, filesystem statistics |
-| Per container and per unit | cgroup v2 files; Docker places containers at `system.slice/docker-<id>.scope` (systemd driver) or `docker/<id>` (cgroupfs driver). Cgroups carry no network counters |
+| Per container and per unit | cgroup v2 files, readable by any user. Confirmed on the three test hosts (all systemd driver): units at `system.slice/<unit>.service`, containers at `system.slice/docker-<id>.scope`; `docker/<id>` (cgroupfs driver) is from the documentation only. Cgroups carry no network counters |
 | Unit state and restarts | systemd |
-| journald | `journalctl --output=json` resumed with a saved cursor, so no linking against libsystemd |
+| journald | `journalctl --output=json` resumed with a saved cursor, so no linking against libsystemd. The child process is about 80 % of the prototype's memory. SSH entries are matched by identifier, not unit: `sshd` on Ubuntu 24.04, `sshd-session` on Fedora 45; sudo is `sudo` on both |
 | Files | offset and inode per file, rotation followed |
 | Access | nginx and Caddy access logs; response times only when the log format records them, which the setup offers to switch on |
 | Security | sshd and sudo entries, fail2ban, listening sockets, account and authorised-key changes (compared by hash), pending security updates, certificate expiry |
@@ -156,7 +159,7 @@ The hub listens on loopback. Uptime results and issues reach the desktop through
 - A **scheduler** in `crates/app` owns every monitoring timer, with one budget: which hosts it may poll, how often, and how many at once. No controller starts its own timer.
 - **Cursors.** For each agent the desktop keeps the last event it has seen, so "what happened since" is one request.
 - **Cache.** Recent values, issues and events are cached in the desktop's SQLite so the section opens at once and reads offline. The agents stay the source of truth.
-- **Charts** are an own Slint component (the software renderer has no chart). MON-SPIKE-05 proves the frame rate with real series before any screen depends on it.
+- **Charts** are an own Slint component (the software renderer has no chart). Decided in MON-SPIKE-05: Rust draws the plot area into an image, with the minimum and maximum of each physical pixel column, so one-sample spikes and gaps stay visible and the number of points does not matter; Slint draws the frame, labels, legend, hover read-out and drag band. Measured headless: one chart of 8 series over 48 h pans in about 1 ms a frame, a hover costs about 1 ms, idle draws nothing; a Slint `Path` took 389 ms for the same chart. Limits: 8 series per chart, 8 charts of 900x260 at scale 1.0 or 6 at 1.5. A pan that leaves the drawn range redrew every chart on the UI thread in 57 to 300 ms, so full redraws go to a worker thread; that combined variant is not built and is the first measurement of MON-IMPL-16. A real window and real mouse input were not tested. `TESTING.md` has no frame-rate gate yet; the spike proposes one.
 
 ## 6. Alerts, tray and notifications (ADR-045, ADR-048)
 
@@ -172,7 +175,7 @@ The hub listens on loopback. Uptime results and issues reach the desktop through
 - Slint 1.19.0 has a `SystemTrayIcon` element (Windows notification area, `StatusNotifierItem` on Linux, the macOS menu bar). On Linux a desktop without `StatusNotifierItem` support shows no icon; the app then behaves as if the tray were off.
 - "Keep running in the tray" is a setting, off until the user turns it on in the monitoring setup. With it on, closing the window hides it; the tray menu has Open and Quit.
 - Background polling is per app and has a stated interval. In the background the desktop connects only to hosts whose credentials need no prompt, never asks for a password, never accepts a new host key, and backs off from a host that fails.
-- A desktop notification names the app and the alert; clicking it opens the app at the alert where the platform supports that. The notification crate is a candidate (`notify-rust`) until MON-SPIKE-04 has checked its licence, click handling and the application identity Windows needs.
+- A desktop notification names the app and the alert; clicking it opens the app at the alert where the platform supports that. Decided in MON-SPIKE-04 for Windows: toasts through the `windows` crate the app already uses, each carrying the app and alert as its argument, with a COM activator so a click after the app has exited starts it at that alert; the application identity is `dev.senvakara.desktop`, registered per user by the app. `notify-rust` is not used: it puts no argument on a toast and has no activator. Observed without clicks: the tray icon and its changes, close to tray on a separate desktop, a second launch reaching the first, toasts arriving, activation after exit when triggered directly. The clicks themselves wait for the owner's manual run. The app must release its toast objects and revoke its COM registration before exit, or the process does not end.
 - **Catch-up.** On launch and on reconnect the desktop asks every agent for events since its cursor and shows one summary ("while you were away"), not one notification per event.
 
 A closed laptop receives nothing; the next launch shows what happened. A channel that reaches a phone is out of this plan by the owner's decision.
@@ -183,15 +186,16 @@ The hub accepts events from the official, unmodified Sentry SDKs. The wire forma
 
 **Intake**, from the SDK development documentation (§15):
 
-- One endpoint: `POST /api/{project_id}/envelope/`. The legacy `/store/` endpoint is added only if MON-SPIKE-06 finds an SDK in scope that still needs it.
-- Authentication by the project's public key: the `X-Sentry-Auth` header, the `sentry_key` query parameter, or the `dsn` in the envelope header; forms that disagree are refused.
-- Envelope: a header line, then items, each a header line and a payload, with or without a declared length. Unknown item types are skipped.
-- Content types `application/x-sentry-envelope` and the three simple types browsers send to avoid a preflight; CORS answers that expose `X-Sentry-Rate-Limits` and `Retry-After`.
-- Request bodies in gzip and deflate at least; brotli and zstd follow what the spike sees the SDKs send.
-- Answers: 200 with the event id; 400, 403, 413 and 429 with `Retry-After` and `X-Sentry-Rate-Limits`, which the SDKs obey.
-- Limits of our own, below Sentry's: a cap per item and per envelope after decompression, a rate per key and per address, all refused before parsing.
+- One endpoint: `POST /api/{project_id}/envelope/`, with or without the trailing slash. The legacy `/store/` endpoint is not added: no SDK in MON-SPIKE-06 used it.
+- Authentication by the project's public key: the `X-Sentry-Auth` header (PHP, Go, Java), the `sentry_key` query parameter (the only form the JavaScript SDKs send), or the `dsn` in the envelope header (Go and PHP send it beside the header); any one is enough and forms that disagree are refused.
+- Envelope: a header line, then items, each a header line and a payload, with a declared length (Go, Java) or without (JavaScript, PHP). Unknown item types are skipped. Event bodies differ: Go sends `exception` as a bare array, PHP leaves `event_id` to the envelope header, timestamps are float seconds or RFC 3339 with an offset.
+- Any content type or none: seen were `application/x-sentry-envelope`, `text/plain;charset=UTF-8` (browser) and no header at all (Node, which also sends chunked bodies without `Content-Length`). CORS answers that expose `X-Sentry-Rate-Limits` and `Retry-After`; the browser made no preflight in the spike, other setups can.
+- Request bodies plain, gzip and deflate. Only PHP and Java compressed, both with gzip; no SDK sent brotli or zstd, so those are not needed at first.
+- Answers: 200 with the event id; 400, 403, 413 and 429 with `Retry-After` and `X-Sentry-Rate-Limits`. Go, Node, PHP and Java were seen to stop after a 429 and resume after the stated time; the browser and the reactions to 400, 403 and 413 were not tested.
+- Limits of our own, below Sentry's: a cap per item and per envelope after decompression, a rate per key and per address, all refused before parsing. The largest envelope seen was 59 KB (a Laravel event with a 61-frame trace).
+- Not run: the Android SDK itself (the emulator never booted; its Java core was run on the JVM and behaved like the other server SDKs). Sessions, device context and cached crashes of Android are unobserved.
 
-**Kept:** `event` items (errors and messages). **Accepted and dropped at first:** sessions, client reports, transactions, spans, profiles, replays, logs, metrics, attachments, check-ins. Candidates for later, each its own decision: check-ins as heartbeats, transactions as response times.
+**Kept:** `event` items (errors and messages). **Accepted and dropped at first:** sessions, client reports, transactions, spans, profiles, replays, logs, metrics, attachments, check-ins (seen in the spike: `session`, `sessions`, `span`, `client_report`). Candidates for later, each its own decision: check-ins as heartbeats, transactions as response times.
 
 **Grouping** follows the documented order: a fingerprint the application set (with `{{ default }}` standing for ours), else the application's own frames of the stack trace (module, file, function, context line), else the exception type and value, else the message. Sentry's server-side grouping rules are not reproduced.
 
@@ -257,7 +261,7 @@ The agent is a new process on the user's servers and the hub a new public endpoi
 | Provider token leaks | Credential Manager only, read-only scopes where the provider has them, fixed host allow-list per provider, no redirects, never in a log or error |
 | Background polling does harm | No prompts, no new host keys, no writes; a stated budget; a visible switch per app |
 | Notification shows private data on a lock screen | A setting for generic text ("1 alert in app A") |
-| Docker access becomes root access | No `docker` group by default; the method is chosen in MON-SPIKE-03 and recorded in an ADR |
+| Docker access becomes root access | No `docker` group by default; a read-only gate with a fixed list of endpoints, held by a separate helper (MON-SPIKE-03, ADR-044). "`GET` only" would not be enough: the Engine API has `GET` paths for export, archive and secrets |
 | Copyleft code enters the tree | §11; a line in `CONTRIBUTING.md`; licence audit (`tools/licenses`) covers the agent |
 
 `SECURITY.md` gets these as requirements, with their tests, in the phase that builds each part.
@@ -304,6 +308,18 @@ One branch and one pull request per phase (`feat/monitoring-N`), a commit per ta
 
 Phases 1 to 4 need no agent and can follow spikes 04 and 05 at once; spikes 01, 02, 03 and 07 gate phase 5, spike 06 gates phase 7.
 
+**Results of phase 0 (2026-12-11)**
+
+| ID | Result | Open after the spike | Record |
+|---|---|---|---|
+| MON-SPIKE-01 | Go. Both targets build with `cargo-zigbuild` from Windows and in CI; the CI binaries ran on six distributions and both architectures | A Windows build compared bit for bit with the CI build; size with a runtime | `MON-SPIKE-01-static-build.md` |
+| MON-SPIKE-02 | Go. `direct-streamlocal` works on stock and hardened sshd; exec fallback works; framing written down | A Debian host; the refusal cases on OpenSSH 10; silent network loss | `MON-SPIKE-02-transport.md` |
+| MON-SPIKE-03 | Go. Groups chosen; Docker through cgroups and a read-only gate, without the `docker` group | A Debian host, cgroup v1, Podman, the gate written in Rust, a real log rotation | `MON-SPIKE-03-unprivileged-reads.md` |
+| MON-SPIKE-04 | Go for what needs no click: tray, close to tray, single instance, toasts, activation after exit | The owner's manual run of the clicks | `MON-SPIKE-04-tray-notifications.md` |
+| MON-SPIKE-05 | Go. Rust-drawn image with min/max per pixel column; limits recorded | Full redraws off the UI thread; a real window and mouse input; a frame-rate gate in `TESTING.md` | `MON-SPIKE-05-chart.md` |
+| MON-SPIKE-06 | Go for Next.js (browser and server), Laravel and Go; five envelope fixtures | The Android SDK on a device or emulator | `MON-SPIKE-06-sentry-sdk.md` |
+| MON-SPIKE-07 | Store design and sizes measured by simulation; prototype cost read after 1.08 h | The day-long run of the real agent, moved by the owner to the gate of phase 5 | `MON-SPIKE-07-store-and-cost.md` |
+
 **Prerequisites from the owner:** two or three throw-away test hosts (Debian or Ubuntu, and Fedora; one of them with Docker and a Compose app), one real project each on Vercel, Cloudflare and Supabase with a read-only token, and a domain or tunnel for the hub's intake address in phase 7.
 
 ## 13. Out of scope
@@ -337,4 +353,6 @@ Read on 2026-12-11. Pages change; a spike re-reads what it depends on.
 - Feature descriptions: Checkmate <https://checkmate.so/features> and <https://checkmate.so/docs/uptime-monitoring/status-window>, Loki labels <https://grafana.com/docs/loki/latest/get-started/labels/>, Grafana alert evaluation <https://grafana.com/docs/grafana/latest/alerting/fundamentals/alert-rule-evaluation/>
 - Linux: cgroup v2 <https://docs.kernel.org/admin-guide/cgroup-v2.html>, `/proc` <https://docs.kernel.org/filesystems/proc.html>, pressure <https://docs.kernel.org/accounting/psi.html>, Docker runtime metrics <https://docs.docker.com/engine/containers/runmetrics/>, Docker group <https://docs.docker.com/engine/install/linux-postinstall/>, `journalctl` <https://man7.org/linux/man-pages/man1/journalctl.1.html>
 
-**Not confirmed, each owned by a spike or a phase:** the cgroup path of a plain systemd unit (inferred as `system.slice/<unit>.service`); where sudo and SSH entries land on each distribution (Debian 12 no longer installs rsyslog, so `auth.log` may be absent); the fields of `fail2ban-client status`; whether the Go and Node SDKs compress requests; the endpoint paths the PHP and Android SDKs use; the exact normalisation Sentry applies before grouping; the licence and Windows behaviour of the notification crate.
+**Answered by phase 0:** the cgroup path of a plain systemd unit is `system.slice/<unit>.service` (seen on three hosts); SSH and sudo entries are in the journal on Ubuntu 24.04 and Fedora 45, under the identifiers `sshd` or `sshd-session` and `sudo`; the Go and Node SDKs do not compress; the PHP SDK posts to `/api/{id}/envelope/`; notifications use the `windows` crate, not a notification crate.
+
+**Still not confirmed, each owned by a phase:** where sudo and SSH entries land on Debian (no Debian host was used; Debian 12 no longer installs rsyslog, so `auth.log` may be absent); the fields of `fail2ban-client status` (its socket is root-only, so the agent reads the log file); the endpoint path the Android SDK uses (its Java core uses `/api/{id}/envelope/`); the exact normalisation Sentry applies before grouping; the provider points listed in §9.1.

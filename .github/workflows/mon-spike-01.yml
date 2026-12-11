@@ -1,0 +1,241 @@
+name: MON-SPIKE-01 static agent build
+
+# Spike only (docs/MONITORING.md section 12): proves that a static Linux binary with
+# bundled SQLite builds for x86_64 and aarch64 with cargo-zigbuild, is static, is
+# small enough, runs on the supported distributions, and whether the build is
+# reproducible. Delete this file when the real agent build replaces it.
+on:
+  push:
+    branches: [feat/monitoring-0]
+    paths:
+      - "tools/spikes/mon-01-static/**"
+      - ".github/workflows/mon-spike-01.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mon-spike-01-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  # Pinned like the Windows toolchain: version and SHA-256 from
+  # https://ziglang.org/download/index.json (0.17.1, x86_64-linux).
+  ZIG_VERSION: "0.17.1"
+  ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+  CARGO_ZIGBUILD_VERSION: "0.24.1"
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            arch: x86_64
+          - target: aarch64-unknown-linux-musl
+            arch: aarch64
+    defaults:
+      run:
+        shell: bash
+        working-directory: tools/spikes/mon-01-static
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/spikes/mon-01-static -> target
+          key: ${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/feat/monitoring-0' }}
+
+      - name: Install Zig (pinned, SHA-256 checked)
+        run: |
+          set -euxo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/zig.tar.xz" "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
+          echo "${ZIG_SHA256}  $RUNNER_TEMP/zig.tar.xz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/zig"
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP/zig" --strip-components=1
+          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+
+      - name: Install cargo-zigbuild
+        run: |
+          set -euxo pipefail
+          cargo install cargo-zigbuild --version "${CARGO_ZIGBUILD_VERSION}" --locked
+
+      - name: Tool versions
+        run: |
+          set -euxo pipefail
+          rustc --version --verbose
+          cargo --version
+          zig version
+          cargo install --list | grep -A1 cargo-zigbuild
+
+      - name: Build
+        run: |
+          set -euxo pipefail
+          cargo zigbuild --release --locked --target "${{ matrix.target }}"
+          mkdir -p out
+          cp "target/${{ matrix.target }}/release/mon-01-static" "out/mon-01-static-${{ matrix.arch }}"
+
+      - name: Size and SHA-256
+        run: |
+          set -euxo pipefail
+          ls -l out
+          stat -c '%s bytes %n' out/*
+          (cd out && sha256sum "mon-01-static-${{ matrix.arch }}" | tee SHA256SUMS)
+          {
+            echo "### ${{ matrix.target }}"
+            echo '```'
+            stat -c '%s bytes %n' out/mon-01-static-${{ matrix.arch }}
+            cat out/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify static linking
+        run: |
+          set -euxo pipefail
+          file "out/mon-01-static-${{ matrix.arch }}"
+          readelf -h "out/mon-01-static-${{ matrix.arch }}" | grep -E 'Class|Machine|Type'
+          # No program interpreter and no dynamic section means no INTERP and no NEEDED.
+          if readelf -lW "out/mon-01-static-${{ matrix.arch }}" | grep -E 'INTERP|Requesting program interpreter'; then
+            echo "::error::binary has a program interpreter"; exit 1
+          fi
+          if readelf -d "out/mon-01-static-${{ matrix.arch }}" 2>&1 | grep -E '\(NEEDED\)'; then
+            echo "::error::binary has NEEDED entries"; exit 1
+          fi
+          python3 -I check_static.py "out/mon-01-static-${{ matrix.arch }}"
+
+      - name: Run on the runner (x86_64 only)
+        if: matrix.arch == 'x86_64'
+        run: |
+          set -euxo pipefail
+          "./out/mon-01-static-${{ matrix.arch }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mon-01-static-${{ matrix.arch }}
+          path: tools/spikes/mon-01-static/out/*
+          if-no-files-found: error
+          retention-days: 7
+
+      # Reproducibility, as the build is today: wipe the target folder, build again
+      # at the same path with the same inputs, compare. Reported, never forced.
+      - name: Rebuild from clean
+        run: |
+          set -euxo pipefail
+          rm -rf "target/${{ matrix.target }}"
+          cargo zigbuild --release --locked --target "${{ matrix.target }}"
+          cp "target/${{ matrix.target }}/release/mon-01-static" "out/second-${{ matrix.arch }}"
+
+      - name: Compare the two builds
+        run: |
+          set -uxo pipefail
+          first=$(sha256sum "out/mon-01-static-${{ matrix.arch }}" | cut -d' ' -f1)
+          second=$(sha256sum "out/second-${{ matrix.arch }}" | cut -d' ' -f1)
+          if [ "$first" = "$second" ]; then
+            verdict="IDENTICAL"
+          else
+            verdict="DIFFERENT"
+            cmp -l "out/mon-01-static-${{ matrix.arch }}" "out/second-${{ matrix.arch }}" | head -20 || true
+            cmp -l "out/mon-01-static-${{ matrix.arch }}" "out/second-${{ matrix.arch }}" | wc -l || true
+          fi
+          echo "reproducible (same path, clean target): $verdict"
+          echo "first=$first second=$second"
+          {
+            echo "### reproducibility ${{ matrix.target }}: $verdict"
+            echo '```'
+            echo "first  $first"
+            echo "second $second"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+
+      # Second experiment: the same build with the machine's paths remapped, built
+      # from two different directories. Locally the plain build embedded the home
+      # folder of the builder (cargo registry paths in panic messages).
+      - name: Rebuild with path remapping, from two directories
+        run: |
+          set -uxo pipefail
+          here=$PWD
+          other="$RUNNER_TEMP/elsewhere/mon-01-static"
+          mkdir -p "$other"
+          cp -r Cargo.toml Cargo.lock build.rs src "$other/"
+          remap() {
+            echo "--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup --remap-path-prefix=$1=/src"
+          }
+          (RUSTFLAGS="$(remap "$here")" CARGO_TARGET_DIR="$RUNNER_TEMP/t1" \
+            cargo zigbuild --release --locked --target "${{ matrix.target }}") || exit 1
+          (cd "$other" && RUSTFLAGS="$(remap "$other")" CARGO_TARGET_DIR="$RUNNER_TEMP/t2" \
+            cargo zigbuild --release --locked --target "${{ matrix.target }}") || exit 1
+          a="$RUNNER_TEMP/t1/${{ matrix.target }}/release/mon-01-static"
+          b="$RUNNER_TEMP/t2/${{ matrix.target }}/release/mon-01-static"
+          sha_a=$(sha256sum "$a" | cut -d' ' -f1)
+          sha_b=$(sha256sum "$b" | cut -d' ' -f1)
+          if [ "$sha_a" = "$sha_b" ]; then verdict=IDENTICAL; else verdict=DIFFERENT; fi
+          echo "reproducible (remapped, two directories): $verdict"
+          echo "leaked runner paths in remapped binary: $(grep -a -c '/home/runner' "$a" || true)"
+          {
+            echo "### remapped, two directories ${{ matrix.target }}: $verdict"
+            echo '```'
+            echo "dir1 $sha_a"
+            echo "dir2 $sha_b"
+            echo "occurrences of /home/runner in dir1 binary: $(grep -a -c '/home/runner' "$a" || true)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  run:
+    name: run ${{ matrix.arch }} on ${{ matrix.image }}
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+        image:
+          - debian:12
+          - debian:13
+          - ubuntu:22.04
+          - ubuntu:24.04
+          - fedora:latest
+          - rockylinux:9
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mon-01-static-${{ matrix.arch }}
+          path: bin
+
+      - name: Check the download
+        run: |
+          set -euxo pipefail
+          uname -m
+          ls -l bin
+          # Artifacts drop the executable bit.
+          chmod +x "bin/mon-01-static-${{ matrix.arch }}"
+          (cd bin && sha256sum -c SHA256SUMS)
+
+      - name: Run in ${{ matrix.image }}
+        run: |
+          set -euxo pipefail
+          docker pull "${{ matrix.image }}"
+          docker run --rm -v "$PWD/bin:/opt/spike:ro" "${{ matrix.image }}" sh -euxc '
+            cat /etc/os-release | head -3
+            uname -m
+            /opt/spike/mon-01-static-${{ matrix.arch }}
+          '

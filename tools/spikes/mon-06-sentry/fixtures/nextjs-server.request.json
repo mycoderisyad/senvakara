@@ -1,0 +1,14 @@
+{
+  "method": "POST",
+  "target": "/api/1/envelope/?sentry_version=7&sentry_key=aabbccddeeff00112233445566778899&sentry_client=sentry.javascript.nextjs%2F11.26.0",
+  "http_version": "1.1",
+  "headers": {
+    "user-agent": "sentry.javascript.nextjs/11.26.0",
+    "host": "127.0.0.1:8767",
+    "connection": "keep-alive",
+    "transfer-encoding": "chunked"
+  },
+  "note": "body is the decompressed envelope in nextjs-server.envelope; original Content-Encoding is in headers",
+  "raw_size": 10827,
+  "decompressed_size_before_scrub": 10827
+}
