@@ -107,6 +107,19 @@ Legend: **P0** MVP requirement; **P1** target before stable 1.0; **P2** future e
 | ID | Priority | Requirement |
 |---|---|---|
 | MON-01 | P1 | Show host CPU, RAM, storage, uptime, network metrics with adjustable sampling. |
+| MON-02 | P1 | Group what is monitored into apps: an app is a set of confirmed components (service on a host, endpoint, web server site, provider deployment, managed database, repository, error project). (Planned, MONITORING.md; MON-02 to MON-14 are not built.) |
+| MON-03 | P1 | One overview of all apps with status and open alerts, sortable by resource use, requests, errors and response time; one click opens an app. |
+| MON-04 | P1 | Resource use per app component (container, systemd unit, bare process), live without anything installed and with history once the agent is installed. |
+| MON-05 | P1 | Search and live tail of an app's logs across its sources, by source, level, text and time. |
+| MON-06 | P1 | Access analytics per app from web server logs and provider analytics. |
+| MON-07 | P1 | Security events per app and host: logins, sudo, bans, new listening ports, account and key changes, certificate expiry, vulnerable dependencies. |
+| MON-08 | P1 | Connect hosted platforms (Vercel, Cloudflare, Supabase, GitHub) with the user's own token and show their deploys, health, analytics and logs. |
+| MON-09 | P1 | Alert rules with sensible defaults per component, one inbox, acknowledge and mute, and a jump from an alert to its cause. |
+| MON-10 | P1 | Optional tray mode with background polling and desktop notifications; on launch, a summary of what happened while the app was closed. |
+| MON-11 | P1 | One-click install, update and removal of Senvakara's own agent on supported Linux hosts; it keeps history and evaluates rules while the desktop is away. |
+| MON-12 | P2 | Uptime checks from a hub host (HTTP, port, DNS, certificate, heartbeat) with incidents and response-time history. |
+| MON-13 | P2 | Error tracking: the hub receives errors from the official Sentry SDKs and groups them into issues with stack traces. |
+| MON-14 | P1 | Monitoring needs no account and no service of ours: data stays on the user's hosts and PC, provider tokens stay on the PC. |
 | WORK-01 | P1 | Save named workspaces with linked hosts, Android targets, tabs and split layout. |
 | WORK-02 | P1 | Restore layout and reconnect eligible sessions; explain unrecoverable sessions. |
 | FLOW-01 | P1 | Select build host and Android target; launch approved Flutter build command. |
