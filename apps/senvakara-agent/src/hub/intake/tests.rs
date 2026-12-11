@@ -18,7 +18,7 @@ use crate::hub::uptime::{INCIDENT_CLOSED, INCIDENT_OPENED};
 use crate::hub::{HubConfig, MsClock};
 
 const TOKEN: &str = "nightly-backup-0123456789abcdef0123";
-const TIMING: Timing = Timing {
+pub(crate) const TIMING: Timing = Timing {
     io: Duration::from_millis(300),
     deadline: Duration::from_millis(800),
 };
@@ -49,7 +49,7 @@ fn listening() -> Listening {
 }
 
 /// Sends `request` and reads the whole answer up to the close.
-fn exchange(address: SocketAddr, request: &[u8]) -> String {
+pub(crate) fn exchange(address: SocketAddr, request: &[u8]) -> String {
     let mut stream = TcpStream::connect(address).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -67,7 +67,7 @@ fn get(address: SocketAddr, path: &str) -> String {
     )
 }
 
-fn status_of(answer: &str) -> u16 {
+pub(crate) fn status_of(answer: &str) -> u16 {
     answer
         .get(9..12)
         .and_then(|code| code.parse().ok())

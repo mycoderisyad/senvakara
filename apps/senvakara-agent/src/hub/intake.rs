@@ -14,10 +14,12 @@
 //! One request per connection, always `Connection: close`.
 //!
 //! Memory: each worker holds an 8 KiB read buffer, at most `max_body + 1`
-//! bytes of body (512 KiB) and the decoded envelope (at most 1 MiB, the
-//! `envelope::Limits` below), so two workers stay under 4 MiB.
+//! bytes of body (512 KiB) and the decoded envelope (at most 1 MiB,
+//! `events::limits`), so two workers stay under 4 MiB. The rate limiters
+//! track at most 4,096 addresses and 4,096 keys each.
 
 mod beat;
+mod events;
 mod http;
 
 use std::io::{BufReader, Read};
@@ -27,7 +29,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use senvakara_monitor_core::envelope::{Answer, RateLimiter};
+use senvakara_monitor_core::envelope::{Answer, Limits, ProjectKey, RateLimiter};
+use senvakara_monitor_core::protocol::Role;
 
 use self::http::{DeadlineReader, HttpError, Request};
 use super::heartbeat::TokenTable;
@@ -73,6 +76,11 @@ pub(crate) struct Intake {
     /// Rate state of `/hb/`.
     beat_rate: Mutex<RateLimiter>,
     tokens: Mutex<TokenTable>,
+    /// Rate state of `/api/`: per address and per project key.
+    event_rate: Mutex<RateLimiter>,
+    limits: Limits,
+    /// The project keys and the key generation they were read at.
+    keys: Mutex<(Option<u64>, Vec<ProjectKey>)>,
     /// Monotonic origin of the rate limiters' clock.
     started: Instant,
 }
@@ -84,8 +92,21 @@ impl Intake {
             timing,
             beat_rate: Mutex::new(RateLimiter::new()),
             tokens: Mutex::new(TokenTable::default()),
+            event_rate: Mutex::new(RateLimiter::new()),
+            limits: events::limits(),
+            keys: Mutex::new((None, Vec::new())),
             started: Instant::now(),
         }
+    }
+
+    /// The project keys, read again after any key change.
+    fn keys(&self) -> Vec<ProjectKey> {
+        let generation = self.hub.keys_generation();
+        let mut cached = self.keys.lock().unwrap();
+        if cached.0 != Some(generation) {
+            *cached = (Some(generation), self.hub.project_keys());
+        }
+        cached.1.clone()
     }
 
     /// Milliseconds since the listener started, for the rate limiters.
@@ -243,12 +264,13 @@ fn route(
 ) -> Option<Answer> {
     let hub = &intake.hub;
     let path = request.path();
-    let found =
-        if path.starts_with("/hb/") && hub.has(senvakara_monitor_core::protocol::Role::HubUptime) {
-            beat::answer(intake, request, client, reader, out)
-        } else {
-            Ok(http::plain(404, ""))
-        };
+    let found = if path.starts_with("/hb/") && hub.has(Role::HubUptime) {
+        beat::answer(intake, request, client, reader, out)
+    } else if path.starts_with("/api/") && hub.has(Role::HubErrors) {
+        events::answer(intake, request, client, reader, out)
+    } else {
+        Ok(http::plain(404, ""))
+    };
     match found {
         Ok(answer) => Some(answer),
         Err(error) => error.status().map(|status| http::plain(status, "")),
@@ -288,4 +310,4 @@ pub(crate) fn read_body(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
