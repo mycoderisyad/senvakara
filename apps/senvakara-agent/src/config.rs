@@ -51,6 +51,8 @@ pub struct Config {
     pub secret: SecretHash,
     pub max_connections: usize,
     pub max_series: u32,
+    /// Settings of the hub roles (`hub_*`, `intake_*`, `errors_*` keys).
+    pub hub: crate::hub::HubConfig,
 }
 
 /// Why a configuration was refused; `key` is the JSON key at fault, or the
@@ -121,6 +123,7 @@ impl Config {
             secret: secret(&map)?,
             max_connections: integer(&map, "max_connections", 8, 1, 64)? as usize,
             max_series: integer(&map, "max_series", 2_000, 100, 100_000)? as u32,
+            hub: crate::hub::HubConfig::parse(&map)?,
         })
     }
 

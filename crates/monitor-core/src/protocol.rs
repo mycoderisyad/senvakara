@@ -18,6 +18,7 @@ mod binary;
 mod control;
 mod frame;
 mod handshake;
+mod hub;
 mod messages;
 mod secret;
 
@@ -27,6 +28,7 @@ pub use control::{
 };
 pub use frame::{Decoder, Frame, FrameError, Kind};
 pub use handshake::{answer_hello, negotiate, Hello, Mismatch, Older, VersionRange, Welcome};
+pub use hub::*;
 pub use messages::{
     from_payload, to_payload, AgentInfo, Event, EventsPage, EventsSinceParams, Point, Request,
     RequestError, Role, SeriesChunk, SeriesEntry, SeriesList, SeriesReadParams, StoreInfo, Tier,

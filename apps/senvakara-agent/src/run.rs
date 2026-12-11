@@ -32,11 +32,9 @@ pub fn run(config: &Config) -> Result<(), String> {
         .map_err(|error| format!("cannot open the store {}: {error}", path.display()))?;
     let store = Arc::new(Mutex::new(store));
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let ctx = Arc::new(Context::new(
-        Arc::clone(&store),
-        Arc::clone(&clock),
-        config.roles.clone(),
-    ));
+    let mut ctx = Context::new(Arc::clone(&store), Arc::clone(&clock), config.roles.clone());
+    ctx.hub = crate::hub::open_for(config, Arc::clone(&store))?;
+    let ctx = Arc::new(ctx);
     let listener = server::bind(&config.socket_path)
         .map_err(|error| format!("cannot listen on {}: {error}", config.socket_path.display()))?;
     let scheduler = Scheduler::new(collectors(), config.sample_interval_secs);

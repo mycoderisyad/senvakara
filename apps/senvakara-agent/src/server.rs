@@ -34,6 +34,8 @@ pub struct Context {
     pub sample_interval_secs: u32,
     /// Name and version sent in WELCOME and MISMATCH.
     pub agent_name: String,
+    /// The hub, when a hub role is on (`docs/API.md` §13).
+    pub hub: Option<Arc<crate::hub::Hub>>,
 }
 
 impl Context {
@@ -46,6 +48,7 @@ impl Context {
             roles,
             sample_interval_secs,
             agent_name: crate::agent_name(),
+            hub: None,
         }
     }
 }

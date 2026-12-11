@@ -28,6 +28,8 @@ pub enum Request {
     SeriesList,
     SeriesRead(SeriesReadParams),
     EventsSince(EventsSinceParams),
+    /// A `hub.*` method (`docs/API.md` §13).
+    Hub(super::HubRequest),
 }
 
 /// A REQUEST payload that cannot be turned into a [`Request`].
@@ -65,6 +67,7 @@ impl Request {
             Request::SeriesList => "series.list",
             Request::SeriesRead(_) => "series.read",
             Request::EventsSince(_) => "events.since",
+            Request::Hub(request) => request.method(),
         }
     }
 
@@ -74,6 +77,7 @@ impl Request {
             Request::AgentInfo | Request::SeriesList => json!({}),
             Request::SeriesRead(params) => json!(params),
             Request::EventsSince(params) => json!(params),
+            Request::Hub(request) => request.params(),
         };
         json!({ "method": self.method(), "params": params })
             .to_string()
@@ -100,6 +104,9 @@ impl Request {
             "series.list" => Ok(Request::SeriesList),
             "series.read" => typed_params("series.read", params).map(Request::SeriesRead),
             "events.since" => typed_params("events.since", params).map(Request::EventsSince),
+            hub if hub.starts_with("hub.") => {
+                super::HubRequest::parse(hub, params).map(Request::Hub)
+            }
             _ => Err(RequestError::UnknownMethod(raw.method)),
         }
     }

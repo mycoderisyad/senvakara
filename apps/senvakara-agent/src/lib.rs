@@ -15,6 +15,7 @@ pub mod cli;
 pub mod clock;
 pub mod collector;
 pub mod config;
+pub mod hub;
 pub mod query;
 pub mod run;
 pub mod server;

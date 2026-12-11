@@ -1,0 +1,183 @@
+//! Requests of the hub roles (`hub_uptime`, `hub_errors`; MONITORING.md
+//! §5.2 and §7, `docs/API.md` §13).
+//!
+//! Every hub method starts with `hub.`. Read methods are open to whoever
+//! may use the agent's socket; write methods carry the per-host secret in
+//! `auth` ([`WriteAuth`]) like every write request of the protocol.
+
+mod uptime;
+
+pub use uptime::{
+    AvailabilityAnswer, AvailabilityQuery, BodyMatch, CheckSpec, CheckStatus, ChecksList,
+    ChecksPut, HourRow, HttpMethod, HttpTarget, IncidentRow, IncidentsPage, IncidentsQuery,
+    MaintenanceEntry, MaintenanceList, MaintenancePut, ResultsChunk, ResultsRead, ResultsTier,
+    StatusList, Target, MAX_CHECKS, MAX_INCIDENTS_PER_PAGE,
+};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::{RequestError, WriteAuth};
+use crate::rules;
+
+/// A request for the hub.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HubRequest {
+    ChecksPut(ChecksPut),
+    ChecksGet,
+    Status,
+    ResultsRead(ResultsRead),
+    Incidents(IncidentsQuery),
+    Availability(AvailabilityQuery),
+    MaintenancePut(MaintenancePut),
+    MaintenanceGet,
+    Signals,
+}
+
+impl HubRequest {
+    pub fn method(&self) -> &'static str {
+        match self {
+            HubRequest::ChecksPut(_) => "hub.checks.put",
+            HubRequest::ChecksGet => "hub.checks.get",
+            HubRequest::Status => "hub.status",
+            HubRequest::ResultsRead(_) => "hub.results.read",
+            HubRequest::Incidents(_) => "hub.incidents",
+            HubRequest::Availability(_) => "hub.availability",
+            HubRequest::MaintenancePut(_) => "hub.maintenance.put",
+            HubRequest::MaintenanceGet => "hub.maintenance.get",
+            HubRequest::Signals => "hub.signals",
+        }
+    }
+
+    /// The secret of a write request; `None` for a read request.
+    pub fn auth(&self) -> Option<&WriteAuth> {
+        match self {
+            HubRequest::ChecksPut(params) => Some(&params.auth),
+            HubRequest::MaintenancePut(params) => Some(&params.auth),
+            _ => None,
+        }
+    }
+
+    /// The params as JSON, for the REQUEST payload.
+    pub fn params(&self) -> Value {
+        match self {
+            HubRequest::ChecksPut(params) => json!(params),
+            HubRequest::ResultsRead(params) => json!(params),
+            HubRequest::Incidents(params) => json!(params),
+            HubRequest::Availability(params) => json!(params),
+            HubRequest::MaintenancePut(params) => json!(params),
+            HubRequest::ChecksGet
+            | HubRequest::Status
+            | HubRequest::MaintenanceGet
+            | HubRequest::Signals => json!({}),
+        }
+    }
+
+    /// Reads the params of hub method `method`.
+    pub fn parse(method: &str, params: Value) -> Result<Self, RequestError> {
+        Ok(match method {
+            "hub.checks.put" => HubRequest::ChecksPut(typed(method, params)?),
+            "hub.checks.get" => HubRequest::ChecksGet,
+            "hub.status" => HubRequest::Status,
+            "hub.results.read" => HubRequest::ResultsRead(typed(method, params)?),
+            "hub.incidents" => HubRequest::Incidents(typed(method, params)?),
+            "hub.availability" => HubRequest::Availability(typed(method, params)?),
+            "hub.maintenance.put" => HubRequest::MaintenancePut(typed(method, params)?),
+            "hub.maintenance.get" => HubRequest::MaintenanceGet,
+            "hub.signals" => HubRequest::Signals,
+            _ => return Err(RequestError::UnknownMethod(method.to_owned())),
+        })
+    }
+}
+
+fn typed<T: DeserializeOwned>(method: &str, params: Value) -> Result<T, RequestError> {
+    serde_json::from_value(params).map_err(|error| RequestError::BadParams {
+        method: method.to_owned(),
+        reason: error.to_string(),
+    })
+}
+
+/// Answer to `hub.signals`: the values the hub's rules watch
+/// (`rules::DEFAULT_RULES`), one per subject.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SignalList {
+    pub signals: Vec<HubSignal>,
+}
+
+/// One observed value: `uptime.status` and `tls.days_left` per check id,
+/// `errors.*` per project id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HubSignal {
+    pub subject: String,
+    pub signal: String,
+    pub value: rules::Value,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Request;
+    use super::*;
+
+    const SECRET: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+    #[test]
+    fn hub_requests_round_trip_through_the_request_payload() {
+        let auth = WriteAuth {
+            secret: SECRET.into(),
+        };
+        let check: CheckSpec = serde_json::from_value(json!({
+            "id": "site",
+            "target": {"type": "http", "url": "https://example.org/"}
+        }))
+        .unwrap();
+        let requests = [
+            HubRequest::ChecksPut(ChecksPut {
+                auth: auth.clone(),
+                version: 3,
+                checks: vec![check],
+            }),
+            HubRequest::ChecksGet,
+            HubRequest::Status,
+            HubRequest::ResultsRead(ResultsRead {
+                check_id: "site".into(),
+                from_ms: 1,
+                to_ms: 2,
+                tier: ResultsTier::Hour,
+            }),
+            HubRequest::Signals,
+        ];
+        for request in requests {
+            let request = Request::Hub(request);
+            assert_eq!(Request::from_json(&request.to_json()), Ok(request));
+        }
+    }
+
+    #[test]
+    fn a_check_gets_its_defaults_and_only_writes_carry_auth() {
+        let check: CheckSpec = serde_json::from_value(json!({
+            "id": "db",
+            "target": {"type": "tcp", "host": "db.example.org", "port": 5432}
+        }))
+        .unwrap();
+        assert_eq!((check.interval_secs, check.timeout_secs), (60, 10));
+        assert!(!check.allow_private);
+        assert_eq!(check.target.kind(), "tcp");
+        let Target::Certificate {
+            port, warn_days, ..
+        } = serde_json::from_value(json!({"type": "certificate", "host": "a.example"})).unwrap()
+        else {
+            panic!("not a certificate target");
+        };
+        assert_eq!((port, warn_days), (443, 14));
+        assert!(HubRequest::Status.auth().is_none());
+    }
+
+    #[test]
+    fn unknown_hub_methods_and_bad_params_are_named() {
+        let error = Request::from_json(br#"{"method":"hub.nothing"}"#).unwrap_err();
+        assert_eq!(error, RequestError::UnknownMethod("hub.nothing".into()));
+        let error = Request::from_json(br#"{"method":"hub.checks.put","params":{}}"#).unwrap_err();
+        assert!(matches!(error, RequestError::BadParams { .. }));
+    }
+}

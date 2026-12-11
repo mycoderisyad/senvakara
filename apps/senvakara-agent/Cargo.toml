@@ -15,3 +15,32 @@ serde.workspace = true
 serde_json = "1"
 # Error types; compile time only, already in monitor-core's tree.
 thiserror.workspace = true
+# Hub uptime checks (MON-IMPL-42). The app's one HTTPS client, with the
+# features of crates/adapters-github: rustls with the `ring` provider and
+# webpki-roots, no aws-lc, no gzip. `~3.5` because each check is pinned to
+# the address it vetted through ureq's `unversioned` resolver API, which may
+# change in a minor release. ring compiles C, so the musl build needs the
+# cross C compiler of cargo-zigbuild. MIT OR Apache-2.0.
+ureq = { version = "~3.5.2", default-features = false, features = ["rustls"] }
+# The certificate check's own handshake, which must read the leaf even when
+# it has expired; the same rustls and roots ureq already brings, with the
+# features ureq turns on. Apache-2.0 OR ISC OR MIT; CDLA-Permissive-2.0.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+# Body match by regular expression, with monitor-core's features and its
+# size limits. MIT OR Apache-2.0.
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
+# SHA-256 of heartbeat tokens; already in monitor-core. MIT OR Apache-2.0.
+sha2 = "0.11"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Unprivileged ICMP echo (`SOCK_DGRAM`, `IPPROTO_ICMP`) for ping checks,
+# through a safe API; already in the lock. MIT OR Apache-2.0.
+socket2 = "0.6"
+
+[dev-dependencies]
+# Test certificates made at run time (Ed25519) for the TLS checks; the same
+# ring that rustls uses. Apache-2.0 AND ISC.
+ring = "0.17"
+# Gzip bodies of the intake fixtures, as PHP and Java send them.
+flate2 = "1.1"
