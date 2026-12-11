@@ -22,10 +22,11 @@ mod deploys;
 mod discover;
 mod logs;
 mod outcome;
+pub(crate) mod signals;
 mod target;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use api::{Live, ProviderApi};
 pub use data::{

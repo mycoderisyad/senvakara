@@ -22,7 +22,10 @@ mod runs;
 mod workflows;
 mod workspaces;
 
-pub use alerts::{RuleRow, RuleSave, RuleSeed, RuleStateRow, MAX_RULE_JSON_LEN};
+pub use alerts::{
+    AlertSettingsRow, InboxRow, InboxSave, RuleRow, RuleSave, RuleSeed, RuleStateRow,
+    DEFAULT_BACKGROUND_SECS, MAX_INBOX_EVENTS, MAX_RULE_JSON_LEN, MIN_BACKGROUND_SECS,
+};
 pub use apps::{
     AppRecord, ComponentRecord, ComponentSave, COMPONENT_KINDS, COMPONENT_SOURCES,
     MAX_APP_NAME_LEN, MAX_COMPONENT_NAME_LEN, MAX_LOCATOR_LEN,
@@ -66,6 +69,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0011_monitoring_apps.sql"),
     include_str!("../migrations/0012_provider_connections.sql"),
     include_str!("../migrations/0013_alert_rules.sql"),
+    include_str!("../migrations/0014_alert_inbox.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]

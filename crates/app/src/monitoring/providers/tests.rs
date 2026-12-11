@@ -29,15 +29,15 @@ mod flows;
 const NOW_MS: i64 = 1_800_000_000_000;
 const HOUR: i64 = 3_600_000;
 
-type Answer<T> = Mutex<Option<Result<T, PError>>>;
+pub(crate) type Answer<T> = Mutex<Option<Result<T, PError>>>;
 
 /// Answers what each field holds and counts the calls.
 #[derive(Default)]
-struct Fake {
+pub(crate) struct Fake {
     calls: Mutex<Vec<String>>,
-    vercel: Answer<Listed<Deployment>>,
+    pub vercel: Answer<Listed<Deployment>>,
     worker: Answer<Listed<Deployment>>,
-    health: Answer<Vec<ServiceHealth>>,
+    pub health: Answer<Vec<ServiceHealth>>,
     windows: Mutex<Vec<(i64, i64)>>,
     dependabot: Mutex<Option<Alerts<DependabotAlert>>>,
 }
@@ -149,7 +149,7 @@ impl ProviderApi for Fake {
     }
 }
 
-fn deployment(id: &str, state: DeployState, at: i64) -> Deployment {
+pub(crate) fn deployment(id: &str, state: DeployState, at: i64) -> Deployment {
     Deployment {
         id: id.into(),
         state,

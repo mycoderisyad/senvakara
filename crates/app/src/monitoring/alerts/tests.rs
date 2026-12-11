@@ -12,11 +12,13 @@ use crate::monitoring::ComponentPick;
 use crate::wfrun::tests::app_in;
 use crate::App;
 
-fn temp_dir() -> PathBuf {
+mod engine;
+
+pub(super) fn temp_dir() -> PathBuf {
     std::env::temp_dir().join(format!("sv-alerts-{}", uuid::Uuid::new_v4()))
 }
 
-fn host(app: &App) -> String {
+pub(super) fn host(app: &App) -> String {
     let mut db = app.state.db.lock().unwrap();
     db.create_host(&HostUpsert {
         display_name: "web".into(),
@@ -34,7 +36,7 @@ fn host(app: &App) -> String {
     .id
 }
 
-fn unit(name: &str) -> ComponentPick {
+pub(super) fn unit(name: &str) -> ComponentPick {
     ComponentPick {
         kind: "service.systemd".into(),
         name: name.into(),

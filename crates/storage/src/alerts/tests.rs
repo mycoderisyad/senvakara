@@ -4,6 +4,8 @@
 
 use crate::{ComponentSave, Db, HostUpsert, Protocol, RuleSave, SshAuth};
 
+mod inbox;
+
 fn component(db: &mut Db, app: &str, host: Option<&str>, locator: &str) -> String {
     db.add_components(&[ComponentSave {
         app_id: app.into(),
@@ -133,7 +135,7 @@ fn deleting_an_app_a_component_or_a_host_takes_its_rules_along() {
             default(&blog, Some(&blog_site), None, "failed_deploy"),
         ),
     ] {
-        db.seed_rules(subject, &[save.clone()]).unwrap();
+        db.seed_rules(subject, std::slice::from_ref(&save)).unwrap();
         db.save_rule_state(&save.id, subject, "{}").unwrap();
     }
     assert_eq!(db.list_rules(None).unwrap().len(), 4);

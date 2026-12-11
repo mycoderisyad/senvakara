@@ -27,7 +27,10 @@ mod tests;
 
 use std::sync::{Arc, OnceLock};
 
-pub use alerts::{RemovedDefault, RuleEdit, RuleView};
+pub use alerts::{
+    notifications, AlertEvent, AlertNotice, AlertSettings, InboxEventView, InboxView, JumpTarget,
+    NoticeKind, Notification, RemovedDefault, RuleEdit, RuleView, UnreadCount,
+};
 pub use connections::{
     CheckOutcome, ConnectionState, ConnectionView, ProviderKind, ProviderPermissions,
 };
@@ -56,16 +59,20 @@ pub struct Service {
     scheduler: OnceLock<Arc<Scheduler>>,
     connections: connections::State,
     providers: providers::State,
+    alerts: alerts::State,
 }
 
 impl Service {
     fn scheduler(&self, app: &Arc<App>) -> &Arc<Scheduler> {
         self.scheduler.get_or_init(|| {
-            Scheduler::new(
+            let scheduler = Scheduler::new(
                 app.rt.clone(),
                 Arc::new(SshCollector::new(app)),
                 Budget::default(),
-            )
+            );
+            // Every host outcome also feeds the alert engine.
+            scheduler.set_observer(alerts::observer(app));
+            scheduler
         })
     }
 
