@@ -1,5 +1,7 @@
 # MON-SPIKE-01 — Static agent builds for x86_64 and aarch64 Linux
 
+> The throw-away code of this spike (`tools/spikes/mon-NN-*`) was removed from the tree on 2026-12-11 to keep the repository clean. Paths below that point into it are in git history at commit `5bbeb79`. The Sentry envelope fixtures moved to `tools/test-fixtures/sentry-envelopes/`.
+
 Date: 2026-12-11. Branch `feat/monitoring-0`. Spike crate: `tools/spikes/mon-01-static/` (own empty `[workspace]`, not a member). Workflow: `.github/workflows/mon-spike-01.yml`.
 
 Question (`docs/MONITORING.md` section 12, `docs/TASKS.md:354`): can one static Linux binary with bundled SQLite be built for `x86_64` and `aarch64`, from CI and from a Windows PC without Docker or WSL, how big is it, and where does the agent crate live?

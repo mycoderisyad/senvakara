@@ -1,5 +1,7 @@
 # MON-SPIKE-02 — Desktop to agent transport
 
+> The throw-away code of this spike (`tools/spikes/mon-NN-*`) was removed from the tree on 2026-12-11 to keep the repository clean. Paths below that point into it are in git history at commit `5bbeb79`. The Sentry envelope fixtures moved to `tools/test-fixtures/sentry-envelopes/`.
+
 Date: 2026-12-11. Branch `feat/monitoring-0`. Spike crates: `tools/spikes/mon-02-transport/` (`agent/` host side, `client/` desktop side, each with its own empty `[workspace]`; commands in its `README.md`). Run logs stayed local in `tools/spikes/mon-02-transport/runs/` (ignored).
 
 Question (`docs/MONITORING.md` §5.1 and §12, pass line in `docs/TASKS.md`): does a Unix socket on a monitored host answer through `direct-streamlocal@openssh.com` on stock sshd of Debian, Ubuntu and Fedora and after `security.ssh_hardening` ran; does the exec fallback (`senvakara-agent query` over SSH exec) work; what framing and version handshake does the agent speak?

@@ -1,5 +1,7 @@
 # MON-SPIKE-03 — What an unprivileged user can read
 
+> The throw-away code of this spike (`tools/spikes/mon-NN-*`) was removed from the tree on 2026-12-11 to keep the repository clean. Paths below that point into it are in git history at commit `5bbeb79`. The Sentry envelope fixtures moved to `tools/test-fixtures/sentry-envelopes/`.
+
 Date: 2026-12-11. Question: what can the agent read as a dedicated system user with no shell, which group or capability does each source need, and how does it read Docker without membership of the `docker` group (which Docker's documentation says "grants root-level privileges to the user")?
 
 **Result: go, with one small privileged piece.** The agent runs as its own system user in `systemd-journal` (plus `adm` on Debian and Ubuntu). It reads host metrics, cgroups, the journal and the Debian-family log files with that alone. Container names, state, logs, stats and events come through a **read-only Docker gate**: a socket unit of ours with a fixed allow-list of `GET` paths, served by a tiny separate helper that alone holds the `docker` group. Membership of `docker` for the agent itself is an explicit opt-in with a warning. The decision is in "Decision" below.

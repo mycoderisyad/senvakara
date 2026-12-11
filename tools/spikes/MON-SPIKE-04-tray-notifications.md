@@ -1,5 +1,7 @@
 # MON-SPIKE-04 — Tray, close to tray, single instance and toast notifications on Windows
 
+> The throw-away code of this spike (`tools/spikes/mon-NN-*`) was removed from the tree on 2026-12-11 to keep the repository clean. Paths below that point into it are in git history at commit `5bbeb79`. The Sentry envelope fixtures moved to `tools/test-fixtures/sentry-envelopes/`.
+
 Date: 2026-12-11. Windows 11 Pro 10.0.26300, Rust 1.100.0 (MSVC), Slint `=1.19.0` (winit backend, software renderer, selected as in `apps/senvakara/src/platform.rs`), `windows` 0.62.2, `notify-rust` 4.19.0 (→ `tauri-winrt-notification` 0.8.1). Spike crate: `tools/spikes/mon-04-tray/` (own `[workspace]`, not a member).
 
 Pass line (`docs/TASKS.md`): a throw-away app closes to the tray, comes back, quits from the menu, stays single-instance, shows a notification and reacts to a click on it; the crate's licence and the application identity Windows needs are recorded.

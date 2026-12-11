@@ -1,7 +1,0 @@
-# MON-SPIKE-02: build output, run logs and throw-away keys stay local.
-/out/
-/runs/
-*.local
-id_*
-known_hosts
-target/

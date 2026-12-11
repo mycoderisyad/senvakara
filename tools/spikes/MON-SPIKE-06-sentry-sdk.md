@@ -1,5 +1,7 @@
 # MON-SPIKE-06 — Sentry SDK compatibility
 
+> The throw-away code of this spike (`tools/spikes/mon-NN-*`) was removed from the tree on 2026-12-11 to keep the repository clean. Paths below that point into it are in git history at commit `5bbeb79`. The Sentry envelope fixtures moved to `tools/test-fixtures/sentry-envelopes/`.
+
 Date: 2026-12-11. Question: what do the official, unmodified Sentry SDKs really send, so that the intake of ADR-047 accepts all of it? Method: a throw-away receiver on 127.0.0.1 in front of five senders; every request logged and the body kept. Nothing was sent to sentry.io. Folder: `tools/spikes/mon-06-sentry/` (README has the commands).
 
 **Result: go for Next.js (browser and server), Laravel (PHP) and Go: ran and captured. Android: NOT run** (see below); the Java core (`io.sentry:sentry`) was run on the JVM instead and its capture is recorded as such, not as Android. No SDK needs `/store/`. A handful of wire quirks (chunked bodies without Content-Type, query-string auth, `exception` as a bare array from Go, local-offset timestamps) must be handled by intake; they are listed at the end.

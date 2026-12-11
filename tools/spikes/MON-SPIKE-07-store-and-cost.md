@@ -1,5 +1,7 @@
 # MON-SPIKE-07 — Store size and agent cost
 
+> The throw-away code of this spike (`tools/spikes/mon-NN-*`) was removed from the tree on 2026-12-11 to keep the repository clean. Paths below that point into it are in git history at commit `5bbeb79`. The Sentry envelope fixtures moved to `tools/test-fixtures/sentry-envelopes/`.
+
 Date: 2026-12-11. Branch `feat/monitoring-0`. Spike crate: `tools/spikes/mon-07-collector/` (own empty `[workspace]`, not a member). Host: `ubuntu-empty`.
 
 Question (`docs/MONITORING.md` section 12, `docs/TASKS.md:360`): how big is the agent's local store per host and day, what do memory and CPU cost on a 1 vCPU / 1 GB host, and which retention defaults and resource budget replace the plan's starting values (15 s for 48 h, 1 min for 14 d, 15 min for 180 d, a disk cap, under 40 MB resident, under 1 % of one core)?
