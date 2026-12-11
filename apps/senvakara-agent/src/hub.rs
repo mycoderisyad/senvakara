@@ -14,6 +14,7 @@
 mod answer;
 mod checks;
 mod config;
+mod errors;
 mod heartbeat;
 mod intake;
 mod store;
@@ -105,6 +106,8 @@ pub struct Hub {
     last_maintained_ms: AtomicI64,
     /// When the heartbeats were last judged.
     last_judged_ms: AtomicI64,
+    /// Moves on with every change of the project keys.
+    keys_generation: AtomicU64,
 }
 
 impl Hub {
@@ -153,6 +156,7 @@ impl Hub {
             generation: AtomicU64::new(0),
             last_maintained_ms: AtomicI64::new(i64::MIN),
             last_judged_ms: AtomicI64::new(i64::MIN),
+            keys_generation: AtomicU64::new(0),
         }
     }
 

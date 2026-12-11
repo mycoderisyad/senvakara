@@ -6,9 +6,14 @@
 //! result counts, response time min/max/sum/count and its
 //! `uptime::availability`, so a percentage over a year is a sum of hours.
 //!
-//! The size cap (`hub_store_cap_mb`) deletes the oldest raw results first,
-//! then the oldest hours, then the oldest closed incidents; it never
-//! touches checks, open incidents or maintenance windows.
+//! Error events are kept 90 days (an issue's first event stays), and
+//! within each project's quota as they are stored (`issues.rs`).
+//!
+//! The size cap (`hub_store_cap_mb`) deletes, a round at a time: the
+//! oldest day of raw results, then the oldest error events other than
+//! first events, then the oldest day of hours, then the oldest closed
+//! incidents, then the oldest first events. It never touches checks,
+//! open incidents, maintenance windows, projects or issue rows.
 
 use senvakara_monitor_core::protocol::HourRow;
 use senvakara_monitor_core::uptime::{availability, MaintenanceWindow, Outcome};
@@ -39,6 +44,7 @@ pub(crate) struct Pruned {
     pub(crate) results: usize,
     pub(crate) hours: usize,
     pub(crate) incidents: usize,
+    pub(crate) events: usize,
 }
 
 /// Two intervals: how long one result stands for (`uptime::availability`).
@@ -149,13 +155,17 @@ impl HubStore {
                 "DELETE FROM incidents WHERE ended_ms IS NOT NULL AND ended_ms < ?1",
                 [now_ms - INCIDENT_DAYS * DAY_MS],
             )?,
+            events: self.prune_events(now_ms)?,
         };
         let mut rounds = 0;
         while self.used_bytes()? > self.budget_bytes() && rounds < MAX_CAP_ROUNDS {
             rounds += 1;
-            if self.drop_oldest_day("results", "at_ms", &mut pruned.results)?
-                || self.drop_oldest_day("results_hourly", "hour_ms", &mut pruned.hours)?
-            {
+            if self.drop_oldest_day("results", "at_ms", &mut pruned.results)? {
+                continue;
+            }
+            let events = self.drop_oldest_events(None, false)?;
+            pruned.events += events;
+            if events > 0 || self.drop_oldest_day("results_hourly", "hour_ms", &mut pruned.hours)? {
                 continue;
             }
             let gone = self.conn.execute(
@@ -164,7 +174,12 @@ impl HubStore {
                 [],
             )?;
             pruned.incidents += gone;
-            if gone == 0 {
+            if gone > 0 {
+                continue;
+            }
+            let firsts = self.drop_oldest_events(None, true)?;
+            pruned.events += firsts;
+            if firsts == 0 {
                 break;
             }
         }

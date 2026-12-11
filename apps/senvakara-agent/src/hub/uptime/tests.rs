@@ -240,7 +240,7 @@ fn complete_hours_are_rolled_up_and_old_results_pruned() {
 
 #[test]
 fn the_size_cap_drops_the_oldest_results_first() {
-    let mut store = HubStore::open_in_memory(1024 * 1024 + 96 * 1024).unwrap();
+    let mut store = HubStore::open_in_memory(1024 * 1024 + 256 * 1024).unwrap();
     let check = serde_json::from_value(json!(
         {"id": "site", "target": {"type": "tcp", "host": "example.org", "port": 22}}
     ))
@@ -248,7 +248,7 @@ fn the_size_cap_drops_the_oldest_results_first() {
     store.put_checks(1, &[check], T0_MS).unwrap().unwrap();
     let state = store.stored_check("site").unwrap().unwrap();
     for day in 0..20 {
-        for n in 0..200 {
+        for n in 0..300 {
             let at = T0_MS - (20 - day) * DAY_MS + n * MINUTE;
             let reason = "x".repeat(40);
             store

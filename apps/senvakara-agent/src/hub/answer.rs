@@ -13,7 +13,7 @@ use senvakara_monitor_core::protocol::{
 };
 use serde::Serialize;
 
-use super::{uptime, Hub};
+use super::{errors, uptime, Hub};
 
 /// Answers one hub request. CHUNKs of a streamed answer go through `send`;
 /// the last frame (RESPONSE, ERROR or END) is returned for the caller to
@@ -52,6 +52,31 @@ pub fn answer(
             .and_then(|list| response(id, &list)),
         HubRequest::MaintenanceGet => hub.maintenance_list().and_then(|list| response(id, &list)),
         HubRequest::Signals => signals(hub).and_then(|list| response(id, &list)),
+        HubRequest::ProjectsCreate(params) => hub
+            .create_project(&params.name)
+            .and_then(|parts| response(id, &parts)),
+        HubRequest::ProjectsList => hub.projects_list().and_then(|list| response(id, &list)),
+        HubRequest::ProjectsDelete(params) => hub
+            .delete_project(params.project_id)
+            .and_then(|list| response(id, &list)),
+        HubRequest::ProjectsKeyAdd(params) => hub
+            .add_key(params.project_id)
+            .and_then(|parts| response(id, &parts)),
+        HubRequest::ProjectsKeyRemove(params) => hub
+            .remove_key(params.project_id, &params.public_key)
+            .and_then(|list| response(id, &list)),
+        HubRequest::IssuesList(query) => {
+            return errors::stream_issues(hub, id, &query, cancel, send);
+        }
+        HubRequest::IssuesGet(query) => hub
+            .issue_detail(&query)
+            .and_then(|detail| response(id, &detail)),
+        HubRequest::EventsGet(query) => hub
+            .event_full(query.id)
+            .and_then(|event| response(id, &event)),
+        HubRequest::IssuesSetState(params) => hub
+            .set_issue_state(params.issue_id, params.action)
+            .and_then(|row| response(id, &row)),
     };
     Ok(last.unwrap_or_else(|reply| reply.to_frame(id)))
 }
@@ -63,6 +88,9 @@ fn signals(hub: &Hub) -> Result<SignalList, ErrorReply> {
     };
     if hub.has(Role::HubUptime) {
         hub.uptime_signals(&mut list)?;
+    }
+    if hub.has(Role::HubErrors) {
+        hub.error_signals(&mut list)?;
     }
     Ok(list)
 }
@@ -96,6 +124,15 @@ fn role_of(request: &HubRequest) -> Option<Role> {
         | HubRequest::Availability(_)
         | HubRequest::MaintenancePut(_)
         | HubRequest::MaintenanceGet => Some(Role::HubUptime),
+        HubRequest::ProjectsCreate(_)
+        | HubRequest::ProjectsList
+        | HubRequest::ProjectsDelete(_)
+        | HubRequest::ProjectsKeyAdd(_)
+        | HubRequest::ProjectsKeyRemove(_)
+        | HubRequest::IssuesList(_)
+        | HubRequest::IssuesGet(_)
+        | HubRequest::EventsGet(_)
+        | HubRequest::IssuesSetState(_) => Some(Role::HubErrors),
         HubRequest::Signals => None,
     }
 }

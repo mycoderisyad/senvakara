@@ -5,8 +5,15 @@
 //! may use the agent's socket; write methods carry the per-host secret in
 //! `auth` ([`WriteAuth`]) like every write request of the protocol.
 
+mod errors;
 mod uptime;
 
+pub use errors::{
+    DsnParts, EventFull, EventQuery, EventSummary, IssueAction, IssueDetail, IssueQuery, IssueRow,
+    IssueSort, IssueStateSet, IssuesChunk, IssuesQuery, KeyAdd, KeyRemove, ProjectCreate,
+    ProjectDelete, ProjectList, ProjectRow, MAX_EVENTS_PER_ISSUE, MAX_ISSUES_PER_LIST, MAX_KEYS,
+    MAX_PROJECTS,
+};
 pub use uptime::{
     AvailabilityAnswer, AvailabilityQuery, BodyMatch, CheckSpec, CheckStatus, ChecksList,
     ChecksPut, HourRow, HttpMethod, HttpTarget, IncidentRow, IncidentsPage, IncidentsQuery,
@@ -33,6 +40,15 @@ pub enum HubRequest {
     MaintenancePut(MaintenancePut),
     MaintenanceGet,
     Signals,
+    ProjectsCreate(ProjectCreate),
+    ProjectsList,
+    ProjectsDelete(ProjectDelete),
+    ProjectsKeyAdd(KeyAdd),
+    ProjectsKeyRemove(KeyRemove),
+    IssuesList(IssuesQuery),
+    IssuesGet(IssueQuery),
+    EventsGet(EventQuery),
+    IssuesSetState(IssueStateSet),
 }
 
 impl HubRequest {
@@ -47,6 +63,15 @@ impl HubRequest {
             HubRequest::MaintenancePut(_) => "hub.maintenance.put",
             HubRequest::MaintenanceGet => "hub.maintenance.get",
             HubRequest::Signals => "hub.signals",
+            HubRequest::ProjectsCreate(_) => "hub.projects.create",
+            HubRequest::ProjectsList => "hub.projects.list",
+            HubRequest::ProjectsDelete(_) => "hub.projects.delete",
+            HubRequest::ProjectsKeyAdd(_) => "hub.projects.key_add",
+            HubRequest::ProjectsKeyRemove(_) => "hub.projects.key_remove",
+            HubRequest::IssuesList(_) => "hub.issues.list",
+            HubRequest::IssuesGet(_) => "hub.issues.get",
+            HubRequest::EventsGet(_) => "hub.events.get",
+            HubRequest::IssuesSetState(_) => "hub.issues.set_state",
         }
     }
 
@@ -55,6 +80,11 @@ impl HubRequest {
         match self {
             HubRequest::ChecksPut(params) => Some(&params.auth),
             HubRequest::MaintenancePut(params) => Some(&params.auth),
+            HubRequest::ProjectsCreate(params) => Some(&params.auth),
+            HubRequest::ProjectsDelete(params) => Some(&params.auth),
+            HubRequest::ProjectsKeyAdd(params) => Some(&params.auth),
+            HubRequest::ProjectsKeyRemove(params) => Some(&params.auth),
+            HubRequest::IssuesSetState(params) => Some(&params.auth),
             _ => None,
         }
     }
@@ -67,10 +97,19 @@ impl HubRequest {
             HubRequest::Incidents(params) => json!(params),
             HubRequest::Availability(params) => json!(params),
             HubRequest::MaintenancePut(params) => json!(params),
+            HubRequest::ProjectsCreate(params) => json!(params),
+            HubRequest::ProjectsDelete(params) => json!(params),
+            HubRequest::ProjectsKeyAdd(params) => json!(params),
+            HubRequest::ProjectsKeyRemove(params) => json!(params),
+            HubRequest::IssuesList(params) => json!(params),
+            HubRequest::IssuesGet(params) => json!(params),
+            HubRequest::EventsGet(params) => json!(params),
+            HubRequest::IssuesSetState(params) => json!(params),
             HubRequest::ChecksGet
             | HubRequest::Status
             | HubRequest::MaintenanceGet
-            | HubRequest::Signals => json!({}),
+            | HubRequest::Signals
+            | HubRequest::ProjectsList => json!({}),
         }
     }
 
@@ -86,6 +125,15 @@ impl HubRequest {
             "hub.maintenance.put" => HubRequest::MaintenancePut(typed(method, params)?),
             "hub.maintenance.get" => HubRequest::MaintenanceGet,
             "hub.signals" => HubRequest::Signals,
+            "hub.projects.create" => HubRequest::ProjectsCreate(typed(method, params)?),
+            "hub.projects.list" => HubRequest::ProjectsList,
+            "hub.projects.delete" => HubRequest::ProjectsDelete(typed(method, params)?),
+            "hub.projects.key_add" => HubRequest::ProjectsKeyAdd(typed(method, params)?),
+            "hub.projects.key_remove" => HubRequest::ProjectsKeyRemove(typed(method, params)?),
+            "hub.issues.list" => HubRequest::IssuesList(typed(method, params)?),
+            "hub.issues.get" => HubRequest::IssuesGet(typed(method, params)?),
+            "hub.events.get" => HubRequest::EventsGet(typed(method, params)?),
+            "hub.issues.set_state" => HubRequest::IssuesSetState(typed(method, params)?),
             _ => return Err(RequestError::UnknownMethod(method.to_owned())),
         })
     }
@@ -105,8 +153,10 @@ pub struct SignalList {
     pub signals: Vec<HubSignal>,
 }
 
-/// One observed value: `uptime.status` and `tls.days_left` per check id,
-/// `errors.*` per project id.
+/// One observed value: `uptime.status` and `tls.days_left` per check id;
+/// `errors.events_5m`, `errors.newest_issue` (the newest issue's id) and
+/// `errors.newest_regression` (`<issue id>:<count when it regressed>`)
+/// per project id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HubSignal {
     pub subject: String,
@@ -146,6 +196,21 @@ mod tests {
                 tier: ResultsTier::Hour,
             }),
             HubRequest::Signals,
+            HubRequest::ProjectsCreate(ProjectCreate {
+                auth: auth.clone(),
+                name: "Shop".into(),
+            }),
+            HubRequest::IssuesList(IssuesQuery {
+                project_id: 1,
+                state: Some(crate::grouping::IssueState::Resolved),
+                sort: IssueSort::Count,
+                limit: 10,
+            }),
+            HubRequest::IssuesSetState(IssueStateSet {
+                auth: auth.clone(),
+                issue_id: 4,
+                action: IssueAction::Ignore,
+            }),
         ];
         for request in requests {
             let request = Request::Hub(request);

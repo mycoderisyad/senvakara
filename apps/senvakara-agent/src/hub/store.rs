@@ -8,9 +8,12 @@
 
 mod checks;
 mod history;
+mod issues;
+mod projects;
 mod prune;
 
 pub(crate) use checks::{token_hash, PutRefused, StoredCheck};
+pub(crate) use issues::NewEvent;
 pub(crate) use prune::{hour_of, RollCheck, DAY_MS, HOUR_MS, RAW_DAYS};
 
 use std::path::Path;
@@ -18,7 +21,10 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 
-const MIGRATIONS: &[&str] = &[include_str!("../../migrations/hub/0001_uptime.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../../migrations/hub/0001_uptime.sql"),
+    include_str!("../../migrations/hub/0002_errors.sql"),
+];
 
 /// Room kept below the cap for the write-ahead log.
 const WAL_RESERVE_BYTES: u64 = 1024 * 1024;
