@@ -14,6 +14,7 @@ pub mod cloudflare;
 mod error;
 pub mod https;
 mod model;
+pub mod supabase;
 mod text;
 mod time;
 pub mod vercel;

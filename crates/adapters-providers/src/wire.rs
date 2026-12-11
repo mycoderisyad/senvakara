@@ -32,6 +32,20 @@ pub(crate) fn check_id(what: &str, text: &str) -> Result<(), Error> {
     }
 }
 
+/// `text` percent-encoded for a query value: everything but ASCII letters,
+/// digits and `-_.~` is encoded.
+pub(crate) fn encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 /// A whole number given as a number or as a string of digits; anything else
 /// is treated as absent. Use with `#[serde(default)]`.
 pub(crate) fn lenient_i64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
@@ -106,11 +120,12 @@ mod tests {
     }
 
     #[test]
-    fn ids_are_plain() {
+    fn ids_are_plain_and_query_values_are_encoded() {
         assert!(check_id("project", "prj_12.ab-C").is_ok());
         for bad in ["", "..", "a/b", "a b", "a?b", "a%2F", &"a".repeat(129)] {
             assert!(check_id("project", bad).is_err(), "{bad:?}");
         }
+        assert_eq!(encode("a b/c&d='é'"), "a%20b%2Fc%26d%3D%27%C3%A9%27");
     }
 
     #[test]
