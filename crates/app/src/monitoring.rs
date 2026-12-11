@@ -16,6 +16,7 @@
 mod api;
 mod collect;
 mod live;
+mod logs;
 mod scheduler;
 mod views;
 
@@ -24,6 +25,11 @@ mod tests;
 
 use std::sync::{Arc, OnceLock};
 
+pub use logs::{
+    Cut, HistogramView, LogRunId, LogScope, LogSearch, LogSourceView, NamedFile, NotReadable,
+    QueryProblem, Resume, ResumeFrom, SearchEvent, SourceOutcome, SourceSpec, MAX_RESULTS,
+    PAGE_LINES, SEARCH_LINE_CAP, SOURCE_TIMEOUT,
+};
 pub use scheduler::{Budget, MIN_INTERVAL};
 pub use senvakara_monitor_core::cgroup::CgroupVersion;
 pub use senvakara_monitor_core::scan::{Proposal, Unseen};
@@ -41,6 +47,8 @@ use scheduler::Scheduler;
 #[derive(Default)]
 pub struct Service {
     scheduler: OnceLock<Arc<Scheduler>>,
+    /// Running log searches and tails (MON-IMPL-17, 18).
+    logs: logs::State,
 }
 
 impl Service {

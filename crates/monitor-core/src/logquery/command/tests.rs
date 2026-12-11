@@ -212,6 +212,24 @@ fn a_journal_resume_leaves_out_since_which_journalctl_refuses_with_a_cursor() {
 }
 
 #[test]
+fn a_container_id_selects_by_the_full_id_only() {
+    let id = "91b3571aeb12d0d098c3e1c10db0f10828591115d6d035043154715a91b69a21";
+    let by_id = JournalSelector::ContainerId(id.into());
+    let command = journal_command(&by_id, range(), 10, None).unwrap();
+    assert_eq!(
+        command.args.last().unwrap(),
+        &format!("CONTAINER_ID_FULL={id}")
+    );
+    for bad in ["abc", &id.to_uppercase(), &format!("{id}0")] {
+        let selector = JournalSelector::ContainerId(bad.to_string());
+        assert!(
+            journal_command(&selector, range(), 10, None).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn a_journald_driver_container_is_a_field_match() {
     let container = JournalSelector::Container("app-cache-1".into());
     let command = journal_command(&container, range(), 10, None).unwrap();

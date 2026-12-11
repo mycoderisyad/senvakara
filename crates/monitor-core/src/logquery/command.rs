@@ -53,6 +53,9 @@ pub enum JournalSelector {
     /// A container logging with Docker's journald driver
     /// (`CONTAINER_NAME=`).
     Container(String),
+    /// The same by its full id (`CONTAINER_ID_FULL=`), for a reader that
+    /// knows the id but may not ask Docker for the name (MON-SPIKE-03).
+    ContainerId(String),
 }
 
 /// Why a command was not built or rendered.
@@ -111,6 +114,15 @@ pub fn journal_command(
         }
         args.push(format!("--after-cursor={cursor}"));
     }
+    push_selector(&mut args, selector)?;
+    Ok(SourceCommand {
+        program: "journalctl".to_string(),
+        args,
+        discard_prefix: 0,
+    })
+}
+
+fn push_selector(args: &mut Vec<String>, selector: &JournalSelector) -> Result<(), CommandError> {
     match selector {
         JournalSelector::Unit(unit) if valid_unit_name(unit) => {
             args.push(format!("--unit={unit}"));
@@ -131,12 +143,20 @@ pub fn journal_command(
             args.push(format!("CONTAINER_NAME={name}"));
         }
         JournalSelector::Container(name) => return Err(CommandError::BadContainer(name.clone())),
+        JournalSelector::ContainerId(id) if valid_full_id(id) => {
+            args.push(format!("CONTAINER_ID_FULL={id}"));
+        }
+        JournalSelector::ContainerId(id) => return Err(CommandError::BadContainer(id.clone())),
     }
-    Ok(SourceCommand {
-        program: "journalctl".to_string(),
-        args,
-        discard_prefix: 0,
-    })
+    Ok(())
+}
+
+/// A full Docker id: 64 lowercase hexadecimal digits.
+fn valid_full_id(id: &str) -> bool {
+    id.len() == 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// `docker logs --timestamps` of one container over `range`, last `cap`

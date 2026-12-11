@@ -117,6 +117,9 @@ pub(crate) struct Scheduler {
     wake: Notify,
     inner: Mutex<Inner>,
     me: Weak<Scheduler>,
+    /// Whether the section is on screen, for the log tails and searches
+    /// that end when it leaves (MON-IMPL-17, 18).
+    shown: watch::Sender<bool>,
 }
 
 type Delivery = Vec<(u64, Sink<LiveEvent>, LiveEvent)>;
@@ -140,6 +143,7 @@ impl Scheduler {
                 latest: Latest::default(),
             }),
             me: me.clone(),
+            shown: watch::channel(false).0,
         })
     }
 
@@ -166,6 +170,7 @@ impl Scheduler {
     pub(crate) fn set_visible(&self, visible: bool) {
         let mut inner = self.inner.lock().unwrap();
         inner.visible = visible;
+        self.shown.send_replace(visible);
         if visible {
             self.ensure_driver(&mut inner);
         } else {
@@ -175,6 +180,11 @@ impl Scheduler {
 
     pub(crate) fn is_visible(&self) -> bool {
         self.inner.lock().unwrap().visible
+    }
+
+    /// Turns false when the section leaves the screen.
+    pub(crate) fn shown(&self) -> watch::Receiver<bool> {
+        self.shown.subscribe()
     }
 
     pub(crate) fn watch(&self, scope: WatchScope, sink: Sink<LiveEvent>) -> WatchId {
