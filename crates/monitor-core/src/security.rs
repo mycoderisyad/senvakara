@@ -17,7 +17,9 @@
 //!   events, and fingerprint strings ([`ListenerSnapshot::fingerprint`],
 //!   [`accounts_and_keys_fingerprint`]) let a "changed" alert rule watch
 //!   [`SIGNAL_LISTENING_PORTS`] and [`SIGNAL_ACCOUNTS_AND_KEYS`].
-//! - [`cert_expiry`] turns a certificate's not-after time into days left.
+//! - [`cert_expiry`] turns a certificate's not-after time into days left;
+//!   [`CertTarget::command`] reads a site's certificate with one TLS
+//!   handshake on a host and [`read_cert_output`] its not-after time.
 //! - [`SecuritySummary`] counts incrementally and merges: failed logins in
 //!   a sliding five minutes ([`SIGNAL_FAILED_LOGINS_5M`]), top addresses
 //!   and user names of failures, accepted logins, sudo use, current bans.
@@ -49,7 +51,9 @@ mod updates;
 
 pub use accounts::{Account, AccountSnapshot, WATCHED_GROUPS};
 pub use cert::{
-    cert_expiry, cert_not_after, utc_date, CertExpiry, CertState, DEFAULT_CERT_WARN_DAYS,
+    cert_expiry, cert_not_after, read_cert_output, utc_date, CertExpiry, CertFailure, CertRead,
+    CertState, CertTarget, CertTargetError, CERT_HANDSHAKE_SECS, DEFAULT_CERT_WARN_DAYS,
+    MAX_CERT_OUTPUT,
 };
 pub use command::{
     file_tail_command, group_command, keys_command, passwd_command, ports_command,

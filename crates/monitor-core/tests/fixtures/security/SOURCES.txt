@@ -33,3 +33,13 @@ combined-ubuntu-24.04.txt
                        sudo lines, addresses mapped to 192.0.2.0/24 (loopback
                        and 0.0.0.0 kept), key fingerprints replaced. The
                        keys part is notfound: that user has no home.
+cert-shop.crt, cert-far.crt, cert-old.crt
+                       self-signed certificates made for these tests only with
+                       OpenSSL 3.5 (openssl req -x509, keys thrown away): an
+                       Ed25519 one valid to 2030-06-15 (UTCTime), one to
+                       2099-12-31 (GeneralizedTime) and a P-256 one that ended
+                       2024-01-01. Named .crt because .pem is git-ignored.
+s_client-shop.txt      real capture (2026-12-12): openssl s_client against
+                       openssl s_server serving cert-shop.crt on loopback,
+                       cut after "Verify return code"; the line
+                       "@@SV-CERT exit:0" added as the read command prints it.
