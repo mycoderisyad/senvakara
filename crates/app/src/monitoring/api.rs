@@ -103,8 +103,12 @@ impl App {
             return Ok(Vec::new());
         }
         let mut db = self.state.db.lock().unwrap();
-        db.add_components(&saves)
-            .map_err(|e| db_err("monitoring", e))
+        let added = db
+            .add_components(&saves)
+            .map_err(|e| db_err("monitoring", e))?;
+        // Each new component gets its default rules (MON-IMPL-29).
+        super::alerts::seed_quietly(&mut db, &added);
+        Ok(added)
     }
 
     /// Tells the scheduler whether the section is on screen. Leaving it

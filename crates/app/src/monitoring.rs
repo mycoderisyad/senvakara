@@ -14,10 +14,14 @@
 //! `App` keeps its fields.
 
 mod access;
+mod alerts;
 mod api;
+mod background;
 mod collect;
+mod connections;
 mod live;
 mod logs;
+mod providers;
 mod scheduler;
 mod security;
 mod views;
@@ -31,11 +35,24 @@ pub use access::{
     hint_sentence, AccessLogView, AccessSignalsView, AccessView, Rotation, ACCESS_TIMEOUT,
     ACCESS_WINDOW_BYTES, SIGNALS_SPAN_SECS, SIGNALS_WINDOW_BYTES, TOP_ROWS,
 };
+pub use alerts::{
+    notifications, AlertEvent, AlertNotice, AlertSettings, InboxEventView, InboxView, JumpTarget,
+    NoticeKind, Notification, RemovedDefault, RuleEdit, RuleView, UnreadCount,
+};
+pub use background::{BackgroundView, MarkedHost};
+pub use connections::{
+    CheckOutcome, ConnectionState, ConnectionView, ProviderKind, ProviderPermissions,
+};
 pub use logs::{
     Cut, HistogramView, LogRunId, LogScope, LogSearch, LogSourceView, LogTail, NamedFile,
     NotReadable, QueryProblem, Resume, ResumeFrom, SearchEvent, SourceOutcome, SourceSpec,
     TailEvent, TailState, MAX_RESULTS, PAGE_LINES, SEARCH_LINE_CAP, SOURCE_TIMEOUT,
     TAIL_STOP_BOUND,
+};
+pub use providers::{
+    AlertList, DeployEntry, DeployGap, DeployItem, DeploysView, DiscoverItem, DomainView, Fetched,
+    HealthView, LogEntry, LogQuery, LogsView, Reason, SecurityAlert, SecurityAlertsView,
+    ServiceHealthView, TrafficPointView, TrafficView, Unavailable,
 };
 pub use scheduler::{Budget, MIN_INTERVAL};
 pub use security::{
@@ -43,6 +60,7 @@ pub use security::{
     CERT_NOT_BUILT,
 };
 pub use senvakara_monitor_core::cgroup::CgroupVersion;
+pub use senvakara_monitor_core::rules::{Condition, Rule, Severity};
 pub use senvakara_monitor_core::scan::{Proposal, Unseen};
 pub use senvakara_storage::{AppRecord, ComponentRecord};
 pub use views::{
@@ -65,16 +83,23 @@ pub struct Service {
     /// Previous security snapshots per host, this session only
     /// (MON-IMPL-20).
     security: security::State,
+    connections: connections::State,
+    providers: providers::State,
+    alerts: alerts::State,
+    background: background::State,
 }
 
 impl Service {
     fn scheduler(&self, app: &Arc<App>) -> &Arc<Scheduler> {
         self.scheduler.get_or_init(|| {
-            Scheduler::new(
+            let scheduler = Scheduler::new(
                 app.rt.clone(),
                 Arc::new(SshCollector::new(app)),
                 Budget::default(),
-            )
+            );
+            // Every host outcome also feeds the alert engine.
+            scheduler.set_observer(alerts::observer(app));
+            scheduler
         })
     }
 

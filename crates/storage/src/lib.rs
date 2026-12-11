@@ -4,7 +4,9 @@
 //! Migrations are versioned with `PRAGMA user_version` and applied in a
 //! transaction (docs/DATABASE.md §5).
 
+mod alerts;
 mod apps;
+mod connections;
 mod devices;
 mod facts;
 mod github;
@@ -20,9 +22,17 @@ mod runs;
 mod workflows;
 mod workspaces;
 
+pub use alerts::{
+    AlertSettingsRow, InboxRow, InboxSave, RuleRow, RuleSave, RuleSeed, RuleStateRow,
+    DEFAULT_BACKGROUND_SECS, MAX_INBOX_EVENTS, MAX_RULE_JSON_LEN, MIN_BACKGROUND_SECS,
+};
 pub use apps::{
     AppRecord, ComponentRecord, ComponentSave, COMPONENT_KINDS, COMPONENT_SOURCES,
     MAX_APP_NAME_LEN, MAX_COMPONENT_NAME_LEN, MAX_LOCATOR_LEN,
+};
+pub use connections::{
+    new_connection_id, ConnectionRecord, ConnectionSave, CONNECTION_OUTCOMES, CONNECTION_PROVIDERS,
+    MAX_CONNECTION_NAME_LEN, MAX_CONNECTION_NOTE_LEN, MAX_CONNECTION_SCOPE_LEN,
 };
 pub use devices::DeviceRouteRecord;
 pub use facts::{HostFactsRecord, MAX_FACTS_JSON_LEN};
@@ -57,6 +67,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0009_workflow_runs_v2.sql"),
     include_str!("../migrations/0010_rdp_trust.sql"),
     include_str!("../migrations/0011_monitoring_apps.sql"),
+    include_str!("../migrations/0012_provider_connections.sql"),
+    include_str!("../migrations/0013_alert_rules.sql"),
+    include_str!("../migrations/0014_alert_inbox.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -137,9 +150,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("svk-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.db");
-        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 11);
+        let latest = MIGRATIONS.len() as u32;
+        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), latest);
         // Re-opening must not re-run migrations.
-        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 11);
+        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), latest);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -275,7 +289,7 @@ mod tests {
         .unwrap();
 
         let mut db = Db::init(conn).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 11);
+        assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len() as u32);
         assert_eq!(db.get_host("h1").unwrap().display_name, "VPS");
         assert!(db.list_apps().unwrap().is_empty());
         let app = db.create_app("Shop").unwrap();

@@ -108,7 +108,12 @@ struct Inner {
     driver: Option<AbortHandle>,
     cancel: watch::Sender<bool>,
     latest: Latest,
+    /// Hears every host outcome, unfiltered (the alert engine).
+    observer: Option<Sink<LiveEvent>>,
 }
+
+/// The delivery id of the observer; watch ids start at 1.
+const OBSERVER: u64 = 0;
 
 pub(crate) struct Scheduler {
     rt: Handle,
@@ -141,6 +146,7 @@ impl Scheduler {
                 driver: None,
                 cancel: watch::channel(false).0,
                 latest: Latest::default(),
+                observer: None,
             }),
             me: me.clone(),
             shown: watch::channel(false).0,
@@ -212,6 +218,11 @@ impl Scheduler {
         if inner.watchers.is_empty() {
             stop_all(&mut inner);
         }
+    }
+
+    /// Sets the sink that hears every host outcome of every read.
+    pub(crate) fn set_observer(&self, sink: Sink<LiveEvent>) {
+        self.inner.lock().unwrap().observer = Some(sink);
     }
 
     /// Reads the newest values under the lock.
@@ -440,6 +451,14 @@ impl Scheduler {
                         };
                         delivery.push((*id, w.sink.clone(), event));
                     }
+                    if let Some(observer) = &inner.observer {
+                        let event = LiveEvent::Read {
+                            host_id: host.to_string(),
+                            metrics,
+                            components: uses,
+                        };
+                        delivery.push((OBSERVER, observer.clone(), event));
+                    }
                 }
                 Err(ReadError::NeedsUser(reason)) => {
                     job.next_due = Some(Instant::now() + budget.interval);
@@ -460,6 +479,14 @@ impl Scheduler {
                             delivery.push((*id, w.sink.clone(), event));
                         }
                     }
+                    if let Some(observer) = &inner.observer {
+                        let event = LiveEvent::Failed {
+                            host_id: host.to_string(),
+                            reason,
+                            retry_in_secs: wait.as_secs(),
+                        };
+                        delivery.push((OBSERVER, observer.clone(), event));
+                    }
                 }
             }
         }
@@ -472,7 +499,7 @@ impl Scheduler {
     fn deliver(&self, delivery: Delivery) {
         let mut gone = Vec::new();
         for (id, sink, event) in delivery {
-            if !sink(event) {
+            if !sink(event) && id != OBSERVER {
                 gone.push(id);
             }
         }
@@ -493,6 +520,14 @@ fn skipped(inner: &mut Inner, host: &str, reason: String, delivery: &mut Deliver
             };
             delivery.push((*id, w.sink.clone(), event));
         }
+    }
+    if let Some(observer) = &inner.observer {
+        let event = LiveEvent::Skipped {
+            host_id: host.to_string(),
+            reason,
+            prompted: false,
+        };
+        delivery.push((OBSERVER, observer.clone(), event));
     }
 }
 

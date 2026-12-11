@@ -18,6 +18,8 @@ senvakara-adapters-scrcpy = { path = "../adapters-scrcpy" }
 senvakara-monitor-core = { path = "../monitor-core" }
 senvakara-workflow = { path = "../workflow" }
 senvakara-adapters-github = { path = "../adapters-github" }
+# Provider connections and data of the Monitoring section (ADR-046).
+senvakara-adapters-providers = { path = "../adapters-providers" }
 # Pinned to 0.38: 0.39+ requires rustc 1.95 (toolchain here: 1.94).
 sysinfo = { version = "0.38", default-features = false, features = ["system", "disk", "network"] }
 tokio = { version = "1", features = ["rt", "sync", "time", "fs", "process", "io-util", "macros", "net"] }

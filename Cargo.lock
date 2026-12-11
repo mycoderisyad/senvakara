@@ -5351,6 +5351,7 @@ dependencies = [
  "russh-sftp",
  "senvakara-adapters-adb",
  "senvakara-adapters-github",
+ "senvakara-adapters-providers",
  "senvakara-adapters-pty",
  "senvakara-adapters-scrcpy",
  "senvakara-adapters-ssh",
