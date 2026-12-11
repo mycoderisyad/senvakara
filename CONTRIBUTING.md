@@ -65,6 +65,7 @@ The working rules are in [docs/AGENTS.md](docs/AGENTS.md). They were written for
 - Nothing blocks the UI thread; long operations are async and can be cancelled.
 - Security rules are not negotiable: host keys are always verified, nothing listens on a public interface, secrets stay in Windows Credential Manager, and every Android command is bound to a concrete host and device. See [docs/SECURITY.md](docs/SECURITY.md).
 - New dependencies need a reason in the pull request and a license compatible with Apache-2.0.
+- Other tools are references for features, never for code. Do not copy or port source, schemas or text from another project into this one, whatever its licence; several monitoring tools the plan names are AGPL-3.0. See [docs/MONITORING.md](docs/MONITORING.md) §11.
 
 ## Commits and review
 

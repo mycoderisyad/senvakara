@@ -13,6 +13,7 @@
 | **M6 — Developer Orchestration** | Flutter build and cross-host APK deploy, logs, progress | Build on one host, deploy to phone attached to another, verify result |
 | **M7 — Automation** | Reusable recipes, history, improved recovery | Repeatable, cancelable, authorized workflow execution |
 | **M8 — Secure Remote Networks** | VPN route integration, additional host networks | End-to-end remote connection over VPN with no public ADB exposure |
+| **M9 — App Monitoring** | Apps over hosts and providers, logs, access, security, alerts with tray notifications, own agent and hub, uptime and error tracking ([MONITORING.md](MONITORING.md), Phase 13) | Each plan phase passes its gate; security review of the agent and hub has no open high finding |
 
 ## Release gates
 

@@ -46,6 +46,7 @@ Choose a **device and an action**, not which remote machine or ADB command to na
 | [TESTING.md](TESTING.md) | Test matrix, acceptance tests, perf/security checks |
 | [SECURITY.md](SECURITY.md) | Threat model, trust boundaries, credential/device protections |
 | [DECISIONS.md](DECISIONS.md) | Architecture decision record log, decisions vs. proposals |
+| [MONITORING.md](MONITORING.md) | Plan of the app monitoring round (Phase 13): model, agent and hub, alerts, phases and gates. Not built yet |
 | [GITHUB_APP_SETUP.md](GITHUB_APP_SETUP.md) | Owner's checklist to register the GitHub App that Workflows signs in with |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
 

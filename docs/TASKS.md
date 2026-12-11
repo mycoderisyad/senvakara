@@ -341,6 +341,93 @@ Asked for by the owner on 2026-12-06. Boxes are ticked only after the behaviour 
 
 *Update 2026-12-07: UX-06 and UX-12 are ticked on the owner's word, now that their fixes are in main (#33 for the canvas tools, #31 for tidying one frame). UX-13 stays open.*
 
+## Phase 13 — App monitoring round (plan of 2026-12-11)
+
+Plan, model, gates and sources: [MONITORING.md](MONITORING.md). Decisions: ADR-042 to ADR-048. One branch and pull request per plan phase (`feat/monitoring-N`); a phase is done when its gate in the plan has been observed. Nothing here is built yet.
+
+**Needed from the owner before the phase that uses it:** test hosts (Debian or Ubuntu, and Fedora; one with Docker and a Compose app) for phases 1, 2 and 5; one real project each on Vercel, Cloudflare and Supabase with a token for phase 3; a domain or tunnel for the hub's intake address for phase 7.
+
+### Plan phase 0 — Spikes, no production code
+
+Each spike leaves a record in `tools/spikes/MON-SPIKE-NN-<name>.md` with what was run, what was seen and the decision.
+
+- [ ] **MON-SPIKE-01 [P0]** Static agent builds for `x86_64` and `aarch64` Linux. *Pass: a hello binary with bundled SQLite builds in CI for both targets and runs on Debian, Ubuntu and Fedora; size, toolchain and how a Windows PC without Docker builds or fetches it are recorded; the workspace layout is chosen.*
+- [ ] **MON-SPIKE-02 [P0]** Desktop to agent transport. *Pass: a Unix socket on a test host is reached through `direct-streamlocal` on stock sshd of Debian, Ubuntu and Fedora and after `security.ssh_hardening` ran; the exec fallback is tried; framing and version handshake are written down; ADR-044 names the transport.*
+- [ ] **MON-SPIKE-03 [P0]** What an unprivileged user can read. *Pass: per test host, a table of journal, SSH and sudo entries, web server logs, cgroup files of containers and units, container names and container logs, with the group or capability each needs; the Docker access method is chosen without the `docker` group or the reason it cannot be is recorded.*
+- [ ] **MON-SPIKE-04 [P0]** Tray and notifications on Windows. *Pass: a throw-away app closes to the tray, comes back, quits from the menu, stays single-instance, shows a notification and reacts to a click on it; the crate's licence and the application identity Windows needs are recorded.*
+- [ ] **MON-SPIKE-05 [P0]** Time-series chart in the Slint software renderer. *Pass: a chart with several series over a day of samples pans and updates at the frame-rate gate of TESTING.md, or the limit (points, series) is recorded with the down-sampling that keeps it.*
+- [ ] **MON-SPIKE-06 [P0]** Sentry SDK compatibility. *Pass: a throw-away receiver gets a test error from Next.js (browser and server), Laravel, Go and Android; per SDK the endpoint, auth form, content type, encoding and item types are recorded and one envelope each is saved as a fixture; ADR-047 lists what intake must accept.*
+- [ ] **MON-SPIKE-07 [P0]** Store size and agent cost. *Pass: a prototype collector runs for a day on a 1 vCPU / 1 GB host; bytes per day, resident memory and CPU are measured; retention defaults and the resource budget in the plan are replaced by measured values.*
+
+### Plan phase 1 — Apps and live view (agentless)
+
+- [ ] **MON-IMPL-10 [P1]** `crates/monitor-core`: the model (app, component, signal, series) and the `/proc` and cgroup v2 parsers, pure, tested from fixtures of each supported system. *Pass: the existing host metrics run through it with unchanged values; whether `crates/metrics` is extended or absorbed is decided and recorded.*
+- [ ] **MON-IMPL-11 [P1]** Storage for apps and components (migration, DATABASE.md). *Pass: apps and components survive a restart; deleting an app removes its components and nothing else; no secret in any column.*
+- [ ] **MON-IMPL-12 [P1]** Host scan that proposes components (containers, Compose projects, units outside the base system, listening ports, web server sites) in one read-only exec per host. *Pass: on the test hosts every running app is proposed, nothing is added without confirmation, and a host without Docker or without permission reports what it could not see.*
+- [ ] **MON-IMPL-13 [P1]** Live resource use per component: container and unit from cgroups, bare process from its process tree, marked approximate. *Pass: values match `systemd-cgtop` and `docker stats` within rounding on the test hosts; a cgroup v1 host says "not supported" instead of showing zeros.*
+- [ ] **MON-IMPL-14 [P1]** The monitoring scheduler in `crates/app`: the one owner of monitoring timers, on screen only in this phase. *Pass: leaving the section stops every exec within one interval; no timer exists outside the scheduler.*
+- [ ] **MON-IMPL-15 [P1]** Monitoring section: app list with status, All apps table with sortable columns, host view, app Overview, add and edit an app. *Pass: three apps over two hosts are switched with one click each, sorting by CPU and memory orders them as the hosts' own tools do, and an app with no data says why.*
+
+### Plan phase 2 — Logs, access, security, charts
+
+- [ ] **MON-IMPL-16 [P1]** Chart component (time series, stat with sparkline, state bar) per the result of MON-SPIKE-05, with shared time range, zoom by drag and auto refresh. *Pass: the frame-rate gate holds with the series of a real app.*
+- [ ] **MON-IMPL-17 [P1]** Log sources and search at the source: journald, container logs and files; the filter language (labels, text, not-text, regex, level, time range) parsed in `monitor-core`. *Pass: a known line is found by text, by level and by source; a search over a large range is bounded and cancellable; caller text never reaches a shell unquoted.*
+- [ ] **MON-IMPL-18 [P1]** Logs tab: results, live tail, count-over-time bar, filters. *Pass: tail follows a restarting container; closing the tab ends the remote process.*
+- [ ] **MON-IMPL-19 [P1]** Access analytics from nginx and Caddy logs (requests, status classes, paths, clients; response time when logged) and the Access tab. *Pass: counts for a fixed window equal a count made by hand on the host; a log format without response time shows the offer to switch it on and no invented numbers.*
+- [ ] **MON-IMPL-20 [P1]** Security events (SSH logins, sudo, bans, listening ports, account and key changes, certificate expiry, pending security updates) and the Security tab, with the existing posture. *Pass: a failed login, a new listening port and a new authorised key made on a test host each appear; nothing needs sudo.*
+- [ ] **MON-IMPL-21 [P1]** Metrics tab per component over the live window. *Pass: charts of a container and of a unit move with load made on the host.*
+
+### Plan phase 3 — Providers
+
+- [ ] **MON-IMPL-22 [P1]** Shared HTTPS client taken out of `adapters-github`, the provider adapter crate and its host allow-list (ADR-046; ADR-032 marked amended). *Pass: a request to a host outside the list cannot be built; redirects, oversize answers and time-outs fail closed; GitHub behaves as before.*
+- [ ] **MON-IMPL-23 [P1]** Connections screen: paste, check and store a token per provider, with the permissions to tick. *Pass: the token is in Credential Manager only; a wrong or revoked token ends in "connect again"; removing a connection deletes its secret.*
+- [ ] **MON-IMPL-24 [P1]** Vercel: projects, deployments, build and runtime logs, domains. *Pass: one real project shows its last deployments and a runtime log line; the retention limit of the plan is stated in the UI.*
+- [ ] **MON-IMPL-25 [P1]** Cloudflare: Workers and Pages deployments, Workers and zone analytics, firewall events, Workers Logs. *Pass: one real Worker or Pages project shows requests and errors that match the dashboard for the same window.*
+- [ ] **MON-IMPL-26 [P1]** Supabase: projects, health per service, logs, request counts. *Pass: one real project shows its health and a log query; the 24-hour window and the rate limit are respected.*
+- [ ] **MON-IMPL-27 [P1]** GitHub security alerts and the Deploys tab across GitHub Actions, Vercel and Cloudflare. *Pass: a repository with a known Dependabot alert shows it; the Deploys tab lists runs of all three with their commit; GITHUB_APP_SETUP.md names the added permissions.*
+
+### Plan phase 4 — Alerts, tray, notifications
+
+- [ ] **MON-IMPL-28 [P1]** Rule model and state machine in `monitor-core` (ADR-048). *Pass: unit tests cover pending, firing, resolve, no data, repeat and mute, with a clock that the test controls.*
+- [ ] **MON-IMPL-29 [P1]** Default rules per component kind and the Alerts tab (edit, mute, remove). *Pass: a new component has its rules without any input; an edited rule survives a restart.*
+- [ ] **MON-IMPL-30 [P1]** Alert inbox, grouped by app and rule, with acknowledge, timed mute and a jump to the cause. *Pass: a flapping check makes one entry; the jump opens the chart or log at that time.*
+- [ ] **MON-IMPL-31 [P1]** Tray icon and close-to-tray, off by default, with Open and Quit. *Pass: with the setting on, closing hides the window and Quit ends the process and every child; with it off, closing ends the app as today; a second launch shows the first instance.*
+- [ ] **MON-IMPL-32 [P1]** Background polling per app under the scheduler's budget (ADR-045; AGENTS rule 8 updated). *Pass: with the window hidden only switched-on apps are polled; a host that needs a password is skipped and marked, never prompted; no host key is accepted; a failing host is backed off.*
+- [ ] **MON-IMPL-33 [P1]** Desktop notifications, the catch-up summary, and the generic-text setting. *Pass: a firing rule notifies once and again only after the repeat interval; a click opens the alert; after a restart one summary lists what fired meanwhile.*
+
+### Plan phase 5 — Agent
+
+- [ ] **MON-IMPL-34 [P1]** Agent skeleton: configuration, SQLite store with tiers and pruning, the protocol server (API.md gets the contract). *Pass: a version mismatch is answered with the supported range; the store stays under its cap in a test with a fast clock.*
+- [ ] **MON-IMPL-35 [P1]** Agent collectors for host, containers and units. *Pass: values equal the agentless source on the same host at the same time.*
+- [ ] **MON-IMPL-36 [P1]** Agent log followers with saved positions, derived counters and search at the source. *Pass: a restart resumes without loss or duplicates across a log rotation.*
+- [ ] **MON-IMPL-37 [P1]** Rules on the host and events since a cursor. *Pass: a rule fires with the desktop closed and the event is delivered once at the next connection.*
+- [ ] **MON-IMPL-38 [P1]** Release build of the agent in CI for both targets, hashes compiled into the desktop, shipped as resources, licence notices. *Pass: `release.yml` fails when a binary is missing or its hash differs from the one compiled in.*
+- [ ] **MON-IMPL-39 [P1]** Module `monitoring.agent`: verify, install, health, update, remove, under the module contract. *Pass: `tools/module-test` passes on every listed system; a wrong hash refuses the install; remove leaves the data and says where.*
+- [ ] **MON-IMPL-40 [P1]** Set up monitoring flow, the agent client in the desktop, history in every chart and tab. *Pass: one click installs on the chosen hosts with the sudo prompt of any run; an app's charts show the last week after a week; a host without the agent keeps working agentless.*
+- [ ] **MON-IMPL-41 [P1]** Measured resource budget of the agent. *Pass: memory and CPU on the 1 vCPU / 1 GB host over a day are recorded in TESTING.md and meet the budget, or the budget is revised with the reason.*
+
+### Plan phase 6 — Hub: uptime
+
+- [ ] **MON-IMPL-42 [P2]** Check engine: HTTP and HTTPS with accepted codes and body match, TCP port, DNS, certificate expiry, ping where allowed without root. *Pass: each type reports up and down correctly against a local stand-in; a private address is not checked unless the user named it.*
+- [ ] **MON-IMPL-43 [P2]** Status window, incidents and maintenance windows. *Pass: one failed check opens nothing, the configured number does; recovery closes the incident; a maintenance window mutes it.*
+- [ ] **MON-IMPL-44 [P2]** Heartbeats for cron jobs and backups. *Pass: a job that calls in stays green; silence beyond its period alerts.*
+- [ ] **MON-IMPL-45 [P2]** Uptime in the UI: status, response-time chart, incident history, uptime percentages. *Pass: percentages equal those computed by hand from the stored checks.*
+
+### Plan phase 7 — Hub: errors
+
+- [ ] **MON-IMPL-46 [P2]** Intake: envelope parser, key authentication, content types and CORS, decompression with caps, answers and rate-limit headers (ADR-047; API.md). *Pass: every fixture of MON-SPIKE-06 is accepted; malformed, oversize, over-rate and wrong-key requests get the documented answer and store nothing.*
+- [ ] **MON-IMPL-47 [P2]** Module `monitoring.hub`: hub roles on, intake published through the chosen proxy with TLS, nothing else exposed. *Pass: from outside only the intake path answers; the agent socket and every other route are unreachable.*
+- [ ] **MON-IMPL-48 [P2]** Grouping, the issue store, issue states and regressions, scrubbing at intake. *Pass: the same error twice is one issue with count 2; a different error is a second issue; a resolved issue that recurs reopens and alerts; addresses, cookies and authorisation headers are absent from what is stored.*
+- [ ] **MON-IMPL-49 [P2]** Errors tab, error project setup with DSN and a snippet per framework. *Pass: following the snippet in each of the four frameworks delivers an error that is readable in the tab; event text is drawn as plain text.*
+- [ ] **MON-IMPL-50 [P2]** Source maps: debug IDs and the upload contract of the bundler plugins. *Pass: a minified trace from a production Next.js build shows original files and lines; an event without a map still shows its raw frames.*
+
+### Plan phase 8 — Hardening and release
+
+- [ ] **MON-IMPL-51 [P1]** Security review of the agent, the hub and the provider adapters against MONITORING.md §10, and its fixes. *Pass: no open finding of high severity; SECURITY.md lists each requirement with its test.*
+- [ ] **MON-IMPL-52 [P1]** Hostile-input tests: fuzzing of every parser in `monitor-core`, oversize and slow requests at intake, a hostile agent answering the desktop. *Pass: no panic, no unbounded memory, no hang; the runs are recorded.*
+- [ ] **MON-IMPL-53 [P1]** Distribution matrix for the agent and the scan (Debian 12/13, Ubuntu 22.04/24.04, Fedora, Rocky or AlmaLinux 9; `x86_64` and `aarch64`). *Pass: TESTING.md records what ran on which system and what was not run.*
+- [ ] **MON-IMPL-54 [P1]** User documentation, licence notices, changelog, the reference-tool rule in CONTRIBUTING.md checked against the tree. *Pass: a new user sets up monitoring from the README alone; `gen-notices` covers the agent.*
+
 ## Always-on quality tasks
 
 - [ ] **QA-01** Set up test fixtures/mocks for adapters and error states.
