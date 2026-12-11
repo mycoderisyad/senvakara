@@ -1,0 +1,195 @@
+@@USE 1
+@@CLK 100
+@@UPTIME 12352.53
+@@MOUNTS
+cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec,relatime,nsdelegate,memory_recursiveprot 0 0
+@@HOST
+cpu  16093 764 5002 1209586 940 0 33 190 0 0
+cpu0 16093 764 5002 1209586 940 0 33 190 0 0
+intr 1614149 66 9 0 0 1296 0 0 0 1 0 0 0 15 0 0 0 0 0 0 0 0 0 0 0 0 0 0 40348 0 17952 24565 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+ctxt 2140333
+btime 1796977803
+processes 21910
+procs_running 1
+procs_blocked 0
+softirq 558437 0 249208 33 41759 0 0 9000 0 1 258436
+MemTotal:         984552 kB
+MemFree:          228196 kB
+MemAvailable:     621824 kB
+Buffers:           16536 kB
+Cached:           481088 kB
+SwapCached:         3580 kB
+Active:           237988 kB
+Inactive:         381768 kB
+Active(anon):      99388 kB
+Inactive(anon):    23388 kB
+Active(file):     138600 kB
+Inactive(file):   358380 kB
+Unevictable:           0 kB
+Mlocked:               0 kB
+SwapTotal:        507900 kB
+SwapFree:         489468 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:              1964 kB
+Writeback:             0 kB
+AnonPages:        120564 kB
+Mapped:           160964 kB
+Shmem:               644 kB
+KReclaimable:      46572 kB
+Slab:              95624 kB
+SReclaimable:      46572 kB
+SUnreclaim:        49052 kB
+KernelStack:        3036 kB
+PageTables:         4656 kB
+SecPageTables:         0 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:     1000176 kB
+Committed_AS:    1156268 kB
+VmallocTotal:   34359738367 kB
+VmallocUsed:       22236 kB
+VmallocChunk:          0 kB
+Percpu:              656 kB
+HardwareCorrupted:     0 kB
+AnonHugePages:         0 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:         0 kB
+FilePmdMapped:         0 kB
+Unaccepted:            0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+DirectMap4k:      110452 kB
+DirectMap2M:      937984 kB
+DirectMap1G:           0 kB
+12352.54 12095.86
+0.00 0.00 0.00 1/190 21910
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:   52774     434    0    0    0     0          0         0    52774     434    0    0    0     0       0          0
+  eth0: 221772152   23249    0    0    0     0          0         0 77091608   31538    0    0    0     0       0          0
+docker0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+br-3dd06f31b6fc:     252       9    0    0    0     0          0         0      580       6    0    0    0     0       0          0
+vethd97cff8:     126       3    0    0    0     0          0         0     1966      27    0    0    0     0       0          0
+vethf75be39:     126       3    0    0    0     0          0         0     1356      18    0    0    0     0       0          0
+@@DF
+Filesystem        1-blocks       Used   Available Capacity Mounted on
+/dev/sda       25790779392 3685158912 20774367232      16% /
+@@NPROC
+1
+@@C 0
+@@F cpu.stat
+usage_usec 38836
+user_usec 15534
+system_usec 23302
+core_sched.force_idle_usec 0
+nr_periods 0
+nr_throttled 0
+throttled_usec 0
+nr_bursts 0
+burst_usec 0
+@@F memory.current
+1232896
+@@F memory.max
+max
+@@F memory.stat
+anon 544768
+file 212992
+kernel 311296
+kernel_stack 32768
+pagetables 143360
+sec_pagetables 0
+percpu 96
+sock 0
+vmalloc 0
+shmem 4096
+zswap 0
+zswapped 0
+file_mapped 20480
+file_dirty 0
+file_writeback 0
+swapcached 397312
+anon_thp 0
+file_thp 0
+shmem_thp 0
+inactive_anon 245760
+active_anon 466944
+inactive_file 155648
+active_file 53248
+unevictable 0
+slab_reclaimable 26072
+slab_unreclaimable 90552
+slab 116624
+workingset_refault_anon 105
+workingset_refault_file 0
+workingset_activate_anon 105
+workingset_activate_file 0
+workingset_restore_anon 105
+workingset_restore_file 0
+workingset_nodereclaim 0
+pgscan 644
+pgsteal 323
+pgscan_kswapd 644
+pgscan_direct 0
+pgscan_khugepaged 0
+pgsteal_kswapd 323
+pgsteal_direct 0
+pgsteal_khugepaged 0
+pgfault 1901
+pgmajfault 46
+pgrefill 1
+pgactivate 0
+pgdeactivate 0
+pglazyfree 0
+pglazyfreed 0
+zswpin 0
+zswpout 0
+zswpwb 0
+thp_fault_alloc 0
+thp_collapse_alloc 0
+thp_swpout 0
+thp_swpout_fallback 0
+@@F memory.events
+low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+@@F io.stat
+8:0 rbytes=196608 wbytes=110592 rios=42 wios=27 dbytes=0 dios=0
+8:16 rbytes=430080 wbytes=1314816 rios=105 wios=321 dbytes=0 dios=0
+@@F pids.current
+2
+@@F cpu.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=13529
+full avg10=0.00 avg60=0.00 avg300=0.00 total=13154
+@@F memory.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=10274
+full avg10=0.00 avg60=0.00 avg300=0.00 total=10274
+@@F io.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=11681
+full avg10=0.00 avg60=0.00 avg300=0.00 total=11681
+@@C 1
+@@GONE
+@@C 2
+@@DENIED
+@@C 3
+@@GONE
+@@C 4
+@@NOPID
+@@C 5
+@@P 627
+627 (haveged) S 1 627 627 0 -1 4194560 1701 0 1 0 35 17 0 0 20 0 1 0 688 8843264 512 18446744073709551615 1 1 0 0 0 0 0 4096 16387 0 0 0 17 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+VmRSS:	    1840 kB
+@@C 6
+@@GONE
+@@C 7
+@@NOTMEASURED
+@@END

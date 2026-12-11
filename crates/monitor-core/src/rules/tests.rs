@@ -292,7 +292,7 @@ fn a_flapping_value_without_hold_fires_and_resolves_each_time() {
     }
     let mut inbox = Vec::new();
     for event in &bench.log {
-        fold_inbox(&mut inbox, &AppId::new("shop"), event);
+        fold_inbox(&mut inbox, &AppId::new("shop").unwrap(), event);
     }
     assert_eq!(inbox.len(), 1);
     assert_eq!(inbox[0].fired, 3);

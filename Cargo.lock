@@ -5260,6 +5260,16 @@ dependencies = [
 name = "senvakara-adapters-github"
 version = "0.5.0"
 dependencies = [
+ "senvakara-adapters-providers",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "senvakara-adapters-providers"
+version = "0.5.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5368,6 +5378,7 @@ dependencies = [
  "senvakara-core",
  "serde",
  "serde_json",
+ "sha1",
  "sha2",
  "thiserror 2.0.21",
 ]

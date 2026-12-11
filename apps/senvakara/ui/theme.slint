@@ -101,6 +101,49 @@ export global Theme {
     // How long the pointer rests on an icon button before its tip shows.
     out property <duration> tip-delay: 600ms;
 
+    // Charts of the Monitoring section (MON-IMPL-16). Rust draws the plot with these: it reads
+    // them once from this global (`monitoring/chart.rs` `Style::from_theme`). A series is named
+    // in the legend and the read-out, so its colour never identifies it alone.
+    out property <[color]> chart-series: [
+        #5bc4ae, #6fa8f5, #a58bf0, #e487b8, #ee9a62, #d9be5a, #86ce77, #5cc3dc,
+    ];
+    out property <color> chart-grid: #31344a;
+    out property <color> chart-threshold: #f8aa4b;
+    // The band behind the plot while an alert fired, drawn at `chart-band-opacity`.
+    out property <color> chart-firing: #f4676a;
+    out property <float> chart-band-opacity: 0.14;
+    // The area under the line of a chart with one series.
+    out property <float> chart-fill-opacity: 0.16;
+    // The band a drag draws over the plot before it zooms.
+    out property <color> chart-zoom-band: #5bc4ae33;
+    out property <color> state-unknown: #868b9f;
+    out property <length> chart-line: 1.5px;
+    out property <length> chart-height: 260px;
+    out property <length> chart-min-width: 320px;
+    out property <length> chart-axis-width: 64px;
+    out property <length> chart-x-axis: 20px;
+    out property <length> chart-swatch: 10px;
+    // A drag shorter than this is a click, not a zoom.
+    out property <length> chart-drag-min: 4px;
+    out property <length> stat-width: 220px;
+    out property <length> stat-height: 112px;
+    out property <length> spark-width: 96px;
+    out property <length> spark-height: 32px;
+    out property <length> state-bar-height: 18px;
+    // The absolute fields and the interval list of the time-range control.
+    out property <length> range-field-width: 176px;
+    out property <length> range-select-width: 112px;
+
+    pure public function chart-hue(index: int) -> color {
+        return chart-series[Math.mod(Math.max(index, 0), 8)];
+    }
+
+    // "ok" | "up" | "pending" | "firing" | "down" | "unknown". The bar also gives each state its
+    // own height and the read-out its word.
+    pure public function state-hue(state: string) -> color {
+        return state == "ok" || state == "up" ? success : state == "pending" ? warning : state == "firing" || state == "down" ? danger : state-unknown;
+    }
+
     pure public function host-hue(index: int) -> color {
         return host-hues[Math.mod(Math.max(index, 0), 8)];
     }

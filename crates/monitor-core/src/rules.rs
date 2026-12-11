@@ -31,6 +31,8 @@ pub use state::{evaluate, Evaluation, FiringInfo, Phase, RuleState, Transition, 
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+use crate::model::{AppId, ComponentId, ComponentKind, Signal};
+
 /// Milliseconds since the Unix epoch, UTC. Every time in this module is
 /// one, and it always comes from the caller.
 pub type UnixMs = i64;
@@ -40,8 +42,7 @@ pub(crate) fn secs_to_ms(secs: u64) -> i64 {
     i64::try_from(secs.saturating_mul(1000)).unwrap_or(i64::MAX)
 }
 
-/// Defines an opaque string id. These stand in for the types of
-/// `crate::model` until both are merged.
+/// Defines an opaque string id of this module.
 macro_rules! string_id {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
@@ -72,37 +73,63 @@ string_id!(
     RuleId
 );
 string_id!(
-    /// Name of a signal, such as `host.disk_used_percent`. Local stand-in
-    /// for the signal names of `crate::model`.
+    /// Name of a signal, such as `pressure.memory`. Rule signals are a wider
+    /// set than [`crate::model::Signal`] (states, event counts, fingerprints);
+    /// a rule signal that is also a model signal carries the same name, so
+    /// `SignalName::from(Signal::MemoryPressure)` is `pressure.memory`.
     SignalName
 );
 string_id!(
-    /// What one instance of a rule is evaluated for: a component, or a host
-    /// for host rules. Local stand-in for the component id of the model.
+    /// What one instance of a rule is evaluated for: the text of a
+    /// [`crate::model::ComponentId`], or the text of a host id
+    /// (`senvakara_core::HostId`) for the host rules of [`kinds::HOST`].
+    /// Both are opaque ids made by the desktop, so they do not collide.
     SubjectId
 );
 string_id!(
-    /// Id of an App (ADR-043). Local stand-in for the model's App id.
-    AppId
-);
-string_id!(
-    /// Key of a component kind, such as `service` or `web_endpoint` (see
-    /// [`kinds`]). Local stand-in for the model's component kind.
+    /// Key of a rule's kind scope: the stored name of a
+    /// [`ComponentKind`] (`service.systemd`, `web_endpoint`), or
+    /// [`kinds::HOST`] for host-wide rules (see [`kinds`]).
     KindKey
 );
 
-/// Keys of the component kinds of MONITORING.md §4.1, as default rules use
-/// them. `HOST` is not a component kind of ADR-043: host-wide rules (disk,
-/// memory, SSH logins) are evaluated with the host as their subject.
+impl From<Signal> for SignalName {
+    fn from(signal: Signal) -> Self {
+        Self::new(signal.as_str())
+    }
+}
+
+impl From<ComponentKind> for KindKey {
+    fn from(kind: ComponentKind) -> Self {
+        Self::new(kind.as_str())
+    }
+}
+
+impl From<&ComponentId> for SubjectId {
+    fn from(id: &ComponentId) -> Self {
+        Self::new(id.as_str())
+    }
+}
+
+/// Keys of rule kinds. Every key but [`HOST`] is the stored name of a
+/// [`ComponentKind`] (`ComponentKind::as_str`). `HOST` is a rule scope of
+/// its own, not a component kind of ADR-043: host-wide rules (disk, memory,
+/// SSH sign-ins, listening ports) are evaluated with the host as subject.
 pub mod kinds {
     pub const HOST: &str = "host";
-    pub const SERVICE: &str = "service";
+    pub const CONTAINER: &str = "service.container";
+    pub const COMPOSE: &str = "service.compose";
+    pub const SYSTEMD: &str = "service.systemd";
+    pub const PROCESS: &str = "service.process";
     pub const WEB_ENDPOINT: &str = "web_endpoint";
     pub const WEB_SERVER_SITE: &str = "web_server_site";
     pub const PROVIDER_DEPLOYMENT: &str = "provider_deployment";
     pub const MANAGED_DATABASE: &str = "managed_database";
     pub const REPOSITORY: &str = "repository";
     pub const ERROR_PROJECT: &str = "error_project";
+
+    /// Every service on a host, whatever runs it.
+    pub const SERVICES: &[&str] = &[CONTAINER, COMPOSE, SYSTEMD, PROCESS];
 }
 
 #[cfg(test)]

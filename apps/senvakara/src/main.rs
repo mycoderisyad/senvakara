@@ -19,6 +19,7 @@ mod keychain;
 mod launcher;
 mod logcat;
 mod mirror;
+mod monitoring;
 mod palette;
 mod pane;
 mod platform;

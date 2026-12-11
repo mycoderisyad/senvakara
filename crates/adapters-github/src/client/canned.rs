@@ -36,10 +36,16 @@ pub(super) struct Canned {
 
 impl Transport for Arc<Canned> {
     fn send(&self, request: &HttpRequest<'_>) -> Result<Response, Error> {
+        // The shared client writes the token as this header; record it
+        // where the tests look for it.
+        let mut headers = request.headers.clone();
+        if let Some(token) = request.token {
+            headers.push(("authorization", format!("Bearer {token}")));
+        }
         lock(&self.seen).push(Seen {
             method: request.method,
             url: request.url.to_owned(),
-            headers: request.headers.clone(),
+            headers,
             body: request.body.map(str::to_owned),
             max_body: request.max_body,
         });

@@ -14,6 +14,8 @@ pub mod model;
 pub mod procfs;
 pub mod protocol;
 pub mod rules;
+pub mod scan;
 pub mod scrub;
 pub mod security;
+pub mod sourcemap;
 pub mod uptime;

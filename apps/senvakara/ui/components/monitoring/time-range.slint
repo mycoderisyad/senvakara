@@ -1,0 +1,235 @@
+// The time-range control every chart of a screen shares (MON-IMPL-16; MONITORING.md section 3):
+// relative presets, an absolute start and end, stepping earlier and later, "Back to live" and
+// auto refresh. Rust owns the range (`src/monitoring/chart/range.rs`); this file shows
+// `view` and forwards what the user picks.
+
+import { Theme } from "../../theme.slint";
+import { Button, BoundField, CheckBox, Select } from "../widgets.slint";
+
+export struct RangeChoice {
+    seconds: int,
+    label: string,
+}
+
+export struct TimeRangeView {
+    presets: [RangeChoice],
+    // The preset in use, in seconds; 0 when the range is none of them.
+    preset: int,
+    // The range follows now.
+    live: bool,
+    // "Live, last 1 h" or "Paused, Dec 10 14:05 to Dec 11 14:05".
+    summary: string,
+    // The range as the absolute fields show it: "2026-12-11 14:05".
+    from-text: string,
+    to-text: string,
+    // Why the absolute entry was not applied ("" when it was).
+    problem: string,
+    refresh-on: bool,
+    refresh-choices: [string],
+    refresh-index: int,
+    // Whether the range can still move earlier or later.
+    can-back: bool,
+    can-forward: bool,
+}
+
+// One preset: a button that stays held while its range is the one shown.
+component RangeChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+
+    height: Theme.control-small;
+    min-width: label.preferred-width + 2 * Theme.space-3;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-small;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+    background: root.active ? Theme.surface-selected : touch.has-hover ? Theme.surface-hover : transparent;
+    accessible-role: button;
+    accessible-label: "Last " + root.text;
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => {
+        root.clicked();
+    }
+    animate background { duration: Theme.quick; }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    label := Text {
+        text: root.text;
+        color: root.active ? Theme.text : Theme.text-muted;
+        font-size: Theme.text-small;
+        font-weight: root.active ? Theme.weight-strong : Theme.weight-medium;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component TimeRangeControl inherits VerticalLayout {
+    in property <TimeRangeView> view;
+    callback preset-picked(seconds: int);
+    // "Apply" or Enter in a field: the two texts as typed.
+    callback absolute-applied(from: string, to: string);
+    callback live-clicked();
+    // Earlier (-1) or Later (1).
+    callback stepped(direction: int);
+    callback refresh-toggled(on: bool);
+    callback refresh-picked(index: int);
+
+    spacing: Theme.space-2;
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        Rectangle {
+            horizontal-stretch: 0;
+            height: Theme.row;
+            border-radius: Theme.radius;
+            background: Theme.field;
+
+            HorizontalLayout {
+                padding: 3px;
+                spacing: 3px;
+
+                for choice in root.view.presets: RangeChip {
+                    text: choice.label;
+                    active: root.view.preset == choice.seconds;
+                    clicked => {
+                        root.preset-picked(choice.seconds);
+                    }
+                }
+            }
+        }
+
+        Button {
+            text: "Earlier";
+            kind: "ghost";
+            enabled: root.view.can-back;
+            reason: "The data does not go further back.";
+            clicked => {
+                root.stepped(-1);
+            }
+        }
+
+        Button {
+            text: "Later";
+            kind: "ghost";
+            enabled: root.view.can-forward;
+            reason: "The charts already end at now.";
+            clicked => {
+                root.stepped(1);
+            }
+        }
+
+        Button {
+            text: "Back to live";
+            enabled: !root.view.live;
+            reason: "The charts already follow now.";
+            clicked => {
+                root.live-clicked();
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.view.summary;
+            color: root.view.live ? Theme.text-muted : Theme.warning;
+            font-size: Theme.text-small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        Text {
+            text: "From";
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            vertical-alignment: center;
+        }
+
+        from-field := BoundField {
+            width: Theme.range-field-width;
+            mono: true;
+            label: "Start of the range, as YYYY-MM-DD HH:MM";
+            placeholder: "YYYY-MM-DD HH:MM";
+            value: root.view.from-text;
+            accepted => {
+                root.absolute-applied(from-field.text, to-field.text);
+            }
+        }
+
+        Text {
+            text: "to";
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            vertical-alignment: center;
+        }
+
+        to-field := BoundField {
+            width: Theme.range-field-width;
+            mono: true;
+            label: "End of the range, as YYYY-MM-DD HH:MM";
+            placeholder: "YYYY-MM-DD HH:MM";
+            value: root.view.to-text;
+            accepted => {
+                root.absolute-applied(from-field.text, to-field.text);
+            }
+        }
+
+        Button {
+            text: "Apply";
+            clicked => {
+                root.absolute-applied(from-field.text, to-field.text);
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.view.problem;
+            color: Theme.danger;
+            font-size: Theme.text-small;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+
+        CheckBox {
+            text: "Auto refresh";
+            checked: root.view.refresh-on;
+            toggled(on) => {
+                root.refresh-toggled(on);
+            }
+        }
+
+        Select {
+            width: Theme.range-select-width;
+            horizontal-stretch: 0;
+            label: "Auto refresh interval";
+            model: root.view.refresh-choices;
+            index: root.view.refresh-index;
+            enabled: root.view.refresh-on;
+            picked(index) => {
+                root.refresh-picked(index);
+            }
+        }
+    }
+}

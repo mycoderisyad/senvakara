@@ -234,8 +234,8 @@ mod tests {
             hold_secs: 0,
             severity: Severity::Info,
             scope: Scope::Kind {
-                kind: KindKey::new("service"),
-                app: Some(AppId::new("shop")),
+                kind: KindKey::new("service.systemd"),
+                app: Some(AppId::new("shop").unwrap()),
             },
             repeat_secs: 0,
             no_data_secs: None,
@@ -245,9 +245,13 @@ mod tests {
             muted_until_ms: None,
         };
         let web = SubjectId::new("web");
-        let service = KindKey::new("service");
-        assert!(rule.applies_to(&AppId::new("shop"), &web, &service));
-        assert!(!rule.applies_to(&AppId::new("blog"), &web, &service));
-        assert!(!rule.applies_to(&AppId::new("shop"), &web, &KindKey::new("host")));
+        let service = KindKey::new("service.systemd");
+        assert!(rule.applies_to(&AppId::new("shop").unwrap(), &web, &service));
+        assert!(!rule.applies_to(&AppId::new("blog").unwrap(), &web, &service));
+        assert!(!rule.applies_to(
+            &AppId::new("shop").unwrap(),
+            &web,
+            &KindKey::new(crate::rules::kinds::HOST)
+        ));
     }
 }

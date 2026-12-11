@@ -115,7 +115,7 @@ mod tests {
 
     #[test]
     fn a_flapping_subject_makes_one_entry_with_a_count() {
-        let app = AppId::new("shop");
+        let app = AppId::new("shop").unwrap();
         let mut entries = Vec::new();
         for round in 0..5 {
             let at = round * 10 * MINUTE;
@@ -140,8 +140,8 @@ mod tests {
 
     #[test]
     fn subjects_of_one_rule_in_one_app_share_an_entry_but_apps_do_not() {
-        let shop = AppId::new("shop");
-        let blog = AppId::new("blog");
+        let shop = AppId::new("shop").unwrap();
+        let blog = AppId::new("blog").unwrap();
         let mut entries = Vec::new();
         fold_inbox(
             &mut entries,
@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn a_firing_long_after_the_last_one_opens_a_new_entry() {
-        let app = AppId::new("shop");
+        let app = AppId::new("shop").unwrap();
         let mut entries = Vec::new();
         fold_inbox(
             &mut entries,
@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn a_resolve_with_no_entry_is_dropped() {
-        let app = AppId::new("shop");
+        let app = AppId::new("shop").unwrap();
         let mut entries = Vec::new();
         fold_inbox(
             &mut entries,
