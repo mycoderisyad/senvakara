@@ -17,6 +17,7 @@ pub mod collect;
 pub mod collector;
 pub mod config;
 pub mod follow;
+pub mod gate;
 pub mod query;
 pub mod rules;
 pub mod run;
