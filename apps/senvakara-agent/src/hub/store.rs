@@ -10,7 +10,7 @@ mod checks;
 mod history;
 mod prune;
 
-pub(crate) use checks::PutRefused;
+pub(crate) use checks::{token_hash, PutRefused, StoredCheck};
 pub(crate) use prune::{hour_of, RollCheck, DAY_MS, HOUR_MS, RAW_DAYS};
 
 use std::path::Path;

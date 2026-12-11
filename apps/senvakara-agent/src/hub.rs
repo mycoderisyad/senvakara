@@ -14,6 +14,8 @@
 mod answer;
 mod checks;
 mod config;
+mod heartbeat;
+mod intake;
 mod store;
 mod uptime;
 
@@ -101,6 +103,8 @@ pub struct Hub {
     generation: AtomicU64,
     /// When `hub.db` was last rolled up and pruned.
     last_maintained_ms: AtomicI64,
+    /// When the heartbeats were last judged.
+    last_judged_ms: AtomicI64,
 }
 
 impl Hub {
@@ -148,11 +152,13 @@ impl Hub {
             roles,
             generation: AtomicU64::new(0),
             last_maintained_ms: AtomicI64::new(i64::MIN),
+            last_judged_ms: AtomicI64::new(i64::MIN),
         }
     }
 
     /// Starts the threads of the roles that are on: the check scheduler
-    /// and its workers for `hub_uptime`.
+    /// and its workers for `hub_uptime`, and the intake listener (heartbeats
+    /// and error envelopes) for either role.
     ///
     /// Fails when a thread cannot be started.
     pub fn start(self: &Arc<Self>) -> Result<(), String> {
@@ -160,6 +166,9 @@ impl Hub {
             checks::start(Arc::clone(self), self.config.check_workers)
                 .map_err(|error| format!("cannot start the uptime checks: {error}"))?;
         }
+        let port = self.config.intake_port;
+        intake::start(self)
+            .map_err(|error| format!("cannot listen on 127.0.0.1:{port}: {error}"))?;
         Ok(())
     }
 
@@ -186,9 +195,10 @@ impl Hub {
         }
     }
 
-    /// Work the scheduler does on every tick besides running checks: the
-    /// roll-up and pruning every ten minutes.
+    /// Work the scheduler does on every tick besides running checks:
+    /// judging heartbeats every minute, the roll-up and pruning every ten.
     pub(crate) fn on_tick(&self, now_ms: i64) {
+        self.judge_heartbeats(now_ms);
         self.maintain(now_ms);
     }
 }

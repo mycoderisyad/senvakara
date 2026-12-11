@@ -186,6 +186,11 @@ impl HubStore {
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![id, result.at_ms, outcome, result.response_ms, reason],
         )?;
+        self.save_state(id, state)
+    }
+
+    /// Stores the state of check `id`: tracker, heartbeat, days left.
+    pub(crate) fn save_state(&self, id: &str, state: &StoredCheck) -> Result<()> {
         self.conn.execute(
             "UPDATE checks SET tracker = ?2, heartbeat = ?3, days_left = ?4 WHERE id = ?1",
             params![
@@ -196,6 +201,24 @@ impl HubStore {
             ],
         )?;
         Ok(())
+    }
+
+    /// Every heartbeat check's id and token hash.
+    pub(crate) fn heartbeat_tokens(&self) -> Result<Vec<(String, [u8; 32])>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT id, token_sha256 FROM checks WHERE token_sha256 IS NOT NULL")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })?;
+        let mut tokens = Vec::new();
+        for row in rows {
+            let (id, hash) = row?;
+            if let Ok(hash) = <[u8; 32]>::try_from(hash) {
+                tokens.push((id, hash));
+            }
+        }
+        Ok(tokens)
     }
 }
 

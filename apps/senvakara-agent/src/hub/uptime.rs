@@ -12,11 +12,11 @@ use std::sync::atomic::Ordering;
 use senvakara_monitor_core::protocol::{
     CheckSpec, ChecksList, ErrorCode, ErrorReply, IncidentRow, Target,
 };
-use senvakara_monitor_core::uptime::{Heartbeat, IncidentEvent, StatusWindow};
+use senvakara_monitor_core::uptime::{CheckResult, Heartbeat, IncidentEvent, StatusWindow};
 use serde_json::json;
 
 use super::checks::{spec, Measured};
-use super::store::{HubStoreError, PutRefused, RollCheck};
+use super::store::{HubStoreError, PutRefused, RollCheck, StoredCheck};
 use super::{log, Hub};
 
 /// How often the roll-up and pruning run.
@@ -96,20 +96,37 @@ impl Hub {
     /// Stores what one run found, feeds the status window, and stores and
     /// announces the incident it opened or closed.
     pub(crate) fn record(&self, id: &str, measured: Measured) {
+        self.record_with(id, |state| {
+            if measured.days_left.is_some() {
+                state.days_left = measured.days_left;
+            }
+            Some(measured.result)
+        });
+    }
+
+    /// Loads check `id`, lets `make` change its state and give the result
+    /// to record (or none), and stores both, all under the store lock so
+    /// a ping and a judgement never undo each other.
+    pub(crate) fn record_with(
+        &self,
+        id: &str,
+        make: impl FnOnce(&mut StoredCheck) -> Option<CheckResult>,
+    ) {
         let store = self.store.lock().unwrap();
         let saved = (|| {
             let Some(mut state) = store.stored_check(id)? else {
                 // The check was removed while it ran.
                 return Ok(None);
             };
-            if measured.days_left.is_some() {
-                state.days_left = measured.days_left;
-            }
+            let Some(result) = make(&mut state) else {
+                store.save_state(id, &state)?;
+                return Ok(None);
+            };
             let windows = store.maintenance_for(id)?;
             let window = window_of(&state.spec);
-            let event = state.tracker.record(window, &measured.result, &windows);
+            let event = state.tracker.record(window, &result, &windows);
             let tx = store.conn.unchecked_transaction()?;
-            store.save_result(id, &measured.result, &state)?;
+            store.save_result(id, &result, &state)?;
             let notice = match event {
                 Some(IncidentEvent::Opened(incident)) => {
                     Some((INCIDENT_OPENED, store.insert_incident(id, &incident)?))
@@ -120,12 +137,14 @@ impl Hub {
                 None => None,
             };
             tx.commit()?;
-            Ok::<_, HubStoreError>(notice.map(|(kind, row)| (kind, row, state.spec.name)))
+            Ok::<_, HubStoreError>(
+                notice.map(|(kind, row)| (kind, row, state.spec.name, result.at_ms)),
+            )
         })();
         // The event log has its own lock; never hold both.
         drop(store);
         match saved {
-            Ok(Some((kind, row, name))) => self.announce(kind, &row, &name, measured.result.at_ms),
+            Ok(Some((kind, row, name, at_ms))) => self.announce(kind, &row, &name, at_ms),
             Ok(None) => {}
             Err(error) => log(format_args!("cannot store a result of check {id}: {error}")),
         }
