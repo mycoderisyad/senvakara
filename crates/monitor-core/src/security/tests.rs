@@ -350,3 +350,49 @@ fn certificate_expiry_counts_whole_days() {
         (-2, CertState::Expired)
     );
 }
+
+#[test]
+fn a_real_combined_read_of_ubuntu_24_04_parses_part_by_part() {
+    // The combined command run under dash as uid 65534 with the groups adm
+    // and systemd-journal on 2026-12-11; trimmed and scrubbed (see
+    // SOURCES.txt).
+    let output = include_bytes!("../../tests/fixtures/security/combined-ubuntu-24.04.txt");
+    let combined = split_combined_output(output, "Ab12Cd34Ef56Gh78Ij90");
+    let text = |part| combined.get(part).and_then(PartResult::text).unwrap();
+    let ports = ListenerSnapshot::parse(&text(SecurityPart::Ports));
+    assert_eq!((ports.listeners.len(), ports.unparsed), (9, 0));
+    assert_eq!(ports.public().count(), 4, "22 and 80, IPv4 and IPv6");
+    let accounts = AccountSnapshot::parse(&text(SecurityPart::Passwd), &text(SecurityPart::Group));
+    assert!(accounts.uid0_accounts().is_empty(), "only root has uid 0");
+    assert_eq!((accounts.accounts.len(), accounts.unparsed), (34, 0));
+    let keys = combined.get(SecurityPart::Keys).unwrap();
+    assert_eq!(keys.outcome, Err(Unavailable::NotFound));
+    let updates = combined.get(SecurityPart::Updates).unwrap();
+    assert_eq!(updates.tool, Some(UpdateTool::Apt));
+    let pending = PendingUpdates::parse(UpdateTool::Apt, &text(SecurityPart::Updates));
+    // apt itself said "97 upgraded, 7 newly installed": new kernel
+    // packages are not updates.
+    assert_eq!((pending.total, pending.security), (Some(97), 83));
+    assert_eq!(pending.unparsed, 0);
+
+    let mut summary = SecuritySummary::new();
+    for line in journal(text(SecurityPart::Journal).as_bytes()) {
+        summary.observe_line(&line);
+    }
+    assert!(summary.count(EventKind::LoginFailed) > 0);
+    assert!(summary.count(EventKind::InvalidUser) > 0);
+    assert!(summary.count(EventKind::LoginAccepted) > 0);
+    assert!(summary.count(EventKind::SudoCommand) > 0);
+    assert_eq!(summary.unmatched(), 0);
+    let mut from_file = SecuritySummary::new();
+    for line in file(text(SecurityPart::AuthLog).as_bytes(), AUTH_LOG_DEBIAN) {
+        from_file.observe_line(&line);
+    }
+    assert!(from_file.count(EventKind::LoginAccepted) > 0);
+    assert_eq!(from_file.unmatched(), 0);
+    let mut bans = SecuritySummary::new();
+    for line in file(text(SecurityPart::Fail2banLog).as_bytes(), FAIL2BAN_LOG) {
+        bans.observe_line(&line);
+    }
+    assert_eq!(bans.unmatched(), 0);
+}

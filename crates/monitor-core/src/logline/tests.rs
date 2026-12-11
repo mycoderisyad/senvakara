@@ -94,6 +94,27 @@ fn every_journal_fixture_line_parses_with_cursor_time_and_labels() {
 }
 
 #[test]
+fn real_journalctl_and_docker_logs_output_of_ubuntu_24_04_parses() {
+    // Captured on 2026-12-11 with the commands of `logquery` (journalctl
+    // 255, Docker 29.10.2), addresses scrubbed.
+    let journal = include_bytes!("../../tests/fixtures/logs/journal-ubuntu-24.04.jsonl");
+    let results = read_all(&mut LineReader::journal(origin()), journal);
+    assert_eq!(results.len(), 5);
+    for line in &results {
+        let line = line.as_ref().unwrap();
+        assert_eq!(line.labels.unit.as_deref(), Some("ssh.service"));
+        assert_eq!(line.labels.identifier.as_deref(), Some("sshd"));
+        assert!(matches!(&line.position, Position::Cursor(c) if c.starts_with("s=")));
+    }
+    let docker = include_bytes!("../../tests/fixtures/logs/container-ubuntu-24.04.txt");
+    let mut reader = LineReader::container(origin(), "app-web-1", Some(Stream::Stderr));
+    let lines = read_ok(&mut reader, docker);
+    assert_eq!(lines.len(), 5);
+    assert!(lines.iter().all(|l| !l.time_inferred));
+    assert!(lines[0].message.contains("[notice]"));
+}
+
+#[test]
 fn a_journal_message_word_beats_the_stdout_priority() {
     let lines = read_ok(&mut LineReader::journal(origin()), JOURNAL);
     assert_eq!(lines[1].level, Level::Error);

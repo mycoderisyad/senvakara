@@ -200,6 +200,73 @@ fn a_journal_resume_carries_the_cursor_and_identifiers_repeat() {
 }
 
 #[test]
+fn a_journal_resume_leaves_out_since_which_journalctl_refuses_with_a_cursor() {
+    // journalctl 255 on Ubuntu 24.04 answered "Please specify only one of
+    // --since=, --cursor=, and --after-cursor=" with both.
+    let unit = JournalSelector::Unit("ssh.service".into());
+    let command = journal_command(&unit, range(), 10, Some("s=6f1c;i=1a2b")).unwrap();
+    assert!(!command.args.iter().any(|a| a.starts_with("--since")));
+    assert!(command.args.contains(&"--until=@1796986801".to_string()));
+    let fresh = journal_command(&unit, range(), 10, None).unwrap();
+    assert!(fresh.args.contains(&"--since=@1796983200".to_string()));
+}
+
+#[test]
+fn a_container_id_selects_by_the_full_id_only() {
+    let id = "91b3571aeb12d0d098c3e1c10db0f10828591115d6d035043154715a91b69a21";
+    let by_id = JournalSelector::ContainerId(id.into());
+    let command = journal_command(&by_id, range(), 10, None).unwrap();
+    assert_eq!(
+        command.args.last().unwrap(),
+        &format!("CONTAINER_ID_FULL={id}")
+    );
+    for bad in ["abc", &id.to_uppercase(), &format!("{id}0")] {
+        let selector = JournalSelector::ContainerId(bad.to_string());
+        assert!(
+            journal_command(&selector, range(), 10, None).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn follow_commands_are_programs_with_checked_words() {
+    let unit = JournalSelector::Unit("nginx.service".into());
+    let now = journal_follow_command(&unit, None).unwrap();
+    assert_eq!(now.program, "journalctl");
+    assert!(now.args.contains(&"--follow".to_string()));
+    assert!(now.args.contains(&"--lines=0".to_string()));
+    let resumed = journal_follow_command(&unit, Some("s=6f1c;i=1a2b")).unwrap();
+    assert!(resumed
+        .args
+        .contains(&"--after-cursor=s=6f1c;i=1a2b".to_string()));
+    assert!(!resumed.args.iter().any(|a| a.starts_with("--lines")));
+    assert_eq!(
+        journal_follow_command(&unit, Some("s=1$(id)")),
+        Err(CommandError::BadCursor)
+    );
+    let since = range().start;
+    let docker = container_follow_command("app-web-1", since).unwrap();
+    assert_eq!(
+        render_remote(&docker).unwrap(),
+        "docker logs --timestamps --follow --since=2026-12-11T10:00:00.000000000Z -- app-web-1"
+    );
+    let file = file_follow_command("/var/log/app's log").unwrap();
+    assert_eq!(
+        render_remote(&file).unwrap(),
+        r"tail -n 0 -F '/var/log/app'\''s log'"
+    );
+    for attack in ATTACKS {
+        assert!(container_follow_command(attack, since).is_err(), "{attack}");
+        assert!(journal_follow_command(&JournalSelector::Unit(attack.into()), None).is_err());
+        let path = format!("/var/log/{attack}");
+        let line = render_remote(&file_follow_command(&path).unwrap()).unwrap();
+        assert_eq!(shell_words(&line).unwrap()[4], path);
+    }
+    assert_eq!(file_follow_command("relative"), Err(CommandError::BadPath));
+}
+
+#[test]
 fn a_journald_driver_container_is_a_field_match() {
     let container = JournalSelector::Container("app-cache-1".into());
     let command = journal_command(&container, range(), 10, None).unwrap();

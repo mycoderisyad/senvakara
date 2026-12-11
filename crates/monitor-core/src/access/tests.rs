@@ -1,7 +1,7 @@
 //! Parsers and format detection. The fixtures under
 //! `tests/fixtures/access/` are hand-written from the nginx
 //! `ngx_http_log_module` and Caddy `log` documentation, not captured from a
-//! server.
+//! server, except `nginx-ubuntu-24.04.txt`, a scrubbed real log.
 
 use super::*;
 
@@ -374,4 +374,37 @@ fn user_agents_fall_into_coarse_classes() {
     assert_eq!(class(Some("Go-http-client/1.1")), AgentClass::Tool);
     assert_eq!(class(Some("zgrab/0.x")), AgentClass::Other);
     assert_eq!(class(None), AgentClass::Missing);
+}
+
+#[test]
+fn a_real_nginx_log_counts_what_was_counted_by_hand_on_the_host() {
+    // The access log of host nginx on Ubuntu 24.04 (its default `combined`
+    // format), captured on 2026-12-11 with addresses scrubbed. Counted on
+    // the host with awk over 11:00 to 12:00 UTC: 27 requests, 5 answered
+    // 200, 4 answered 400 (three TLS hellos and one junk line sent to the
+    // plain port) and 18 answered 404.
+    let log = include_bytes!("../../tests/fixtures/access/nginx-ubuntu-24.04.txt");
+    let range = crate::logquery::TimeRange::new(at(3600, 0), at(7200, 0)).unwrap();
+    let mut aggregate = AccessAggregate::new(range, 60).unwrap();
+    let mut reader = AccessReader::new(AccessFormat::Unknown);
+    for chunk in log.chunks(1000) {
+        reader.push(chunk, &mut aggregate);
+    }
+    let earliest = reader.earliest();
+    assert_eq!(reader.finish(&mut aggregate), AccessFormat::NginxCombined);
+    assert_eq!(earliest, Some(at(-4574, 0)), "08:43:46, the first line");
+    let report = aggregate.report(10);
+    assert_eq!(report.requests, 27);
+    assert_eq!(report.status_classes.success, 5);
+    assert_eq!(report.status_classes.client_error, 22);
+    assert_eq!(report.status_classes.server_error, 0);
+    assert_eq!(report.status_codes, vec![(404, 18), (200, 5), (400, 4)]);
+    assert_eq!(report.malformed_requests, 4);
+    assert_eq!(report.unreadable_lines, 0);
+    assert_eq!(report.outside_range, 35);
+    assert_eq!(report.response_time, None);
+    assert!(matches!(
+        report.response_time_hint,
+        Some(ResponseTimeHint::NginxLogFormat { .. })
+    ));
 }

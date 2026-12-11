@@ -13,10 +13,13 @@
 //! The scheduler starts on first use and lives in `monitor::Monitor`, so
 //! `App` keeps its fields.
 
+mod access;
 mod api;
 mod collect;
 mod live;
+mod logs;
 mod scheduler;
+mod security;
 mod views;
 
 #[cfg(test)]
@@ -24,7 +27,21 @@ mod tests;
 
 use std::sync::{Arc, OnceLock};
 
+pub use access::{
+    hint_sentence, AccessLogView, AccessSignalsView, AccessView, Rotation, ACCESS_TIMEOUT,
+    ACCESS_WINDOW_BYTES, SIGNALS_SPAN_SECS, SIGNALS_WINDOW_BYTES, TOP_ROWS,
+};
+pub use logs::{
+    Cut, HistogramView, LogRunId, LogScope, LogSearch, LogSourceView, LogTail, NamedFile,
+    NotReadable, QueryProblem, Resume, ResumeFrom, SearchEvent, SourceOutcome, SourceSpec,
+    TailEvent, TailState, MAX_RESULTS, PAGE_LINES, SEARCH_LINE_CAP, SOURCE_TIMEOUT,
+    TAIL_STOP_BOUND,
+};
 pub use scheduler::{Budget, MIN_INTERVAL};
+pub use security::{
+    CertView, EventCount, HostSecurityView, PartView, SecurityScope, SecurityView, SummaryView,
+    CERT_NOT_BUILT,
+};
 pub use senvakara_monitor_core::cgroup::CgroupVersion;
 pub use senvakara_monitor_core::scan::{Proposal, Unseen};
 pub use senvakara_storage::{AppRecord, ComponentRecord};
@@ -41,6 +58,13 @@ use scheduler::Scheduler;
 #[derive(Default)]
 pub struct Service {
     scheduler: OnceLock<Arc<Scheduler>>,
+    /// Running log searches and tails (MON-IMPL-17, 18).
+    logs: logs::State,
+    /// Access signals kept for one interval (MON-IMPL-19).
+    access: access::State,
+    /// Previous security snapshots per host, this session only
+    /// (MON-IMPL-20).
+    security: security::State,
 }
 
 impl Service {

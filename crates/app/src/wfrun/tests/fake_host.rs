@@ -116,6 +116,9 @@ pub(crate) struct Knobs {
     pub stall_on_exec: Option<String>,
     /// The connection is dropped once an exec holding this has ended.
     pub drop_after: Option<String>,
+    /// Every exec whose command holds one of these prints its text and
+    /// runs until an `sv-kill` exec, as a followed log does.
+    pub hang: Vec<String>,
 }
 
 /// A running fake host.
@@ -459,6 +462,15 @@ impl server::Handler for Host {
             Ends::Exit(0)
         } else if let Some(code) = exit {
             Ends::Exit(code)
+        } else if self
+            .knobs
+            .lock()
+            .unwrap()
+            .hang
+            .iter()
+            .any(|needle| command.contains(needle))
+        {
+            Ends::Hang
         } else if command.contains("setsid") && command.contains("-check.sh") {
             let next = self.knobs.lock().unwrap().checks.pop_front();
             next.map_or(self.replies.check, Ends::Exit)

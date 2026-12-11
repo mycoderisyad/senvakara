@@ -66,9 +66,10 @@ mod search;
 mod text;
 
 pub use command::{
-    container_command, file_command, journal_command, render_remote, shell_quote,
-    valid_container_name, valid_identifier, valid_unit_name, CommandError, JournalSelector,
-    SourceCommand, FILE_BLOCK_BYTES, MAX_SOURCE_BYTES, MAX_SOURCE_LINES,
+    container_command, container_follow_command, file_command, file_follow_command,
+    journal_command, journal_follow_command, render_remote, shell_quote, valid_container_name,
+    valid_identifier, valid_unit_name, CommandError, JournalSelector, SourceCommand,
+    FILE_BLOCK_BYTES, MAX_SOURCE_BYTES, MAX_SOURCE_LINES,
 };
 pub use histogram::{count_over_time, Histogram, MAX_BUCKETS};
 pub use parse::{parse, QueryError, QueryErrorKind};

@@ -25,3 +25,11 @@ apt-get-simulate.txt   hand-written in the form of apt-get --simulate.
 dnf5-advisory.json     hand-written from the JSON fields of dnf5-advisory(8).
 dnf4-updateinfo.txt    hand-written from the columns of dnf(8) updateinfo.
 combined.txt           hand-written output of the combined agentless command.
+combined-ubuntu-24.04.txt
+                       real capture (2026-12-11): the combined command run
+                       under dash on Ubuntu 24.04 as uid 65534 with the
+                       groups adm and systemd-journal (setpriv, no account
+                       made). Journal and auth.log trimmed to their SSH and
+                       sudo lines, addresses mapped to 192.0.2.0/24 (loopback
+                       and 0.0.0.0 kept), key fingerprints replaced. The
+                       keys part is notfound: that user has no home.

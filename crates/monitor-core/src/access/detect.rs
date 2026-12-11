@@ -4,7 +4,7 @@
 use super::json::parse_json;
 use super::text::parse_nginx_text;
 use super::{AccessAggregate, AccessEntry, AccessFormat, AccessLineError};
-use crate::logline::{LineSplitter, RawLine};
+use crate::logline::{LineSplitter, RawLine, Timestamp};
 
 /// Lines, blank ones aside, that [`detect_format`] and [`AccessReader`]
 /// look at.
@@ -99,6 +99,7 @@ pub struct AccessReader {
     splitter: LineSplitter,
     tally: Option<Tally>,
     skip_first: bool,
+    earliest: Option<Timestamp>,
 }
 
 impl AccessReader {
@@ -110,6 +111,7 @@ impl AccessReader {
             splitter: LineSplitter::new(),
             tally: (format == AccessFormat::Unknown).then(Tally::default),
             skip_first: false,
+            earliest: None,
         }
     }
 
@@ -124,6 +126,14 @@ impl AccessReader {
     /// after that when no format fits.
     pub fn format(&self) -> AccessFormat {
         self.format
+    }
+
+    /// The earliest time of the entries read so far, inside the range of
+    /// the aggregate or not. A reader of a file window compares it with the
+    /// start of the range to tell whether older lines are left unread (in
+    /// the part before the window, or in the rotated file before it).
+    pub fn earliest(&self) -> Option<Timestamp> {
+        self.earliest
     }
 
     /// Reads the lines a chunk completes into `aggregate`.
@@ -155,7 +165,12 @@ impl AccessReader {
             }
         }
         match parse_line(self.format, &line.bytes) {
-            Ok(entry) => aggregate.add(&entry),
+            Ok(entry) => {
+                if self.earliest.is_none_or(|time| entry.time < time) {
+                    self.earliest = Some(entry.time);
+                }
+                aggregate.add(&entry);
+            }
             Err(AccessLineError::NotAccess) => {}
             Err(AccessLineError::Unreadable(_)) => aggregate.add_unreadable(),
         }

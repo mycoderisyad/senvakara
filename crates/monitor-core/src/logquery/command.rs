@@ -53,6 +53,9 @@ pub enum JournalSelector {
     /// A container logging with Docker's journald driver
     /// (`CONTAINER_NAME=`).
     Container(String),
+    /// The same by its full id (`CONTAINER_ID_FULL=`), for a reader that
+    /// knows the id but may not ask Docker for the name (MON-SPIKE-03).
+    ContainerId(String),
 }
 
 /// Why a command was not built or rendered.
@@ -82,6 +85,11 @@ pub enum CommandError {
 /// left out, and the caller should say so. The range is widened to whole
 /// seconds (journalctl's `@` form takes integers); [`super::search`] cuts
 /// it back exactly.
+///
+/// With `after_cursor` the start of the range is not sent: journalctl 255
+/// refuses `--since` together with `--after-cursor` ("Please specify only
+/// one of --since=, --cursor=, and --after-cursor=", seen on Ubuntu 24.04),
+/// so the cursor alone is the start and the search cuts the range.
 pub fn journal_command(
     selector: &JournalSelector,
     range: TimeRange,
@@ -94,16 +102,101 @@ pub fn journal_command(
         "--quiet".to_string(),
         "--output=json".to_string(),
         format!("--output-fields={JOURNAL_FIELDS}"),
-        format!("--since=@{}", range.start.unix_secs_floor()),
-        format!("--until=@{}", range.end.unix_secs_ceil()),
-        format!("--lines={cap}"),
     ];
+    if after_cursor.is_none() {
+        args.push(format!("--since=@{}", range.start.unix_secs_floor()));
+    }
+    args.push(format!("--until=@{}", range.end.unix_secs_ceil()));
+    args.push(format!("--lines={cap}"));
     if let Some(cursor) = after_cursor {
         if !valid_cursor(cursor) {
             return Err(CommandError::BadCursor);
         }
         args.push(format!("--after-cursor={cursor}"));
     }
+    push_selector(&mut args, selector)?;
+    Ok(SourceCommand {
+        program: "journalctl".to_string(),
+        args,
+        discard_prefix: 0,
+    })
+}
+
+/// `journalctl --follow` for one selector: new entries as JSON from now,
+/// or every entry after `after_cursor`, until the process is stopped. For
+/// the live tail; nothing bounds it but the caller's stop.
+pub fn journal_follow_command(
+    selector: &JournalSelector,
+    after_cursor: Option<&str>,
+) -> Result<SourceCommand, CommandError> {
+    let mut args = vec![
+        "--no-pager".to_string(),
+        "--quiet".to_string(),
+        "--output=json".to_string(),
+        format!("--output-fields={JOURNAL_FIELDS}"),
+        "--follow".to_string(),
+    ];
+    match after_cursor {
+        Some(cursor) if valid_cursor(cursor) => args.push(format!("--after-cursor={cursor}")),
+        Some(_) => return Err(CommandError::BadCursor),
+        None => args.push("--lines=0".to_string()),
+    }
+    push_selector(&mut args, selector)?;
+    Ok(SourceCommand {
+        program: "journalctl".to_string(),
+        args,
+        discard_prefix: 0,
+    })
+}
+
+/// `docker logs --timestamps --follow` of one container from `since` on,
+/// until the container stops or the process is stopped. For the live tail.
+pub fn container_follow_command(
+    name: &str,
+    since: super::Timestamp,
+) -> Result<SourceCommand, CommandError> {
+    if !valid_container_name(name) {
+        return Err(CommandError::BadContainer(name.to_string()));
+    }
+    Ok(SourceCommand {
+        program: "docker".to_string(),
+        args: vec![
+            "logs".to_string(),
+            "--timestamps".to_string(),
+            "--follow".to_string(),
+            format!("--since={}", since.to_rfc3339()),
+            "--".to_string(),
+            name.to_string(),
+        ],
+        discard_prefix: 0,
+    })
+}
+
+/// `tail -n 0 -F <path>`: lines appended to a file from now on, following
+/// the name through a rotation, until the process is stopped. `-F` is in
+/// GNU and BusyBox tail. For the live tail.
+pub fn file_follow_command(path: &str) -> Result<SourceCommand, CommandError> {
+    check_path(path)?;
+    Ok(SourceCommand {
+        program: "tail".to_string(),
+        args: vec![
+            "-n".to_string(),
+            "0".to_string(),
+            "-F".to_string(),
+            path.to_string(),
+        ],
+        discard_prefix: 0,
+    })
+}
+
+fn check_path(path: &str) -> Result<(), CommandError> {
+    if !path.starts_with('/') || path.len() > MAX_PATH_BYTES || path.contains('\0') {
+        return Err(CommandError::BadPath);
+    }
+    Ok(())
+}
+
+fn push_selector(args: &mut Vec<String>, selector: &JournalSelector) -> Result<(), CommandError> {
     match selector {
         JournalSelector::Unit(unit) if valid_unit_name(unit) => {
             args.push(format!("--unit={unit}"));
@@ -124,12 +217,20 @@ pub fn journal_command(
             args.push(format!("CONTAINER_NAME={name}"));
         }
         JournalSelector::Container(name) => return Err(CommandError::BadContainer(name.clone())),
+        JournalSelector::ContainerId(id) if valid_full_id(id) => {
+            args.push(format!("CONTAINER_ID_FULL={id}"));
+        }
+        JournalSelector::ContainerId(id) => return Err(CommandError::BadContainer(id.clone())),
     }
-    Ok(SourceCommand {
-        program: "journalctl".to_string(),
-        args,
-        discard_prefix: 0,
-    })
+    Ok(())
+}
+
+/// A full Docker id: 64 lowercase hexadecimal digits.
+fn valid_full_id(id: &str) -> bool {
+    id.len() == 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// `docker logs --timestamps` of one container over `range`, last `cap`

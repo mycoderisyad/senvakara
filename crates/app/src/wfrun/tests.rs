@@ -201,7 +201,7 @@ async fn some_steps_run_or_are_checked_under_their_own_stored_mode_and_need_one_
 
 mod copy;
 mod detail;
-mod fake_host;
+pub(crate) mod fake_host;
 mod flow;
 mod guard;
 mod node;
