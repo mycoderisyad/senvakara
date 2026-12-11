@@ -171,7 +171,8 @@ pub(crate) async fn push(
     let version = if same_set && current.version <= stored {
         stored.max(1)
     } else {
-        stored.max(current.version) + 1
+        // The agent's number is its word: an absurd one must not overflow.
+        stored.max(current.version).saturating_add(1)
     };
     let put = Request::RulesPut(RulesPutParams {
         auth: secret.auth(),
