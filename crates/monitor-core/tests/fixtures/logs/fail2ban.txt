@@ -1,0 +1,2 @@
+2026-12-11 08:41:53,302 fail2ban.filter         [1234]: INFO    [sshd] Found 192.0.2.10 - 2026-12-11 08:41:53
+2026-12-11 08:41:52,403 fail2ban.actions        [1234]: WARNING [sshd] 192.0.2.10 already banned

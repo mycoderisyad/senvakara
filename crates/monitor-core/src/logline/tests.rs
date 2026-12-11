@@ -2,11 +2,11 @@ use super::time::parse_rfc3339;
 use super::*;
 
 const JOURNAL: &[u8] = include_bytes!("../../tests/fixtures/logs/journal.jsonl");
-const CONTAINER: &[u8] = include_bytes!("../../tests/fixtures/logs/container.log");
-const APP: &[u8] = include_bytes!("../../tests/fixtures/logs/app.log");
-const AUTH: &[u8] = include_bytes!("../../tests/fixtures/logs/auth.log");
-const NGINX: &[u8] = include_bytes!("../../tests/fixtures/logs/nginx-error.log");
-const FAIL2BAN: &[u8] = include_bytes!("../../tests/fixtures/logs/fail2ban.log");
+const CONTAINER: &[u8] = include_bytes!("../../tests/fixtures/logs/container.txt");
+const APP: &[u8] = include_bytes!("../../tests/fixtures/logs/app.txt");
+const AUTH: &[u8] = include_bytes!("../../tests/fixtures/logs/auth.txt");
+const NGINX: &[u8] = include_bytes!("../../tests/fixtures/logs/nginx-error.txt");
+const FAIL2BAN: &[u8] = include_bytes!("../../tests/fixtures/logs/fail2ban.txt");
 
 /// 2026-12-11T10:00:00Z in seconds.
 const TEN_OCLOCK: i64 = 1_796_983_200;

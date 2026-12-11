@@ -2,7 +2,7 @@ use super::*;
 use crate::logline::{LineReader, LineSplitter, Origin, Position, RawLine};
 
 const JOURNAL: &[u8] = include_bytes!("../../tests/fixtures/logs/journal.jsonl");
-const CONTAINER: &[u8] = include_bytes!("../../tests/fixtures/logs/container.log");
+const CONTAINER: &[u8] = include_bytes!("../../tests/fixtures/logs/container.txt");
 
 /// 2026-12-11T10:00:00Z in seconds.
 const TEN_OCLOCK: i64 = 1_796_983_200;
