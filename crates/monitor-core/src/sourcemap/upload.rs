@@ -179,6 +179,12 @@ pub enum UploadError {
     BundleTooLarge,
 }
 
+/// The SHA-1 of `bytes` in lowercase hex: the name of a chunk, and the
+/// checksum of a bundle, as the client computes them.
+pub fn checksum(bytes: &[u8]) -> String {
+    sha1_of(&[bytes])
+}
+
 /// `text` as a SHA-1 in lowercase hex, `None` unless it is 40 hex digits.
 fn sha1_hex(text: &str) -> Option<String> {
     (text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit()))

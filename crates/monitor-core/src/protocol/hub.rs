@@ -6,6 +6,7 @@
 //! `auth` ([`WriteAuth`]) like every write request of the protocol.
 
 mod errors;
+mod sourcemaps;
 mod uptime;
 
 pub use errors::{
@@ -13,6 +14,10 @@ pub use errors::{
     IssueSort, IssueStateSet, IssuesChunk, IssuesQuery, KeyAdd, KeyRemove, ProjectCreate,
     ProjectDelete, ProjectList, ProjectRow, MAX_EVENTS_PER_ISSUE, MAX_ISSUES_PER_LIST, MAX_KEYS,
     MAX_PROJECTS,
+};
+pub use sourcemaps::{
+    ReleaseMaps, SourceMapRow, SourceMapsDelete, SourceMapsList, SourceMapsQuery, UploadToken,
+    UploadTokenNew, MAX_MAPS_PER_LIST,
 };
 pub use uptime::{
     AvailabilityAnswer, AvailabilityQuery, BodyMatch, CheckSpec, CheckStatus, ChecksList,
@@ -49,6 +54,9 @@ pub enum HubRequest {
     IssuesGet(IssueQuery),
     EventsGet(EventQuery),
     IssuesSetState(IssueStateSet),
+    SourceMapsToken(UploadTokenNew),
+    SourceMapsList(SourceMapsQuery),
+    SourceMapsDelete(SourceMapsDelete),
 }
 
 impl HubRequest {
@@ -72,6 +80,9 @@ impl HubRequest {
             HubRequest::IssuesGet(_) => "hub.issues.get",
             HubRequest::EventsGet(_) => "hub.events.get",
             HubRequest::IssuesSetState(_) => "hub.issues.set_state",
+            HubRequest::SourceMapsToken(_) => "hub.sourcemaps.token",
+            HubRequest::SourceMapsList(_) => "hub.sourcemaps.list",
+            HubRequest::SourceMapsDelete(_) => "hub.sourcemaps.delete",
         }
     }
 
@@ -85,6 +96,8 @@ impl HubRequest {
             HubRequest::ProjectsKeyAdd(params) => Some(&params.auth),
             HubRequest::ProjectsKeyRemove(params) => Some(&params.auth),
             HubRequest::IssuesSetState(params) => Some(&params.auth),
+            HubRequest::SourceMapsToken(params) => Some(&params.auth),
+            HubRequest::SourceMapsDelete(params) => Some(&params.auth),
             _ => None,
         }
     }
@@ -105,6 +118,9 @@ impl HubRequest {
             HubRequest::IssuesGet(params) => json!(params),
             HubRequest::EventsGet(params) => json!(params),
             HubRequest::IssuesSetState(params) => json!(params),
+            HubRequest::SourceMapsToken(params) => json!(params),
+            HubRequest::SourceMapsList(params) => json!(params),
+            HubRequest::SourceMapsDelete(params) => json!(params),
             HubRequest::ChecksGet
             | HubRequest::Status
             | HubRequest::MaintenanceGet
@@ -134,6 +150,9 @@ impl HubRequest {
             "hub.issues.get" => HubRequest::IssuesGet(typed(method, params)?),
             "hub.events.get" => HubRequest::EventsGet(typed(method, params)?),
             "hub.issues.set_state" => HubRequest::IssuesSetState(typed(method, params)?),
+            "hub.sourcemaps.token" => HubRequest::SourceMapsToken(typed(method, params)?),
+            "hub.sourcemaps.list" => HubRequest::SourceMapsList(typed(method, params)?),
+            "hub.sourcemaps.delete" => HubRequest::SourceMapsDelete(typed(method, params)?),
             _ => return Err(RequestError::UnknownMethod(method.to_owned())),
         })
     }
@@ -211,6 +230,19 @@ mod tests {
                 issue_id: 4,
                 action: IssueAction::Ignore,
             }),
+            HubRequest::SourceMapsToken(UploadTokenNew {
+                auth: auth.clone(),
+                project_id: 2,
+            }),
+            HubRequest::SourceMapsList(SourceMapsQuery {
+                project_id: 2,
+                release: Some("shop@1.4.0".into()),
+            }),
+            HubRequest::SourceMapsDelete(SourceMapsDelete {
+                auth: auth.clone(),
+                project_id: 2,
+                release: String::new(),
+            }),
         ];
         for request in requests {
             let request = Request::Hub(request);
@@ -236,6 +268,20 @@ mod tests {
         };
         assert_eq!((port, warn_days), (443, 14));
         assert!(HubRequest::Status.auth().is_none());
+        let list = HubRequest::parse("hub.sourcemaps.list", json!({"project_id": 1})).unwrap();
+        assert!(list.auth().is_none());
+        assert_eq!(
+            list,
+            HubRequest::SourceMapsList(SourceMapsQuery {
+                project_id: 1,
+                release: None
+            })
+        );
+        let delete = json!({"auth": {"secret": SECRET}, "project_id": 1});
+        assert!(
+            HubRequest::parse("hub.sourcemaps.delete", delete).is_err(),
+            "a delete names its release, even the empty one"
+        );
     }
 
     #[test]
