@@ -1,6 +1,6 @@
 //! The Monitoring section (plan phase 13, `docs/MONITORING.md` section 3): every app with its
-//! state, the All apps table, the hosts they run on, and one app with its Overview and Metrics
-//! tabs (MON-IMPL-15, MON-IMPL-21).
+//! state, the All apps table, the hosts they run on, and one app with its Overview, Metrics
+//! and Logs tabs (MON-IMPL-15, MON-IMPL-17, MON-IMPL-18, MON-IMPL-21).
 //!
 //! Values are read only while the section is on screen: entering it tells the backend's
 //! scheduler so and starts a watch, leaving it (another section, a session tab in front, the
@@ -21,6 +21,7 @@ pub(crate) mod chart;
 mod apps;
 mod hosts;
 mod live;
+mod logs;
 mod metrics;
 mod names;
 mod overview;
@@ -119,6 +120,7 @@ pub(crate) struct State {
     naming: RefCell<Naming>,
     scan: scan::Flow,
     charts: metrics::Charts,
+    logs: logs::Logs,
     /// Moves the charts with the clock; runs only while the Metrics tab is on screen.
     clock: slint::Timer,
     app_model: Rc<VecModel<MonApp>>,

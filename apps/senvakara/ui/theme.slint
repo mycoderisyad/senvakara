@@ -147,6 +147,13 @@ export global Theme {
     out property <length> monitoring-scan-width: 640px;
     out property <length> monitoring-scan-list: 300px;
     out property <length> monitoring-chart-cell: 320px;
+    // The Logs tab (MON-IMPL-18): one line of the list, its columns before the text, and the
+    // detail of the picked line under the list.
+    out property <length> log-line: 22px;
+    out property <length> log-time-column: 124px;
+    out property <length> log-level-column: 52px;
+    out property <length> log-source-column: 132px;
+    out property <length> log-detail: 104px;
     // The narrowest Monitoring page: the app list beside the time-range control of the Metrics
     // tab. The window's minimum width is this plus the sidebar while that page is open.
     out property <length> monitoring-room: 1040px;

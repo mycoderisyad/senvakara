@@ -91,6 +91,9 @@ export component TimeRangeControl inherits VerticalLayout {
     callback stepped(direction: int);
     callback refresh-toggled(on: bool);
     callback refresh-picked(index: int);
+    // Whether the range can refresh by itself. A screen that reads only when asked (a log
+    // search) leaves the two controls out.
+    in property <bool> refreshable: true;
 
     spacing: Theme.space-2;
 
@@ -212,7 +215,7 @@ export component TimeRangeControl inherits VerticalLayout {
             wrap: word-wrap;
         }
 
-        CheckBox {
+        if root.refreshable: CheckBox {
             text: "Auto refresh";
             checked: root.view.refresh-on;
             toggled(on) => {
@@ -220,7 +223,7 @@ export component TimeRangeControl inherits VerticalLayout {
             }
         }
 
-        Select {
+        if root.refreshable: Select {
             width: Theme.range-select-width;
             horizontal-stretch: 0;
             label: "Auto refresh interval";

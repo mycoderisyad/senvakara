@@ -18,6 +18,7 @@ impl App {
         view.set_rows(ModelRc::from(state.row_model.clone()));
         view.set_hosts(ModelRc::from(state.host_model.clone()));
         self.monitoring_overview_models(&view);
+        self.monitoring_logs_models(&view);
         state.column_model.set_vec(column_views(state.sort.get()));
 
         macro_rules! wire {
@@ -83,5 +84,25 @@ impl App {
             .monitoring_range_refresh(Some(on), None));
         wire!(on_range_refresh_picked, |app, index| app
             .monitoring_range_refresh(None, Some(index)));
+
+        // The Logs tab.
+        wire!(on_log_scope_picked, |app, index| app
+            .monitoring_logs_scope_picked(index));
+        wire!(on_log_query_edited, |app, text| app
+            .monitoring_logs_query_edited(&text));
+        wire!(on_log_search, |app| app.monitoring_logs_run_search());
+        wire!(on_log_continue, |app| app.monitoring_logs_continue());
+        wire!(on_log_stop, |app| app.monitoring_logs_user_stop());
+        wire!(on_log_tail_toggled, |app, on| app
+            .monitoring_logs_tail_toggled(on));
+        wire!(on_log_line_picked, |app, index| app
+            .monitoring_logs_line_picked(index));
+        wire!(on_log_line_step, |app, delta| app
+            .monitoring_logs_line_step(delta));
+        wire!(on_log_sources_check, |app| app.monitoring_logs_probe());
+        wire!(on_log_file_add, |app, component, path| app
+            .monitoring_logs_file_add(component, &path));
+        wire!(on_log_file_remove, |app, index| app
+            .monitoring_logs_file_remove(index));
     }
 }

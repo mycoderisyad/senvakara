@@ -1,4 +1,4 @@
-// The view model of the Monitoring section (MON-IMPL-15, MON-IMPL-21; MONITORING.md section 3).
+// The view model of the Monitoring section (MON-IMPL-15 to MON-IMPL-21; MONITORING.md section 3).
 // Rust decides every word, number, order and state (`src/monitoring`); the views only draw these
 // and forward what the user did. Text that came from a host is plain text, cut in Rust.
 
@@ -116,6 +116,36 @@ export struct MonProposalGroup {
     items: [MonProposal],
 }
 
+// One log source of the open app: what it is doing and, when it cannot be read, why.
+export struct MonLogSource {
+    // "journal nginx.service", "docker web", "file /var/log/app.log"
+    label: string,
+    component: string,
+    host: string,
+    tone: string,
+    // "Ready" | "Read" | "Cut" | "Following" | "Re-attaching" | "Stopped" | "Not readable"
+    status: string,
+    // The reason or the counts, as sentences; "" when there is nothing to say.
+    note: string,
+}
+
+// One log line. Text from a host: plain, on one row, cut in Rust.
+export struct MonLogLine {
+    time: string,
+    // "ERROR", "WARN", ... or "-" for a line without a level.
+    level: string,
+    // How the row is tinted beside that word: "" | "warn" | "error" | "faint".
+    tone: string,
+    source: string,
+    text: string,
+}
+
+// A log file the user named for a component.
+export struct MonLogFile {
+    component: string,
+    path: string,
+}
+
 export global Monitoring {
     // The list on the left.
     in property <[MonApp]> apps;
@@ -189,6 +219,61 @@ export global Monitoring {
     callback range-stepped(direction: int);
     callback range-refresh-toggled(on: bool);
     callback range-refresh-picked(index: int);
+
+    // Logs (MON-IMPL-17, MON-IMPL-18).
+    // "All components", then the components of the app that can have logs.
+    in property <[string]> log-scopes;
+    in property <int> log-scope;
+    callback log-scope-picked(index: int);
+    in-out property <string> log-query;
+    // Why the query does not parse, with its column; "" when it does.
+    in property <string> log-query-problem;
+    callback log-query-edited(text: string);
+    in property <TimeRangeView> log-range;
+    // The count of matches over time, one chart.
+    in property <[ChartView]> log-charts;
+    // "idle" | "searching" | "tailing"
+    in property <string> log-mode: "idle";
+    // Stop was asked; the run's last event is still to come.
+    in property <bool> log-stopping;
+    callback log-search();
+    callback log-stop();
+    callback log-tail-toggled(on: bool);
+    // What the search or the tail found or is doing, as a sentence.
+    in property <string> log-status;
+    // What a search left unread ("" when nothing), and whether "Read on" can continue it.
+    in property <string> log-cut;
+    in property <bool> log-can-continue;
+    callback log-continue();
+    // Lines a tail lost ("" when none).
+    in property <string> log-dropped;
+    // The sources that cannot be read, each with its reason ("" when all can).
+    in property <string> log-unreadable;
+    in property <[MonLogLine]> log-lines;
+    // Bumped when lines arrive at the end: the list follows them while `log-follow` is on.
+    in property <int> log-revision;
+    in-out property <bool> log-follow: true;
+    // The line whose detail is shown, or -1.
+    in property <int> log-cursor: -1;
+    in property <string> log-detail-title;
+    in property <string> log-detail;
+    callback log-line-picked(index: int);
+    // Up (-1) and Down (1) in the list; a page is ten lines.
+    callback log-line-step(delta: int);
+    in property <[MonLogSource]> log-sources;
+    in property <string> log-sources-note;
+    // That note is the failure of the last check.
+    in property <bool> log-sources-failed;
+    callback log-sources-check();
+    // The components a file can be named for: `log-scopes` without its first entry.
+    in property <[string]> log-file-components;
+    in property <[MonLogFile]> log-files;
+    in property <string> log-files-note;
+    in-out property <string> log-file-path;
+    in property <string> log-file-problem;
+    // `component` counts from the first component (the list without "All components").
+    callback log-file-add(component: int, path: string);
+    callback log-file-remove(index: int);
 
     // The dialog over the page: "" | "name" | "scan".
     in property <string> dialog;

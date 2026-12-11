@@ -59,9 +59,19 @@ pub use security::{
     CertView, EventCount, HostSecurityView, PartView, SecurityScope, SecurityView, SummaryView,
     CERT_NOT_BUILT,
 };
+pub use senvakara_monitor_core::access::{
+    AccessReport, AgentClasses, ResponseTimes, SeriesPoint, StatusClasses, TopList, TopRow,
+};
 pub use senvakara_monitor_core::cgroup::CgroupVersion;
+pub use senvakara_monitor_core::logline::{
+    Labels, Level, LogLine, Position, SourceKind, Timestamp,
+};
 pub use senvakara_monitor_core::rules::{Condition, Rule, Severity};
 pub use senvakara_monitor_core::scan::{Proposal, Unseen};
+pub use senvakara_monitor_core::security::{
+    AddressScope, Detail, EventKind, Listener, ListenerProcess, PendingUpdates, Protocol,
+    SecurityEvent, SecurityPart, SudoDetail, UpdateTool,
+};
 pub use senvakara_storage::{AppRecord, ComponentRecord};
 pub use views::{
     AppRef, AppSummary, ComponentPick, ComponentUse, HostSummary, LiveEvent, ProposalView,

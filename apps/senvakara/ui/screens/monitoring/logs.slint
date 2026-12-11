@@ -1,0 +1,422 @@
+// The Logs tab of an app (MON-IMPL-17, MON-IMPL-18): a search over a time range and a live tail
+// of the app's log sources, the count of matches over time, and the sources with why one cannot
+// be read. Rust owns the run, the lines and every sentence (`src/monitoring/logs.rs`); this file
+// places them. A log line is text from a host: it is drawn as plain text and never interpreted.
+
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { Button, CheckBox, Hint, Notice, Segmented, Select, TextField } from "../../components/widgets.slint";
+import { TimeSeriesChart } from "../../components/monitoring/chart.slint";
+import { TimeRangeControl } from "../../components/monitoring/time-range.slint";
+import { Monitoring, MonLogLine } from "model.slint";
+import { LogSources } from "log-sources.slint";
+
+// One line of the list: when, how severe, which component, and the text on one row.
+component LogRow inherits Rectangle {
+    in property <MonLogLine> line;
+    in property <bool> picked;
+    // The keyboard is in the list and on this line.
+    in property <bool> focused;
+    callback clicked();
+
+    private property <color> ink: root.line.tone == "error" ? Theme.danger : root.line.tone == "warn" ? Theme.warning : root.line.tone == "faint" ? Theme.text-muted : Theme.text;
+
+    height: Theme.log-line;
+    background: root.picked ? Theme.surface-selected : touch.has-hover ? Theme.surface-hover : transparent;
+    border-width: root.focused ? 1px : 0px;
+    border-color: Theme.accent;
+    accessible-role: list-item;
+    accessible-label: root.line.time + ", " + root.line.level + ", " + root.line.source + ": " + root.line.text;
+    accessible-item-selected: root.picked;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-3;
+        padding-right: Theme.space-3;
+        spacing: Theme.space-2;
+
+        Text {
+            width: Theme.log-time-column;
+            vertical-alignment: center;
+            text: root.line.time;
+            color: Theme.text-muted;
+            font-family: Theme.mono;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+
+        Text {
+            width: Theme.log-level-column;
+            vertical-alignment: center;
+            text: root.line.level;
+            color: root.ink;
+            font-family: Theme.mono;
+            font-size: Theme.text-small;
+            font-weight: Theme.weight-medium;
+            overflow: elide;
+        }
+
+        Text {
+            width: Theme.log-source-column;
+            vertical-alignment: center;
+            text: root.line.source;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            vertical-alignment: center;
+            text: root.line.text;
+            color: root.ink;
+            font-family: Theme.mono;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+    }
+}
+
+// The lines, newest at the bottom. The list builds only the rows on screen; the keyboard moves
+// along it with Up, Down, Page Up, Page Down, Home and End, and Enter closes the detail.
+component LogLines inherits Rectangle {
+    private property <int> cursor: Monitoring.log-cursor;
+    private property <int> revision: Monitoring.log-revision;
+
+    function scroll-to-end() {
+        list.content-y = Math.min(0px, list.visible-height - Monitoring.log-lines.length * Theme.log-line);
+    }
+
+    // Keep the picked line in view.
+    changed cursor => {
+        if (cursor >= 0) {
+            if (cursor * Theme.log-line < -list.content-y) {
+                list.content-y = -cursor * Theme.log-line;
+            } else if ((cursor + 1) * Theme.log-line > list.visible-height - list.content-y) {
+                list.content-y = list.visible-height - (cursor + 1) * Theme.log-line;
+            }
+        }
+    }
+
+    changed revision => {
+        if (Monitoring.log-follow) {
+            root.scroll-to-end();
+        }
+    }
+
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: keys.has-focus ? Theme.accent : Theme.hairline;
+    background: Theme.shell;
+    clip: true;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) {
+                Monitoring.log-line-step(-1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                Monitoring.log-line-step(1);
+                return accept;
+            }
+            if (event.text == Key.PageUp) {
+                Monitoring.log-line-step(-10);
+                return accept;
+            }
+            if (event.text == Key.PageDown) {
+                Monitoring.log-line-step(10);
+                return accept;
+            }
+            if (event.text == Key.Home) {
+                Monitoring.log-line-step(-1000000);
+                return accept;
+            }
+            if (event.text == Key.End) {
+                Monitoring.log-line-step(1000000);
+                return accept;
+            }
+            if (event.text == Key.Return && Monitoring.log-cursor >= 0) {
+                Monitoring.log-line-picked(Monitoring.log-cursor);
+                return accept;
+            }
+            return reject;
+        }
+
+        list := ListView {
+            accessible-label: "Log lines";
+
+            for line[index] in Monitoring.log-lines: LogRow {
+                line: line;
+                picked: index == Monitoring.log-cursor;
+                focused: index == Monitoring.log-cursor && keys.has-focus;
+                clicked => {
+                    keys.focus();
+                    Monitoring.log-line-picked(index);
+                }
+            }
+        }
+    }
+
+    if Monitoring.log-lines.length == 0: Text {
+        width: 100%;
+        height: 100%;
+        text: Monitoring.log-mode == "idle" ? "No lines yet. Search the time range above, or switch on Live tail." : "Waiting for lines...";
+        color: Theme.text-muted;
+        font-size: Theme.text-small;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+export component LogsTab inherits VerticalLayout {
+    // "lines" | "chart" | "sources"
+    private property <string> shown: "lines";
+
+    padding-left: Theme.space-6;
+    padding-right: Theme.space-6;
+    padding-top: Theme.space-4;
+    padding-bottom: Theme.space-4;
+    spacing: Theme.space-3;
+
+    TimeRangeControl {
+        view: Monitoring.log-range;
+        // A search reads when it is asked to, never on a timer.
+        refreshable: false;
+        preset-picked(seconds) => {
+            Monitoring.range-preset(seconds);
+        }
+        absolute-applied(from, to) => {
+            Monitoring.range-absolute(from, to);
+        }
+        live-clicked => {
+            Monitoring.range-live();
+        }
+        stepped(direction) => {
+            Monitoring.range-stepped(direction);
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        Select {
+            width: Theme.monitoring-list-width;
+            horizontal-stretch: 0;
+            label: "Component whose logs are read";
+            model: Monitoring.log-scopes;
+            index: Monitoring.log-scope;
+            picked(index) => {
+                Monitoring.log-scope-picked(index);
+            }
+        }
+
+        TextField {
+            horizontal-stretch: 1;
+            mono: true;
+            label: "Log query";
+            placeholder: "level>=warning timeout \"connection reset\" -healthcheck /re/";
+            text <=> Monitoring.log-query;
+            edited(text) => {
+                Monitoring.log-query-edited(text);
+            }
+            accepted => {
+                Monitoring.log-search();
+            }
+        }
+
+        Button {
+            text: "Search";
+            kind: "primary";
+            accessible-label: "Search logs";
+            enabled: Monitoring.log-mode == "idle";
+            reason: Monitoring.log-mode == "tailing" ? "Switch off Live tail to search." : "A search is running. Stop it to start another.";
+            clicked => {
+                Monitoring.log-search();
+            }
+        }
+
+        Button {
+            text: "Stop";
+            accessible-label: "Stop reading logs";
+            enabled: Monitoring.log-mode != "idle" && !Monitoring.log-stopping;
+            reason: Monitoring.log-stopping ? "It is stopping." : "Nothing is being read.";
+            clicked => {
+                Monitoring.log-stop();
+            }
+        }
+
+        CheckBox {
+            text: "Live tail";
+            checked: Monitoring.log-mode == "tailing";
+            enabled: !Monitoring.log-stopping;
+            reason: "The run is stopping.";
+            toggled(on) => {
+                Monitoring.log-tail-toggled(on);
+            }
+        }
+    }
+
+    if Monitoring.log-query-problem != "": Hint {
+        text: Monitoring.log-query-problem;
+        ink: Theme.danger;
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-3;
+
+        Segmented {
+            width: 3 * Theme.monitoring-tab-width;
+            horizontal-stretch: 0;
+            items: [
+                { id: "lines", label: "Lines" },
+                { id: "chart", label: "Over time" },
+                { id: "sources", label: "Sources" },
+            ];
+            current: root.shown;
+            picked(id) => {
+                root.shown = id;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            vertical-alignment: center;
+            text: Monitoring.log-status;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            overflow: elide;
+            accessible-role: text;
+            accessible-label: "Logs state: " + self.text;
+        }
+
+        if root.shown == "lines": CheckBox {
+            text: "Follow newest";
+            checked: Monitoring.log-follow;
+            toggled(on) => {
+                Monitoring.log-follow = on;
+            }
+        }
+    }
+
+    if Monitoring.log-cut != "": HorizontalLayout {
+        spacing: Theme.space-3;
+
+        Notice {
+            horizontal-stretch: 1;
+            kind: "warning";
+            text: Monitoring.log-cut;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: "Read on";
+                accessible-label: "Read on where the search stopped";
+                enabled: Monitoring.log-can-continue;
+                reason: "No source says where it stopped.";
+                clicked => {
+                    Monitoring.log-continue();
+                }
+            }
+        }
+    }
+
+    if Monitoring.log-dropped != "": Notice {
+        kind: "warning";
+        text: Monitoring.log-dropped;
+    }
+
+    if root.shown == "lines" && Monitoring.log-unreadable != "": Notice {
+        kind: "warning";
+        text: Monitoring.log-unreadable;
+    }
+
+    if root.shown == "lines": LogLines {
+        vertical-stretch: 1;
+        min-height: 4 * Theme.log-line;
+    }
+
+    if root.shown == "lines" && Monitoring.log-cursor >= 0: Rectangle {
+        height: Theme.log-detail;
+        border-radius: Theme.radius;
+        background: Theme.surface;
+        accessible-role: text;
+        accessible-label: "Picked log line: " + Monitoring.log-detail-title;
+        accessible-description: Monitoring.log-detail;
+
+        VerticalLayout {
+            padding: Theme.space-3;
+            spacing: Theme.space-1;
+
+            Text {
+                text: Monitoring.log-detail-title;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    alignment: start;
+                    Hint {
+                        mono: true;
+                        ink: Theme.text;
+                        text: Monitoring.log-detail;
+                    }
+                }
+            }
+        }
+    }
+
+    if root.shown == "chart": ScrollView {
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            alignment: start;
+
+            for chart in Monitoring.log-charts: TimeSeriesChart {
+                height: Theme.monitoring-chart-cell;
+                view: chart;
+                resized(width, height) => {
+                    Monitoring.chart-resized(chart.id, width, height);
+                }
+                hovered(x) => {
+                    Monitoring.chart-hovered(chart.id, x);
+                }
+                hover-ended => {
+                    Monitoring.chart-hover-ended(chart.id);
+                }
+                zoomed(from-x, to-x) => {
+                    Monitoring.chart-zoomed(chart.id, from-x, to-x);
+                }
+                series-toggled(series) => {
+                    Monitoring.chart-series-toggled(chart.id, series);
+                }
+                panned(direction) => {
+                    Monitoring.chart-panned(direction);
+                }
+                zoom-stepped(direction) => {
+                    Monitoring.chart-zoom-stepped(direction);
+                }
+            }
+        }
+    }
+
+    if root.shown == "sources": LogSources {
+        vertical-stretch: 1;
+    }
+}

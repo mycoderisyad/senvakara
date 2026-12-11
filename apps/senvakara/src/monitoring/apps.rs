@@ -240,6 +240,7 @@ impl App {
             }
         }
         self.monitoring_charts_sync();
+        self.monitoring_logs_sync();
     }
 
     fn monitoring_show(self: &Rc<Self>, page: Page, cursor: i32) {

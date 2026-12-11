@@ -1,0 +1,189 @@
+// The Sources view of the Logs tab (MON-IMPL-17): every log source of the app with what it is
+// doing and, when it cannot be read, why; and the log files the user names for a component.
+// Rust words every row (`src/monitoring/logs/sources.rs`, `logs/files.rs`).
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { Button, GroupTitle, Hint, Select, StatusMark, TextField } from "../../components/widgets.slint";
+import { Monitoring, MonLogSource } from "model.slint";
+
+// One source: its name, where it is, its state as a word with a shape, and the sentence that
+// says why it cannot be read or what was read of it. The Access tab lists its logs with it too.
+export component SourceRow inherits Rectangle {
+    in property <MonLogSource> item;
+
+    height: lines.preferred-height;
+    border-radius: Theme.radius;
+    background: Theme.surface;
+    accessible-role: list-item;
+    accessible-label: root.item.label + ", " + (root.item.component == "" ? "" : root.item.component + " on ") + root.item.host + ", " + root.item.status + (root.item.note == "" ? "" : ". " + root.item.note);
+
+    lines := VerticalLayout {
+        padding: Theme.space-3;
+        spacing: Theme.space-1;
+
+        HorizontalLayout {
+            spacing: Theme.space-3;
+
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                vertical-alignment: center;
+                text: root.item.label;
+                color: Theme.text;
+                font-family: Theme.mono;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+
+            Text {
+                vertical-alignment: center;
+                text: (root.item.component == "" ? "" : root.item.component + "  ·  ") + root.item.host;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+
+            StatusMark {
+                whole: true;
+                tone: root.item.tone;
+                text: root.item.status;
+            }
+        }
+
+        if root.item.note != "": Hint {
+            text: root.item.note;
+            ink: root.item.status == "Not readable" ? Theme.warning : Theme.text-muted;
+        }
+    }
+}
+
+export component LogSources inherits ScrollView {
+    VerticalLayout {
+        alignment: start;
+        padding-bottom: Theme.space-4;
+        spacing: Theme.space-2;
+
+        HorizontalLayout {
+            spacing: Theme.space-3;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Hint {
+                    text: Monitoring.log-sources-note;
+                    ink: Monitoring.log-sources-failed ? Theme.danger : Theme.text-muted;
+                }
+            }
+
+            Button {
+                text: "Check again";
+                kind: "ghost";
+                accessible-label: "Check the log sources again";
+                clicked => {
+                    Monitoring.log-sources-check();
+                }
+            }
+        }
+
+        for item in Monitoring.log-sources: SourceRow {
+            item: item;
+        }
+
+        GroupTitle {
+            text: "Named log files";
+        }
+
+        Hint {
+            text: "A bare process, or a service that also writes a file: name the file and it is read with the rest. " + Monitoring.log-files-note;
+        }
+
+        HorizontalLayout {
+            spacing: Theme.space-2;
+
+            file-component := Select {
+                property <int> chosen;
+
+                width: Theme.monitoring-list-width;
+                horizontal-stretch: 0;
+                label: "Component the file belongs to";
+                model: Monitoring.log-file-components;
+                index: Math.min(self.chosen, Monitoring.log-file-components.length - 1);
+                enabled: Monitoring.log-file-components.length > 0;
+                picked(index) => {
+                    self.chosen = index;
+                }
+            }
+
+            TextField {
+                horizontal-stretch: 1;
+                mono: true;
+                label: "Path of the log file on the host";
+                placeholder: "/var/log/app/app.log";
+                text <=> Monitoring.log-file-path;
+                accepted => {
+                    Monitoring.log-file-add(file-component.index, Monitoring.log-file-path);
+                }
+            }
+
+            Button {
+                text: "Add file";
+                accessible-label: "Add the named log file";
+                enabled: Monitoring.log-file-components.length > 0;
+                reason: "This app has no component on a host.";
+                clicked => {
+                    Monitoring.log-file-add(file-component.index, Monitoring.log-file-path);
+                }
+            }
+        }
+
+        if Monitoring.log-file-problem != "": Hint {
+            text: Monitoring.log-file-problem;
+            ink: Theme.danger;
+        }
+
+        for file[index] in Monitoring.log-files: Rectangle {
+            height: Theme.row + 2 * Theme.space-1;
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            accessible-role: list-item;
+            accessible-label: file.path + ", named for " + file.component;
+
+            HorizontalLayout {
+                padding-left: Theme.space-3;
+                padding-right: Theme.space-2;
+                spacing: Theme.space-3;
+
+                Text {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    vertical-alignment: center;
+                    text: file.path;
+                    color: Theme.text;
+                    font-family: Theme.mono;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+
+                Text {
+                    vertical-alignment: center;
+                    text: file.component;
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        text: "Remove";
+                        kind: "ghost";
+                        accessible-label: "Remove " + file.path;
+                        clicked => {
+                            Monitoring.log-file-remove(index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -347,16 +347,20 @@ impl App {
         });
     }
 
-    /// Run `f` with the charts' group, when there is one.
+    /// Run `f` with the group of the charts on screen, when there is one: every tab with
+    /// charts has its own group and range, and only one tab is shown at a time.
     pub(super) fn monitoring_with_charts(&self, f: impl FnOnce(&ChartGroup)) {
         // The group may call back into the section (its range changed), so no borrow is held.
-        let group = self
-            .mon
-            .charts
-            .built
-            .borrow()
-            .as_ref()
-            .map(|built| built.group.clone());
+        let group = match self.mon.tab.get() {
+            Tab::Logs => self.monitoring_logs_group(),
+            _ => self
+                .mon
+                .charts
+                .built
+                .borrow()
+                .as_ref()
+                .map(|built| built.group.clone()),
+        };
         if let Some(group) = group {
             f(&group);
         }

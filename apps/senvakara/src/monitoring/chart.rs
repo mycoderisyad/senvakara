@@ -31,7 +31,7 @@ mod statebar;
 mod timeaxis;
 mod units;
 
-pub(crate) use self::clock::local_offset_ms;
+pub(crate) use self::clock::{local_offset_ms, moment_text, stretch_text, OffsetFn};
 pub(crate) use self::group::ChartGroup;
 pub(crate) use self::range::{PRESETS, REFRESH_CHOICES};
 pub(crate) use self::raster::Rgba;

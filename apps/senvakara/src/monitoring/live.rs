@@ -216,6 +216,7 @@ impl App {
         self.monitoring_unwatch_hosts();
         self.mon.live.borrow_mut().clear();
         self.monitoring_charts_drop();
+        self.monitoring_logs_leave();
         self.monitoring_dialog_close();
     }
 

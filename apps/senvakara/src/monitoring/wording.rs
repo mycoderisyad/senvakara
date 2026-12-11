@@ -1,6 +1,10 @@
 //! Words and numbers of the Monitoring section: what a kind is called, how a value is written
 //! and how text that came from a host is made safe to show.
 
+use senvakara_app::CoreError;
+
+use crate::inventory::friendly_with;
+
 use super::chart::{format_value, Unit};
 
 /// The longest name of a component, a unit or a container the section shows.
@@ -35,6 +39,15 @@ pub(super) fn sentence(text: &str) -> String {
     } else {
         format!("{text}.")
     }
+}
+
+/// A failed read of a tab as a sentence that says what to check. The backend refuses a read
+/// with a conflict when the section is not on screen.
+pub(super) fn said(error: &CoreError) -> String {
+    friendly_with(
+        error,
+        "Monitoring reads a host only while it is on screen. Try again.",
+    )
 }
 
 /// The stored kind of a component in words.

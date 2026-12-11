@@ -14,10 +14,11 @@ pub(super) enum Tab {
     #[default]
     Overview,
     Metrics,
+    Logs,
 }
 
 /// Every tab that is built, in the order of the strip.
-const ALL: [Tab; 2] = [Tab::Overview, Tab::Metrics];
+const ALL: [Tab; 3] = [Tab::Overview, Tab::Metrics, Tab::Logs];
 
 impl Tab {
     /// The id the view switches on (`Monitoring.tab`).
@@ -25,6 +26,7 @@ impl Tab {
         match self {
             Tab::Overview => "overview",
             Tab::Metrics => "metrics",
+            Tab::Logs => "logs",
         }
     }
 
@@ -32,6 +34,7 @@ impl Tab {
         match self {
             Tab::Overview => "Overview",
             Tab::Metrics => "Metrics",
+            Tab::Logs => "Logs",
         }
     }
 
@@ -47,6 +50,11 @@ impl Tab {
             Tab::Metrics => components
                 .iter()
                 .any(|component| component.host_id.is_some() && has_resource_use(&component.kind)),
+            // Logs are read over SSH: a component off any host has none here. What a host
+            // cannot read is said on the tab.
+            Tab::Logs => components
+                .iter()
+                .any(|component| component.host_id.is_some()),
         }
     }
 }
@@ -85,14 +93,18 @@ mod tests {
     #[test]
     fn metrics_appears_with_the_first_service_on_a_host() {
         let unit = component("service.systemd", Some("h1"));
-        assert_eq!(available(&[&unit]), [Tab::Overview, Tab::Metrics]);
+        assert_eq!(
+            available(&[&unit]),
+            [Tab::Overview, Tab::Metrics, Tab::Logs]
+        );
     }
 
     #[test]
     fn a_site_or_a_hosted_component_brings_no_metrics_tab() {
         let site = component("web_server_site", Some("h1"));
         let hosted = component("provider_deployment", None);
-        assert_eq!(available(&[&site, &hosted]), [Tab::Overview]);
+        assert_eq!(available(&[&site, &hosted]), [Tab::Overview, Tab::Logs]);
+        assert_eq!(available(&[&hosted]), [Tab::Overview]);
     }
 
     #[test]
@@ -100,6 +112,6 @@ mod tests {
         for tab in ALL {
             assert_eq!(Tab::from_id(tab.id()), Some(tab));
         }
-        assert_eq!(Tab::from_id("logs"), None);
+        assert_eq!(Tab::from_id("deploys"), None);
     }
 }
