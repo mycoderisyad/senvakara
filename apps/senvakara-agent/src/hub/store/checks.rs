@@ -199,7 +199,7 @@ impl HubStore {
     }
 }
 
-fn to_json<T: serde::Serialize>(value: &T) -> String {
+pub(super) fn to_json<T: serde::Serialize>(value: &T) -> String {
     // The types stored here always serialise; an empty object would only
     // ever be read back as invalid and reported.
     serde_json::to_string(value).unwrap_or_else(|_| "{}".to_owned())

@@ -99,6 +99,8 @@ pub struct Hub {
     roles: Vec<Role>,
     /// Moves on with every change of the check set.
     generation: AtomicU64,
+    /// When `hub.db` was last rolled up and pruned.
+    last_maintained_ms: AtomicI64,
 }
 
 impl Hub {
@@ -145,6 +147,7 @@ impl Hub {
             config,
             roles,
             generation: AtomicU64::new(0),
+            last_maintained_ms: AtomicI64::new(i64::MIN),
         }
     }
 
@@ -183,8 +186,11 @@ impl Hub {
         }
     }
 
-    /// Work the scheduler does on every tick besides running checks.
-    pub(crate) fn on_tick(&self, _now_ms: i64) {}
+    /// Work the scheduler does on every tick besides running checks: the
+    /// roll-up and pruning every ten minutes.
+    pub(crate) fn on_tick(&self, now_ms: i64) {
+        self.maintain(now_ms);
+    }
 }
 
 /// The hub of `config` when a hub role is on, opened and started; `None`

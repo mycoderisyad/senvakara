@@ -1,12 +1,50 @@
-//! What the hub does with check definitions and results.
+//! What the hub does with check definitions and results: the status
+//! window, incidents and their events, and the periodic roll-up and
+//! pruning of `hub.db` (MON-IMPL-43).
+
+mod maintenance;
+mod read;
+
+pub(crate) use read::stream_results;
 
 use std::sync::atomic::Ordering;
 
-use senvakara_monitor_core::protocol::{CheckSpec, ChecksList, ErrorCode, ErrorReply};
+use senvakara_monitor_core::protocol::{
+    CheckSpec, ChecksList, ErrorCode, ErrorReply, IncidentRow, Target,
+};
+use senvakara_monitor_core::uptime::{Heartbeat, IncidentEvent, StatusWindow};
+use serde_json::json;
 
 use super::checks::{spec, Measured};
-use super::store::PutRefused;
+use super::store::{HubStoreError, PutRefused, RollCheck};
 use super::{log, Hub};
+
+/// How often the roll-up and pruning run.
+pub(crate) const MAINTAIN_EVERY_MS: i64 = 10 * 60 * 1000;
+
+/// Event kinds appended to the agent's event log.
+pub(crate) const INCIDENT_OPENED: &str = "hub.incident.opened";
+pub(crate) const INCIDENT_CLOSED: &str = "hub.incident.closed";
+
+/// Heartbeats are judged once a minute, whatever their interval says.
+pub(crate) const HEARTBEAT_EVERY_SECS: u64 = 60;
+
+/// Seconds between two results of a check.
+pub(crate) fn interval_of(spec: &CheckSpec) -> u64 {
+    match spec.target {
+        Target::Heartbeat { .. } => HEARTBEAT_EVERY_SECS,
+        _ => u64::from(spec.interval_secs),
+    }
+}
+
+/// The status window a check is judged by: a heartbeat's grace already
+/// absorbs one late run, so its first failure is an outage.
+pub(crate) fn window_of(spec: &CheckSpec) -> StatusWindow {
+    match spec.target {
+        Target::Heartbeat { .. } => Heartbeat::status_window(),
+        _ => spec.window,
+    }
+}
 
 impl Hub {
     /// Replaces the check set (`hub.checks.put`).
@@ -55,31 +93,82 @@ impl Hub {
         })
     }
 
-    /// Stores what one run found.
+    /// Stores what one run found, feeds the status window, and stores and
+    /// announces the incident it opened or closed.
     pub(crate) fn record(&self, id: &str, measured: Measured) {
         let store = self.store.lock().unwrap();
         let saved = (|| {
             let Some(mut state) = store.stored_check(id)? else {
                 // The check was removed while it ran.
-                return Ok(());
+                return Ok(None);
             };
             if measured.days_left.is_some() {
                 state.days_left = measured.days_left;
             }
+            let windows = store.maintenance_for(id)?;
+            let window = window_of(&state.spec);
+            let event = state.tracker.record(window, &measured.result, &windows);
             let tx = store.conn.unchecked_transaction()?;
             store.save_result(id, &measured.result, &state)?;
+            let notice = match event {
+                Some(IncidentEvent::Opened(incident)) => {
+                    Some((INCIDENT_OPENED, store.insert_incident(id, &incident)?))
+                }
+                Some(IncidentEvent::Closed(incident)) => store
+                    .close_incident(id, &incident)?
+                    .map(|row| (INCIDENT_CLOSED, row)),
+                None => None,
+            };
             tx.commit()?;
-            Ok::<_, super::store::HubStoreError>(())
+            Ok::<_, HubStoreError>(notice.map(|(kind, row)| (kind, row, state.spec.name)))
         })();
-        if let Err(error) = saved {
-            log(format_args!("cannot store a result of check {id}: {error}"));
+        // The event log has its own lock; never hold both.
+        drop(store);
+        match saved {
+            Ok(Some((kind, row, name))) => self.announce(kind, &row, &name, measured.result.at_ms),
+            Ok(None) => {}
+            Err(error) => log(format_args!("cannot store a result of check {id}: {error}")),
+        }
+    }
+
+    fn announce(&self, kind: &str, row: &IncidentRow, name: &str, at_ms: i64) {
+        let body = json!({"check_id": row.check_id, "name": name, "incident": row});
+        self.sink.append(at_ms.div_euclid(1000), kind, &body);
+    }
+
+    /// Rolls up complete hours and prunes `hub.db`, at most every
+    /// [`MAINTAIN_EVERY_MS`].
+    pub(crate) fn maintain(&self, now_ms: i64) {
+        let last = self.last_maintained_ms.load(Ordering::SeqCst);
+        if now_ms >= last && now_ms.saturating_sub(last) < MAINTAIN_EVERY_MS {
+            return;
+        }
+        self.last_maintained_ms.store(now_ms, Ordering::SeqCst);
+        let store = self.store.lock().unwrap();
+        let done = (|| {
+            let mut checks = Vec::new();
+            for check in store.stored_checks()? {
+                checks.push(RollCheck {
+                    maintenance: store.maintenance_for(&check.spec.id)?,
+                    interval_secs: interval_of(&check.spec),
+                    id: check.spec.id,
+                });
+            }
+            store.roll_up(now_ms, &checks)?;
+            store.prune(now_ms)
+        })();
+        if let Err(error) = done {
+            log(format_args!("cannot maintain the hub store: {error}"));
         }
     }
 }
 
-pub(crate) fn store_failed(error: super::store::HubStoreError) -> ErrorReply {
+pub(crate) fn store_failed(error: HubStoreError) -> ErrorReply {
     ErrorReply::new(
         ErrorCode::Internal,
         format!("the hub store failed: {error}"),
     )
 }
+
+#[cfg(test)]
+mod tests;
