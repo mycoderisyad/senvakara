@@ -46,6 +46,9 @@ pub struct Context {
     pub follow: Option<Arc<Followers>>,
     /// The hub, when a hub role is on (`docs/API.md` §13).
     pub hub: Option<Arc<crate::hub::Hub>>,
+    /// The containers seen through the Docker gate, when the collector
+    /// role is on (MON-IMPL-47).
+    pub containers: Option<Arc<crate::collect::ContainerWatch>>,
 }
 
 impl Context {
@@ -62,6 +65,7 @@ impl Context {
             rules: None,
             follow: None,
             hub: None,
+            containers: None,
         }
     }
 
@@ -77,6 +81,11 @@ impl Context {
 
     pub fn with_follow(mut self, follow: Arc<Followers>) -> Self {
         self.follow = Some(follow);
+        self
+    }
+
+    pub fn with_containers(mut self, containers: Arc<crate::collect::ContainerWatch>) -> Self {
+        self.containers = Some(containers);
         self
     }
 }

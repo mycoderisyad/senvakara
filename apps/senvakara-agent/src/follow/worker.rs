@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use senvakara_monitor_core::logline::{
     FileClock, LineReader, LineSplitter, Origin, Position, Timestamp,
@@ -18,6 +18,7 @@ use super::digest::Digest;
 use super::file::{FilePosition, FileTail, LogFiles};
 use super::journal::{follow_args, Start};
 use crate::clock::Clock;
+use crate::gate::GateConnect;
 
 /// Bytes a file poll reads at most.
 const POLL_BYTES: u64 = 1024 * 1024;
@@ -25,9 +26,9 @@ const POLL_BYTES: u64 = 1024 * 1024;
 const FILE_POLL: Duration = Duration::from_secs(1);
 /// A journal follower waits this long for output before it looks at the
 /// stop flag again.
-const JOURNAL_WAIT: Duration = Duration::from_millis(500);
+pub(super) const JOURNAL_WAIT: Duration = Duration::from_millis(500);
 /// Before `journalctl` is started again after it ended or failed.
-const RESTART_AFTER: Duration = Duration::from_secs(30);
+pub(super) const RESTART_AFTER: Duration = Duration::from_secs(30);
 /// How far back the security follower reads at start: its window.
 const SECURITY_LOOKBACK_SECS: i64 = 300;
 
@@ -37,6 +38,13 @@ const SECURITY_LOOKBACK_SECS: i64 = 300;
 pub enum Saved {
     File(FilePosition),
     Cursor(String),
+    /// A container read through the Docker gate: the time of the last
+    /// counted line (Unix nanoseconds) and how many lines of that time were
+    /// counted, which a re-attach at that time skips again.
+    Time {
+        at: i64,
+        seen: u32,
+    },
 }
 
 /// What a source reads.
@@ -48,7 +56,8 @@ pub enum Target {
     Journal {
         selector: JournalSelector,
     },
-    /// The journal of a container: quiet means another log driver.
+    /// A container: through the Docker gate when there is one, else its
+    /// journal, where quiet means another log driver.
     Container {
         selector: JournalSelector,
     },
@@ -93,7 +102,7 @@ impl Shared {
         }
     }
 
-    fn set(&mut self, state: SourceState, detail: impl Into<String>) {
+    pub(super) fn set(&mut self, state: SourceState, detail: impl Into<String>) {
         self.state = state;
         self.detail = detail.into();
     }
@@ -108,6 +117,14 @@ pub struct Worker {
     pub files: Arc<dyn LogFiles>,
     pub spawn: Arc<dyn Spawn>,
     pub clock: Arc<dyn Clock>,
+    pub gate: Option<Arc<dyn GateConnect>>,
+}
+
+/// How a read of `journalctl` output ended.
+enum Read {
+    Ended,
+    Deadline,
+    Stopped,
 }
 
 impl Worker {
@@ -116,18 +133,21 @@ impl Worker {
         match self.target.clone() {
             Target::File { path } => self.follow_file(&path),
             Target::Journal { selector } => self.follow_journal(&selector, false, false),
-            Target::Container { selector } => self.follow_journal(&selector, true, false),
+            Target::Container { selector } => match self.gate.clone() {
+                Some(gate) => self.follow_container(&selector, gate.as_ref()),
+                None => self.follow_journal(&selector, true, false),
+            },
             Target::Security { selector } => self.follow_journal(&selector, false, true),
         }
     }
 
-    fn stopped(&self) -> bool {
+    pub(super) fn stopped(&self) -> bool {
         self.stop.load(Ordering::SeqCst)
     }
 
     /// Sleeps up to `total`, waking early when stopped. Returns whether
     /// the worker should go on.
-    fn pause(&self, total: Duration) -> bool {
+    pub(super) fn pause(&self, total: Duration) -> bool {
         let step = Duration::from_millis(100);
         let mut slept = Duration::ZERO;
         while slept < total {
@@ -199,49 +219,10 @@ impl Worker {
     }
 
     fn follow_journal(&self, selector: &JournalSelector, container: bool, security: bool) {
-        let mut cursor = match &self.shared.lock().unwrap().position {
-            Some(Saved::Cursor(cursor)) => Some(cursor.clone()),
-            _ => None,
-        };
+        let mut cursor = self.saved_cursor();
         loop {
-            let start = match (&cursor, security) {
-                (_, true) => Start::Since(self.clock.now() - SECURITY_LOOKBACK_SECS),
-                (Some(cursor), false) => Start::After(cursor),
-                (None, false) => Start::New,
-            };
-            let running = follow_args(selector, start)
-                .map_err(|error| error.to_string())
-                .and_then(|args| {
-                    Running::start(self.spawn.as_ref(), "journalctl", &args)
-                        .map_err(|error| format!("journalctl could not start: {error}"))
-                });
-            match running {
-                Ok(running) => {
-                    {
-                        let mut shared = self.shared.lock().unwrap();
-                        if container && shared.digest.lines == 0 {
-                            shared.set(
-                                SourceState::NeedsDockerGate,
-                                "no journal entry of this container yet; one that logs \
-                                 through another driver needs the Docker gate",
-                            );
-                        } else {
-                            shared.set(SourceState::Following, "");
-                        }
-                    }
-                    if !self.read_journal(&running, &mut cursor, security) {
-                        return;
-                    }
-                    self.shared
-                        .lock()
-                        .unwrap()
-                        .set(SourceState::Failed, "journalctl ended");
-                }
-                Err(message) => self
-                    .shared
-                    .lock()
-                    .unwrap()
-                    .set(SourceState::Failed, message),
+            if !self.journal_round(selector, container, security, &mut cursor, None) {
+                return;
             }
             if !self.pause(RESTART_AFTER) {
                 return;
@@ -249,19 +230,89 @@ impl Worker {
         }
     }
 
-    /// Reads entries until journalctl ends (true) or the worker stops
-    /// (false).
-    fn read_journal(&self, running: &Running, cursor: &mut Option<String>, security: bool) -> bool {
+    pub(super) fn saved_cursor(&self) -> Option<String> {
+        match &self.shared.lock().unwrap().position {
+            Some(Saved::Cursor(cursor)) => Some(cursor.clone()),
+            _ => None,
+        }
+    }
+
+    /// Runs `journalctl` once, until it ends or `until`. Returns false when
+    /// the worker stopped.
+    pub(super) fn journal_round(
+        &self,
+        selector: &JournalSelector,
+        container: bool,
+        security: bool,
+        cursor: &mut Option<String>,
+        until: Option<Instant>,
+    ) -> bool {
+        let start = match (&*cursor, security) {
+            (_, true) => Start::Since(self.clock.now() - SECURITY_LOOKBACK_SECS),
+            (Some(cursor), false) => Start::After(cursor),
+            (None, false) => Start::New,
+        };
+        let running = follow_args(selector, start)
+            .map_err(|error| error.to_string())
+            .and_then(|args| {
+                Running::start(self.spawn.as_ref(), "journalctl", &args)
+                    .map_err(|error| format!("journalctl could not start: {error}"))
+            });
+        match running {
+            Ok(running) => {
+                {
+                    let mut shared = self.shared.lock().unwrap();
+                    if container && shared.digest.lines == 0 {
+                        shared.set(
+                            SourceState::NeedsDockerGate,
+                            "no journal entry of this container yet; one that logs \
+                             through another driver needs the Docker gate",
+                        );
+                    } else {
+                        shared.set(SourceState::Following, "");
+                    }
+                }
+                match self.read_journal(&running, cursor, security, until) {
+                    Read::Stopped => return false,
+                    Read::Deadline => {}
+                    Read::Ended => self
+                        .shared
+                        .lock()
+                        .unwrap()
+                        .set(SourceState::Failed, "journalctl ended"),
+                }
+            }
+            Err(message) => self
+                .shared
+                .lock()
+                .unwrap()
+                .set(SourceState::Failed, message),
+        }
+        true
+    }
+
+    /// Reads entries until journalctl ends, `until` passes or the worker
+    /// stops.
+    fn read_journal(
+        &self,
+        running: &Running,
+        cursor: &mut Option<String>,
+        security: bool,
+        until: Option<Instant>,
+    ) -> Read {
         let mut reader = LineReader::journal(self.origin.clone());
         let mut splitter = LineSplitter::new();
         loop {
             if self.stopped() {
-                return false;
+                return Read::Stopped;
+            }
+            if until.is_some_and(|until| Instant::now() >= until) {
+                return Read::Deadline;
             }
             let bytes = match running.next(JOURNAL_WAIT) {
                 Output::Bytes(bytes) => bytes,
                 Output::Quiet => continue,
-                Output::Ended => return true,
+                Output::Ended => return Read::Ended,
             };
             let mut shared = self.shared.lock().unwrap();
             for raw in splitter.push(&bytes) {

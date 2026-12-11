@@ -21,7 +21,7 @@ use crate::server::Context;
 use crate::store::StoreOptions;
 
 /// 2026-12-11 10:00 UTC, the time of the fixtures.
-const T0: i64 = 1_796_983_200;
+pub(super) const T0: i64 = 1_796_983_200;
 const APP_LOG: &str = "/srv/app/app.log";
 const JOURNAL: &str =
     include_str!("../../../../crates/monitor-core/tests/fixtures/logs/journal.jsonl");
@@ -109,9 +109,9 @@ impl LogFiles for FakeFiles {
 /// A `journalctl` that prints `output` once, then nothing, and records
 /// every command line.
 #[derive(Default)]
-struct FakeSpawn {
+pub(super) struct FakeSpawn {
     output: Mutex<Option<String>>,
-    calls: Mutex<Vec<Vec<String>>>,
+    pub(super) calls: Mutex<Vec<Vec<String>>>,
 }
 
 impl FakeSpawn {
@@ -136,16 +136,16 @@ impl Spawn for FakeSpawn {
 }
 
 /// A host: an in-memory store, files, a journal and a clock.
-struct Host {
-    store: Arc<Mutex<Store>>,
+pub(super) struct Host {
+    pub(super) store: Arc<Mutex<Store>>,
     files: Arc<FakeFiles>,
-    spawn: Arc<FakeSpawn>,
+    pub(super) spawn: Arc<FakeSpawn>,
     clock: Arc<ManualClock>,
     board: Arc<Board>,
 }
 
 impl Host {
-    fn new(spawn: FakeSpawn) -> Self {
+    pub(super) fn new(spawn: FakeSpawn) -> Self {
         let store = Store::open_in_memory(StoreOptions::default()).unwrap();
         Self {
             store: Arc::new(Mutex::new(store)),
@@ -157,19 +157,28 @@ impl Host {
     }
 
     fn start(&self, security: bool) -> Followers {
-        Followers::start(
+        self.start_with_gate(security, None)
+    }
+
+    pub(super) fn start_with_gate(
+        &self,
+        security: bool,
+        gate: Option<Arc<dyn GateConnect>>,
+    ) -> Followers {
+        Followers::start_with_gate(
             &self.store.lock().unwrap(),
             Arc::clone(&self.files) as Arc<dyn LogFiles>,
             Arc::clone(&self.spawn) as Arc<dyn Spawn>,
             Arc::clone(&self.clock) as Arc<dyn Clock>,
             Arc::clone(&self.board),
             security,
+            gate,
         )
         .unwrap()
     }
 
     /// The sum of a series' raw points.
-    fn total(&self, name: &str) -> i64 {
+    pub(super) fn total(&self, name: &str) -> i64 {
         let store = self.store.lock().unwrap();
         let params = SeriesReadParams {
             name: name.into(),
@@ -192,12 +201,12 @@ impl Host {
     }
 }
 
-fn status(followers: &Followers, id: &str) -> SourceStatus {
+pub(super) fn status(followers: &Followers, id: &str) -> SourceStatus {
     let all = followers.get().sources;
     all.into_iter().find(|s| s.id == id).expect("a status")
 }
 
-fn wait_until(what: &str, done: impl Fn() -> bool) {
+pub(super) fn wait_until(what: &str, done: impl Fn() -> bool) {
     let start = Instant::now();
     while !done() {
         assert!(

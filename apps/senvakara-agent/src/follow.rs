@@ -2,7 +2,8 @@
 //! source (MON-IMPL-36, `MONITORING.md` §5.1).
 //!
 //! The desktop names the sources of a host (`sources.put`): a unit's or
-//! identifiers' journal, a container's journal, or a file. Each source gets
+//! identifiers' journal, a container's log (through the Docker gate when it
+//! is there, `container.rs`, else its journal), or a file. Each source gets
 //! a thread (`worker.rs`) that reads new lines, counts errors and warnings
 //! (or, for an access log, requests, 5xx share and the slowest response),
 //! keeps its last lines for `logs.recent`, and drops the lines. Every
@@ -24,6 +25,7 @@
 //! Locks are taken in this order: the followers, a source, the store.
 
 mod child;
+mod container;
 mod digest;
 mod file;
 mod journal;
@@ -54,6 +56,7 @@ use self::digest::{Counts, Digest};
 use self::worker::{Saved, Shared, Target, Worker};
 use crate::clock::Clock;
 use crate::collector::Sample;
+use crate::gate::GateConnect;
 use crate::rules::Board;
 use crate::store::Store;
 
@@ -105,6 +108,7 @@ pub struct Followers {
     spawn: Arc<dyn Spawn>,
     clock: Arc<dyn Clock>,
     board: Arc<Board>,
+    gate: Option<Arc<dyn GateConnect>>,
 }
 
 impl Followers {
@@ -118,6 +122,19 @@ impl Followers {
         board: Arc<Board>,
         security: bool,
     ) -> Result<Self, String> {
+        Self::start_with_gate(store, files, spawn, clock, board, security, None)
+    }
+
+    /// [`Followers::start`], reading container sources through `gate`.
+    pub fn start_with_gate(
+        store: &Store,
+        files: Arc<dyn LogFiles>,
+        spawn: Arc<dyn Spawn>,
+        clock: Arc<dyn Clock>,
+        board: Arc<Board>,
+        security: bool,
+        gate: Option<Arc<dyn GateConnect>>,
+    ) -> Result<Self, String> {
         let saved = store.load_sources().map_err(|e| e.to_string())?;
         let followers = Self {
             inner: Mutex::new(Inner::default()),
@@ -125,6 +142,7 @@ impl Followers {
             spawn,
             clock,
             board,
+            gate,
         };
         let mut inner = Inner::default();
         if let Some((version, body)) = saved.set {
@@ -186,6 +204,7 @@ impl Followers {
             files: Arc::clone(&self.files),
             spawn: Arc::clone(&self.spawn),
             clock: Arc::clone(&self.clock),
+            gate: self.gate.clone(),
         };
         let name = source.as_ref().map_or("follow-security".to_string(), |s| {
             format!("follow-{}", s.id)
@@ -321,6 +340,10 @@ impl Followers {
 
     pub(crate) fn spawner(&self) -> &dyn Spawn {
         self.spawn.as_ref()
+    }
+
+    pub(crate) fn gate(&self) -> Option<&dyn GateConnect> {
+        self.gate.as_deref()
     }
 
     /// Writes every follower's new position and counts, and its gauges.
