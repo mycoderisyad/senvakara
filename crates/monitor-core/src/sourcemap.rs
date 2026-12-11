@@ -4,8 +4,8 @@
 //! maps"; ADR-047).
 //!
 //! A map and an upload are bytes sent by someone else, so every reader here
-//! is bounded (the `MAX_*` constants) and fails with a typed error, never
-//! a panic.
+//! is bounded (the `MAX_*` constants here and in [`upload`]) and fails with
+//! a typed error, never a panic.
 //!
 //! Sources: ECMA-426 (Source Map Format, 2024 edition and the current draft
 //! at tc39.es/ecma426), the TC39 debug-id proposal, the Sentry developer
@@ -37,6 +37,7 @@ mod lookup;
 mod mappings;
 mod parse;
 mod symbolicate;
+pub mod upload;
 mod vlq;
 
 pub use debug_id::{debug_id_from_minified, DebugId, DebugImage, DebugImages, MAX_IMAGES};
