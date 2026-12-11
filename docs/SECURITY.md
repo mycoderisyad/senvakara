@@ -108,4 +108,38 @@ Still open: a maintenance plan; tracking dependency advisories and agent compati
 - Ports and default binding verified, firewall-tested.
 - Process stream cancellation and large input resilience.
 
+## 11. Monitoring round (Phase 13, MONITORING.md section 10)
+
+What the code of plan phases 1 to 7 does, as built on 2026-12-12. Each paragraph is backed by unit tests with fakes unless it says otherwise; the security review (MON-IMPL-51) has not been done, and nothing here has run on a Linux host or against a live provider (TESTING.md section 11).
+
+**Agentless reads (MON-IMPL-17 to 20).** Monitoring reads logs, access logs and security parts over the host's existing SSH connection, only while the Monitoring section is on screen and the user asked. Every exec is read-only and none uses sudo; a host that would need a password, passphrase, security-key touch or host-key trust is skipped and never prompted. Units, container names, cursors and paths are checked before any exec; every word is POSIX-quoted, and a path travels as one quoted positional argument of a fixed script. A followed or long reader prints its process id first; stopping runs a second fixed script that signals that id only if the process belongs to the SSH user and has the expected name (TERM, then KILL after about 2 s); every remote reader is gone within 9 s. Security reads use a fresh random nonce for their separators. Log lines are never written to disk or to the application log; only counts and outcomes are logged. Nothing is created on the host. Without the agent, a change made while the desktop was closed shows only as current state. In the UI every string that came from a host or a provider is drawn as plain text with a length cap.
+
+**Certificate expiry (ADR-055).** Read through `openssl s_client` on the host, read-only, without root and without a credential on the command line; text from the host is never passed to the UI.
+
+**Provider connections (MON-IMPL-22, 23, ADR-046).** Requests can be built only for a closed list of provider hosts. A Vercel, Cloudflare or Supabase token the user pastes is checked, then stored only in Windows Credential Manager under `monitor-connection-<connection id>`; SQLite keeps the connection's provider, name, scope and last outcome, never the token or a hash of it. The token is held in `Zeroizing` memory, is never written to logs, errors, `Debug` output, events or workflows, and is sent only from this PC to the provider's own HTTPS API; it is never sent to a host. Removing a connection deletes the credential before the row. A token the provider refuses marks the connection "connect again" and it is not called until the user reconnects. GitHub uses the signed-in GitHub account (ADR-032). In the Connections page the token leaves the view model on "Check token": it is held in a buffer in Rust that is zero-filled when dropped, the field is emptied before the provider is asked, and saving needs an accepted check.
+
+**Background polling (MON-IMPL-32, ADR-045).** It never prompts: a host whose key is unknown or changed, or that would need a password, passphrase or security-key touch, is skipped and marked, and is not contacted again until the next background start. No provider token is sent to any host.
+
+**The agent and its install (MON-IMPL-38, 39).** The Linux agent installs once per host as root through the `monitoring.agent` module. The app ships the agent for `x86_64` and `aarch64` and compiles their SHA-256 in at release (`crates/app/src/agentbin.rs`). It refuses a bundled file with another hash before upload, where the file is checked against both the bundled hash and the step's `agent_sha256` and uploaded with mode 0600. The host refuses it again before install: it copies the file into a root-owned staging file and hashes and runs only that copy. Nothing is downloaded on the host. The agent runs as `senvakara-agent` under the systemd sandbox of MON-SPIKE-03, answers only on `/run/senvakara/agent.sock` (0660, group `senvakara-agent`) and keeps only the SHA-256 of the write secret. Members of the `senvakara-agent` group (the signed-in account when "Let me read the agent" is on) can read what the agent reads, including logs.
+
+**The agent's write secret (MON-IMPL-40).** 32 random bytes per host, kept only in Credential Manager under `monitor-agent-<host id>`; SQLite, logs, errors and workflow parameters hold only its SHA-256. Removing the agent forgets the secret.
+
+**Docker (MON-IMPL-39, 47).** The agent reaches Docker only through the read-only gate (`senvakara-agent docker-gate`), a socket-activated service per connection (at most 48 connections). It runs as `senvakara-gate`, with the `docker` group granted only to that unit, with no network, and with an allow-list of `GET` requests (container list, logs, stats, events) that are rebuilt from parsed parts; no client header is forwarded and inspect is not offered. The agent's client bounds a response head to 16 KiB and 10 s and a frame to 1 MiB.
+
+**What the desktop accepts from an agent (MON-IMPL-40, 52).** Handshake within 10 s, a call within 20 s, a stream idle for at most 45 s, END within 5 s after CANCEL, one history series within 60 s and 200,000 points, text from something that is not an agent cut at 512 bytes; a number sent by an agent is not used in arithmetic that can overflow.
+
+**The hub (MON-IMPL-42 to 48, ADR-052).** Intake binds to loopback by default and is published only through a proxy or tunnel that forwards `/hb/` and `/api/` with capped bodies. Bound off loopback, it accepts only loopback and `intake_trusted_proxies`. `X-Forwarded-For` is read only from a trusted proxy. Uptime checks add `IPAddressAllow=any` to the agent's sandbox through a drop-in; the intake's peer filter still applies. The module opens no firewall port. Intake refuses before parsing what is over its size, rate or key limits, and a gzip body of more than 16 members. Client addresses, cookies, authorisation headers and fields that look like secrets are removed before an event is stored.
+
+**Source map uploads (MON-IMPL-50, ADR-050, ADR-051).** The upload token is stored only as its SHA-256 and shown once. The upload endpoints check route, rate, token, encoding and `Content-Length` before the body is read. A bundle is checked from its end record first (no ZIP64 or multi-disk archive, at most 10,000 entries), then for safe entry names, ratio, CRC and the total size; a bundle that fails leaves nothing behind. An `original` frame sent by an SDK is dropped.
+
+**Open for the review (MON-IMPL-51).** Recorded by the lanes, not yet judged:
+
+- A provider token passes through a Slint string before the field is emptied; that copy cannot be wiped from Rust.
+- Whether the owner keeps the upload token of ADR-050 or wants the DSN key.
+- The hand-over of a rule from the desktop to an agent (ADR-053): an open entry left behind, a notification sent twice, and the disk rule judged differently on the two sides.
+- A security read that is under way cannot be cancelled; it ends at its own limits.
+- `fold_inbox` adds to a `u32` without saturation; not shown to be reachable.
+- The limits chosen and not measured: 16 gzip members, 60 s per history series.
+- Each requirement of MONITORING.md section 10 is not yet listed here with its test, which the pass line of MON-IMPL-51 asks for.
+
 **References:** [API.md](API.md), [ARCHITECTURE.md](ARCHITECTURE.md), [TESTING.md](TESTING.md).

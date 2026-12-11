@@ -255,3 +255,81 @@ Compiled from the "Not checked", "Not tested" and "Not done" parts of the Phase 
 - **Pointer spike (WF-PROD-02).** It is a reading of the pinned Slint 1.19.0 sources; the behaviours it names were seen at runtime only where the items above say so.
 - **Storage.** The total log size cap of 512 MiB planned in WF-PROD-06 is not built.
 
+## 11. App monitoring round (plan phase 13, MON-IMPL-10..54)
+
+How the code of plan phases 1 to 7 was checked up to 2026-12-12 and what was not. The status of each task is in `TASKS.md`. No phase gate of MONITORING.md section 12 has been observed.
+
+### 11.1 Gates
+
+The same three commands as section 10.1, on the development PC (Windows). The combined run of 2026-12-12 on `integration/monitoring`, after the first merge of the lanes: `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean, `cargo test --workspace` 2336 passed, 0 failed, 4 ignored. Two defects showed only in that run and were fixed there: the agent did not compile against a journal selector another lane had added, and two exported types had the same name.
+
+Work after that run was checked by its own lane only (fmt, clippy and the tests of the crates it touched). Last counts reported: `senvakara-monitor-core` 434 in the library plus `parsers_hostile` 38, `intake_hostile` 17, `sourcemap_hostile` 12 and 45 in the other integration tests; `senvakara-storage` 93; `senvakara-workflow` 281; `senvakara-agent` 186 passed, 1 ignored; `senvakara-app` 357 passed, 2 ignored; `cargo test -p senvakara monitoring` 289 passed, 1 ignored. These branches are not yet merged together, so no workspace run covers all of them.
+
+Known flaky test: `monitoring::chart::gate::eight_series_over_48_hours_rasterise_within_a_second_in_a_debug_build` is a timing test; it failed twice (1.16 s against 1 s) while other builds ran on the PC and passed when run alone.
+
+### 11.2 Fakes and fixtures
+
+- **Agentless sources (MON-IMPL-17 to 20)** are tested at the service level against the fake SSH host (`wfrun/tests/fake_host`, with a `hang` knob for followed readers) with scrubbed real captures from Ubuntu 24.04 in `crates/monitor-core/tests/fixtures/{logs,access,security}` (addresses mapped to 192.0.2.0/24). Covered: a known line found by text, level and source; a huge output stops at the byte or line cap with a resume point; cancel ends the reader by pid and sees its channel close; a hostile unit name or path is refused before any exec; access counts equal the hand count (27 requests: 18 of 404, 5 of 200, 4 of 400); the hint when no response time is logged; a failed login, a new listener and a new key across two reads; a password host is skipped unprompted; an unavailable part has a sentence. Certificate expiry uses three self-signed certificates made locally and a captured `s_client` output against a loopback server.
+- **Storage** tests cover schema v11 to v16: apps and components, connections without a token column, rule seeds given once, inbox folding and caps, the settings floor, agent cursors, pushed rule sets and named log files.
+- **Providers, alerts and background polling (MON-IMPL-22 to 32)** use a fake vault and a fake provider API for connections and provider data, synthetic live events for the alert engine, and a fake collector with tokio's clock paused for background polling: when it runs (window hidden, tray on, an app switched on), the 60 s interval and 30 s floor, only the components and hosts a rule needs, back-off, a host key unknown or changed (skipped, never prompted, marked), provider polls for switched-on apps only, and Quit.
+- **Agent client (MON-IMPL-40)**: a fake agent over an in-memory duplex (welcome, mismatch, banner, hello and request time-outs, truncated and oversized frames, cancel, unauthorised); a fake dialler for the sync (rules pushed once, the unsupported list, a version bump, delegated rules skipped, a wrong or missing secret, event catch-up with a stored cursor, fallback without an agent, history); the fake host for the upload (exact bytes, a wrong hash never sent, machine type checks).
+- **Agent (MON-IMPL-34 to 37)**: the protocol server over in-memory pipes; the store with a test clock (the 200-series, 200-day case is `#[ignore]`, over two minutes in a debug build); collectors over a stand-in for the host's files.
+- **Docker gate**: the gate client, the container follower and the container watch are tested against a loopback stand-in that checks each request against the gate's own `decide`.
+- **Hub**: uptime checks against local stand-ins; intake against the MON-SPIKE-06 envelopes (`*.envelope` is byte-exact through `.gitattributes`) and the real listener; source maps with synthetic bundles (traversal, absolute path, an 8 MiB bomb, not a zip, broken CRC, ZIP64 and multi-disk, the pending cap, the token).
+- **Install modules**: `monitoring.agent` and `monitoring.hub` have catalog, risk and case tests, and harness cases (`tools/module-test/cases/monitoring/{agent,hub}.json`) that need the x86_64 agent built in the same `modules.yml` run (`MODULE_TEST_AGENT_BIN`; skipped without it). The agent case covers a wrong hash refused without changes, install with Docker and the gate, health as the signed-in user, update over an older stand-in, refused and forced downgrade, and remove keeping `/var/lib/senvakara-agent`. `release.yml` fails when an agent binary is missing or its hash differs from the one compiled into the app. None of this has run.
+- **Desktop UI**: view models are built in Rust and unit-tested (sorting, table cells, log line handling, access report rows, security rows, alert entries and jumps, connection wording). The `.slint` files are only compiled.
+
+### 11.3 Real hosts (read-only)
+
+Nothing was created or changed on a host. On Ubuntu 24.04 test hosts: `/proc` and cgroup captures (also from Fedora 45) became fixtures; the scan and usage scripts ran on two hosts, where memory and process counts equalled `docker stats` exactly, unit memory was within 1 % of `systemd-cgtop` and CPU agreed in scale only; the log source probe, journal, Docker and file reads ran as root, as an unprivileged user and with the `adm` or `systemd-journal` group; followed readers were ended by pid and were gone about 2 s later; the combined security read was checked part by part; for the agent module, the systemd version, the groups, the tools and the Docker socket's mode were read. The Fedora host accepts a password only and was not reached by the later lanes.
+
+### 11.4 Hostile input (MON-IMPL-52)
+
+```sh
+cargo test -p senvakara-monitor-core --test parsers_hostile -- --nocapture
+cargo test -p senvakara-agent --lib hub::intake::tests::hostile -- --nocapture
+cargo test -p senvakara-app --lib monitoring::agent::tests::hostile -- --nocapture
+```
+
+Deterministic (fixed seeds), no added tool, nothing ignored, under about 10 s together in a debug build. Runs recorded from the lane's `--nocapture` output, debug build:
+
+| Test | Input | Result |
+|---|---|---|
+| intake, silent connections | 40 connections that send nothing; 2 workers, queue of 2 | 36 answered 503, 4 answered 408, all within 640 ms; the listener answered again |
+| intake, slow head and slow body | 1 byte per 50 ms | cut with 408 at 821 and 828 ms |
+| intake, bad `Content-Length` | 9 broken values and a doubled header | 400 |
+| intake, lying `Content-Length` | 4096 and 2^63-1 with no body | 408 after 303 and 302 ms |
+| intake, gzip bomb | 16 MiB of zeros (16 KB sent) | 413 in 9 ms |
+| intake, zlib bomb | 16 MiB of zeros | 413 in 18 ms |
+| intake, gzip inside gzip | 172 B | 400 in 2 ms |
+| intake, empty gzip members | 20,000 members | 400 in 5 ms; nothing stored |
+| agent, flood of text | up to 44 MiB | not an agent; 498 characters kept (limit 512) |
+| agent, endless welcome | 1 byte per 100 ms | time-out at 10 s |
+| agent, lying length and slow drip | | the call times out at 5 s, the connection ends at 25 s |
+| agent, unknown or desktop frame kinds | 0x7f, HELLO, REQUEST | protocol error |
+| agent, stream that ignores CANCEL | | cancelled 5 s after the cancel |
+| agent, endless empty chunks | | fails with its sentence at 65 s |
+| agent, rules version `u64::MAX` | | the sync completes |
+| agent, oversized answer through the App | | unreachable; the rules stay in the desktop |
+
+The agent rows run with the clock paused, so their times are virtual. Parsers of `monitor-core`: 51 runs in 38 tests, all passing, seeds 0x5eed0101 to 0x5eed0b02, 329 to 4033 inputs each (300 to 4000 mutants of real fixtures plus 29 to 34 worst cases: empty, a 512 KiB line, 100,000 newlines, all NUL, nesting of 100,000, number overflow, a byte-order mark, CRLF). Each call is bounded to 2 s, each run to 20 s, and the output size is bounded. Slowest: `LineReader` over container and file lines 1325 ms, security events and summary 1152 ms, search and count over time 721 ms, the rest at most 250 ms; decoding an intake body took 3.3 s before the gzip member cap and 87 ms after.
+
+Defects found and fixed: gzip members without a cap at intake; an overflow on an agent's rules version; a stream that waited forever after CANCEL; a history read without a time bound; and one test that failed on a busy machine (the intake's busy answer was probed before a worker was ready).
+
+Not done: coverage-guided fuzzing; the production time-outs (the tests use short ones); intake behind a real TLS proxy; the source map bundle reader against mutated real archives (only against crafted ones); the agent client over a real SSH channel.
+
+### 11.5 Not run
+
+Nothing below has been shown to work.
+
+- **The running app.** No Monitoring screen was ever opened: layout, scrolling of long lists, keyboard reach, focus, screen reader output, narrow widths, the theme tokens added for the tabs, the scan dialog, confirm dialogs, the jump from an alert, the badges. The check on a hidden desktop through the Slint debug server (section 10.5) is still to do.
+- **The chart gate.** Not measured in a release build or a real window.
+- **Linux.** The agent, the hub, the Docker gate, both install modules and their unit sandboxes have never run on a Linux host or container. The code behind `cfg(unix)` (the Unix socket server, the gate's socket client) was not compiled on the development PC: a musl build needs a C cross compiler for `ring`, and `cargo-zigbuild` and Zig are not installed here. Shellcheck is not installed; `bash -n` passed on every script.
+- **CI.** `release.yml`, `ci.yml` and `modules.yml` have not run with these changes, so the agent build, the hash hand-over to the Windows job and the installer carrying the binaries are unproven.
+- **Live providers.** No request was sent to Vercel, Cloudflare or Supabase, and none to GitHub for the security alerts; no real token was used.
+- **A real agent.** The desktop's client, the rule hand-over, the catch-up and the history were tested with fakes only; the install workflow was validated, not run. Migrations 0015 and 0016 were not tried on an existing user database.
+- **A real SDK and a real bundler.** No error was sent from an application to the built hub; no source map was uploaded from a production Next.js build.
+- **Tray and toasts** (MON-IMPL-31, 33), including the owner's manual clicks left open by MON-SPIKE-04.
+- **Hosts.** Debian, the RHEL family other than the Fedora captures, Alpine or BusyBox, cgroup v1, Podman; Caddy sites and `dnf` output on a real host; a real `access.log.1`; a container restart while it is followed; a new listener or key between two reads; certificate expiry against a real endpoint.
+- **Soak runs.** Background polling over hours, and the day-long agent run of MON-SPIKE-07 and MON-IMPL-41, are deferred to the end of the round.
+- **The distribution matrix** (MON-IMPL-53), the security review (MON-IMPL-51), and the uptime, errors and agent setup screens (MON-IMPL-40, 45, 49), which are not built.

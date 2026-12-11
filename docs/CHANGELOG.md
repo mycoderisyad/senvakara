@@ -4,6 +4,32 @@ Changes to documentation and (later) shipped product are tracked separately. For
 
 ## [Unreleased]
 
+### Added — App monitoring (Phase 13, in work)
+
+On the branch `integration/monitoring` and its lane branches; not released. Unit tests pass, but the Monitoring screens have not been seen in the running app, nothing has run on a Linux host and no provider has been called. Status per task: `TASKS.md` Phase 13; what was not run: `TESTING.md` section 11.
+
+- Monitoring section beside Workflows: a list of apps with their state, an "All apps" table that sorts by any column (CPU in percent of one core, memory; later columns say what they need), a "Hosts" page, and per app an Overview with every component and why a value is missing. Add, rename and delete apps; "Add components" scans a host and adds only what you tick. (MON-IMPL-11 to 15)
+- Metrics tab per component: CPU, memory with its limit, processes and disk rates over the last 60 minutes, kept in memory only while Monitoring is open. (MON-IMPL-16, 21)
+- Logs tab per app: search with a query, a time range and paged results, count over time, live tail with a count of dropped lines, a reason per source that cannot be read, and log files named by path, remembered per component. Sources are journald, Docker and files, read over SSH. (MON-IMPL-17, 18)
+- Access tab per app with a web server site: requests, error rate, bytes, response-time percentiles, status classes, top paths and clients, read from nginx and Caddy access logs on demand, with a hint when no response time is logged. (MON-IMPL-19)
+- Security tab per app: failed and accepted logins, sudo, bans, listening ports, accounts, authorised keys, pending security updates, changes since the previous read and the last posture check, per host; certificate expiry of an app's https endpoints, read through a TLS handshake made on the app's host (needs `openssl` there). The tab does not show the certificate date yet. (MON-IMPL-20)
+- Connections page for provider tokens (Vercel, Cloudflare, Supabase) kept in Credential Manager, with the permissions to grant, a check before saving, recheck, reconnect and removal; provider components can be added to an app from a connection or from GitHub. (MON-IMPL-22, 23)
+- Deploys tab with deployments, build logs (Vercel), health, domains, traffic and GitHub security alerts (Dependabot, code scanning, secret scanning). (MON-IMPL-24 to 27)
+- Alerts: default rules per component and host that can be edited, muted, removed and reset; an alert engine on live reads and provider polls; an inbox with acknowledge, timed mute, history and a jump to the cause; open-alert counts on app rows, in "All apps" and on the Monitoring entry. (MON-IMPL-28 to 30)
+- Background polling while the window is hidden, for apps with the background switch on, every 60 s by default and never under 30 s, reading only what an enabled rule needs. The desktop does not hide to a tray yet, so nothing starts it. (MON-IMPL-32)
+- The Linux monitoring agent (`apps/senvakara-agent`) for `x86_64` and `aarch64`: a store in three tiers, collectors for the host, units and containers, log followers with saved positions, rules that keep running while Senvakara is closed, and events since a cursor. It ships with the app, hash-checked from build to install. (MON-IMPL-34 to 38)
+- The `Monitoring agent` workflow module installs, updates and removes the agent (its data is kept) and installs a read-only Docker gate; the agent reads container names, logs, restarts and health through that gate. (MON-IMPL-39)
+- Desktop side of the agent (no screen yet): history for charts, missed alerts caught up after a start, rules handed to the host, install, update and remove as a workflow run. (MON-IMPL-40)
+- Monitoring hub: uptime checks (HTTP and HTTPS, TCP, DNS, certificate, ping), status window, incidents, maintenance windows and heartbeats; error intake for the unmodified Sentry SDKs with grouping, issue states, regressions and scrubbing; the `Monitoring hub` workflow module, which publishes intake through Caddy, nginx or Cloudflare Tunnel. No screen for uptime or errors yet. (MON-IMPL-42 to 44, 46 to 48)
+- Errors hub: upload of source maps from the bundler plugins (artifact bundles) with an upload token per project; stack frames of browser errors are resolved to their original file, line and function before grouping. (MON-IMPL-50, hub half)
+- Hostile-input tests for every parser of `monitor-core`, the intake listener and the desktop's agent client. (MON-IMPL-52)
+
+### Changed — App monitoring
+
+- `crates/metrics` is absorbed into `crates/monitor-core` (ADR-049); the host metrics on Home read the same values through it.
+- The GitHub client uses the shared HTTPS client of `crates/adapters-providers` with a closed list of hosts (ADR-046).
+- The GitHub App needs three more read permissions for the security alerts (GITHUB_APP_SETUP.md).
+
 ## [0.5.0] - 2026-12-07
 
 ### Added — Embedded Remote Desktop, proof of concept (ADR-041, DESK-IMPL-01)
