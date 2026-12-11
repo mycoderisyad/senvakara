@@ -105,3 +105,94 @@ Candidate flow: user initiates pair against discovered/manual host → sees veri
 ## 11. API verification gates
 
 Authenticated inventory, revoked trust, malformed requests, stale route, two identical phones, oversized inputs, slow consumers, cancel during transfer, unsupported agent version, dropped connection and no exposed service without auth. See `TESTING.md` and `SECURITY.md`.
+
+## 12. Monitoring agent protocol, version 1 (MON-IMPL-34, ADR-044)
+
+**Status:** implemented in `crates/monitor-core/src/protocol.rs` (shared by the agent and the desktop) and served by `apps/senvakara-agent`. Sections 1 to 11 above remain proposals for other agents; this section is the contract of the monitoring agent. The framing is the one MON-SPIKE-02 tried on Ubuntu 24.04 and Fedora 45 (`tools/spikes/MON-SPIKE-02-transport.md`).
+
+### 12.1 Transport
+
+- The agent listens on a Unix socket only: `/run/senvakara/agent.sock` by default (`socket_path` in its configuration), mode `0660`, in a directory the systemd unit creates with mode `0750`. Root and the members of the socket's group may connect; the kernel enforces it. No TCP port is opened and the agent never connects out.
+- The desktop reaches the socket through the host's existing SSH connection with a `direct-streamlocal@openssh.com` channel, one long-lived channel per host shared by all requests.
+- **Fallback:** when sshd refuses that channel, one long-lived SSH exec of `senvakara-agent query [--socket PATH]` carries the same bytes on its stdin and stdout. `query` connects to the socket as the signed-in user and copies bytes both ways without reading them. Exit status: `0` after the agent closed, `3` when the socket refused the connection (stderr: `query: cannot connect to <path>: <reason>`, for example `Permission denied (os error 13)` when the user is not in the group, `No such file or directory` when no agent runs), `2` on a system without Unix sockets.
+- A forced command (`ForceCommand`, `command=` in `authorized_keys`) leaves no transport; the desktop recognises it because the first answer lacks the magic (12.3).
+
+### 12.2 Frames
+
+```text
+u32 LE  length    bytes that follow (kind + id + payload), 5 ..= 1_048_576
+u8      kind
+u32 LE  id        request id; 0 = the connection itself
+...     payload   per kind
+```
+
+- One limit for both directions: 1 MiB of kind, id and payload. A length outside `5..=1 MiB` or an unknown kind byte is a protocol error: the receiver sends `ERROR` with id 0 if it can and closes, because the stream cannot be brought back into step. The length is checked from its four bytes, before anything is allocated.
+- Integers are little-endian. A text field in a binary payload is a `u16` byte length followed by UTF-8 (at most 65,535 bytes; a sender cuts longer text at a character boundary). Bytes after the last field a version defines are ignored.
+- Frames are written whole; answers of several requests interleave only at frame boundaries.
+
+| Kind | Byte | Direction | Id | Payload |
+|---|---|---|---|---|
+| `HELLO` | `0x01` | desktop → agent | 0 | `SVKA`, `u16 min`, `u16 max`, text client |
+| `REQUEST` | `0x02` | desktop → agent | request | JSON (12.4) |
+| `CANCEL` | `0x03` | desktop → agent | request | empty |
+| `PING` | `0x04` | desktop → agent | 0 | `u64 nonce` |
+| `WELCOME` | `0x81` | agent → desktop | 0 | `SVKA`, `u16 version`, `u16 agent_min`, `u16 agent_max`, text agent |
+| `RESPONSE` | `0x82` | agent → desktop | request | JSON |
+| `CHUNK` | `0x83` | agent → desktop | request | JSON (per method) |
+| `END` | `0x84` | agent → desktop | request | `u8 status` (0 complete, 1 cancelled, 2 failed), text message |
+| `ERROR` | `0x85` | agent → desktop | request or 0 | `u16 code`, text message |
+| `PONG` | `0x86` | agent → desktop | 0 | the `PING`'s nonce |
+| `MISMATCH` | `0x8E` | agent → desktop | 0 | `SVKA`, `u16 agent_min`, `u16 agent_max`, text agent |
+
+### 12.3 Handshake and versions
+
+- The desktop speaks first; its first frame must be `HELLO` with id 0. `SVKA` (4 bytes) starts every `HELLO`, `WELCOME` and `MISMATCH` payload, so a peer whose first answer lacks it is not an agent (a forced command, a banner). MON-SPIKE-02 recommended the magic for `HELLO` and `WELCOME`; it is on `MISMATCH` too, because that is the other possible first answer.
+- The agent picks `v = min(desktop.max, agent.max)`; if `v >= max(desktop.min, agent.min)` (and both ranges are non-empty and start at 1 or later) it answers `WELCOME` with `v`, otherwise `MISMATCH` with its own range, and closes. `negotiate` in `protocol::handshake` is the one implementation.
+- **A mismatch offers an update, not an error:** `agent_max < desktop.min` means the agent is older ("Update the agent"), `agent_min > desktop.max` the desktop ("Update Senvakara"); `Mismatch::older` decides. This build speaks version 1 only.
+- Any other first frame, a second `HELLO`, or a frame kind the agent sends is answered by `ERROR` id 0, code 1, and the connection ends.
+
+### 12.4 Requests and answers
+
+- Request ids are chosen by the desktop, non-zero, unique while in flight. A duplicate in-flight id gets `ERROR` code 2; more than 32 requests in flight on one connection get code 3. Answers come in any order. An id is free again before its last frame is sent.
+- A one-shot answer is exactly one `RESPONSE` or `ERROR`. A streamed answer is any number of `CHUNK` frames, then exactly one `END`, or an `ERROR` instead.
+- `CANCEL` stops a stream: the agent answers `END` status 1 at its next page (500 rows). A `CANCEL` for an id that has ended is ignored.
+- `REQUEST` payload: `{"method": "...", "params": {...}}`. Unknown fields are ignored and optional fields have defaults, so fields can be added within a version; the version range is for breaking changes only.
+
+| Method | Params | Answer |
+|---|---|---|
+| `agent.info` | none | `RESPONSE` `{"version", "protocol": {"min", "max"}, "roles": [...], "uptime_secs", "sample_interval_secs", "store": {"bytes", "cap_bytes", "series"}}` |
+| `series.list` | none | `RESPONSE` `{"series": [{"name", "first_seen", "last_seen"}]}`, sorted by name |
+| `series.read` | `{"name", "from", "to", "tier": "auto" \| "raw" \| "1m" \| "15m"}` (`tier` defaults to `auto`) | `CHUNK`s `{"tier", "step_secs", "points": [[ts, min, max, mean, count], ...]}`, then `END` |
+| `events.since` | `{"cursor": 0, "limit": 500}` (both optional; `limit` at most 500) | `RESPONSE` `{"events": [{"seq", "ts", "kind", "body"}], "next_cursor"}` |
+
+- Times are Unix seconds. Roles are `collector`, `hub_uptime`, `hub_errors`.
+- `series.read` returns the points with `from <= ts <= to`. A raw point has `min == max == mean` and `count == 1`; a roll-up point covers `count` samples from `ts` on, so a count below the bucket's capacity shows a gap. `auto` picks the finest tier that still holds data at `from`, else the tier that reaches furthest back.
+- `events.since`: ask again with `next_cursor` until `events` is empty. In this version no event kind is raised yet (rules arrive in a later task); the shape is fixed.
+
+### 12.5 Errors
+
+| Code | Name | Sent when |
+|---|---|---|
+| 1 | Protocol | a frame broke the protocol; id 0, the connection ends |
+| 2 | DuplicateId | the id is already in flight |
+| 3 | Busy | more than 32 requests in flight, or the agent already serves its maximum of connections (id 0, then close; `max_connections`, default 8) |
+| 4 | UnknownMethod | the method is not known to this agent |
+| 5 | BadParams | the payload is not JSON, or the params have the wrong shape or `from > to` |
+| 6 | NotFound | no series has that name |
+| 7 | Unauthorized | a write request without the right per-host secret (12.6) |
+| 8 | Internal | the agent failed while answering (for example its store) |
+
+Messages are plain text for a log or a details line, never markup.
+
+### 12.6 Write requests and the per-host secret
+
+Every method of version 1 is read-only. Write methods (configuration and rule updates, later tasks) carry the per-host secret set at install (`MONITORING.md` §10):
+
+- At install the desktop draws 32 random bytes, keeps them in the OS credential store (the desktop side is a later task) and writes only `SHA-256("senvakara-agent-secret-v1\n" || secret)` as 64 hex characters into the agent's configuration (`secret_sha256`). The configuration may be read by the agent's group; it holds nothing that can be sent.
+- A write request carries the secret in its params as `"auth": {"secret": "<64 hex characters>"}` (`protocol::WriteAuth`).
+- The agent hashes what it received and compares the two hashes over all 32 bytes in constant time (`SecretHash::matches`); a malformed secret is refused at once (its format is public). A mismatch is `ERROR` code 7 and changes nothing.
+
+### 12.7 Liveness
+
+- The desktop sends `PING` (id 0, any nonce) when it has received nothing for 15 s, and drops the channel after 10 s more without any frame.
+- The agent closes a connection that sent no frame for 60 s; the desktop must therefore send at least a `PING` every 60 s, also while a stream is running. The agent gives up a stream whose write has been blocked for 30 s.

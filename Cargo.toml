@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/*", "apps/senvakara"]
+members = ["crates/*", "apps/senvakara", "apps/senvakara-agent"]
 exclude = ["rdp-helper"]
 
 [workspace.package]

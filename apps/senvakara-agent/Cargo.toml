@@ -1,0 +1,17 @@
+[package]
+name = "senvakara-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The agent on a monitored Linux host: metrics store with tiers and the protocol server"
+
+[dependencies]
+senvakara-monitor-core = { path = "../../crates/monitor-core" }
+# Same version and feature as crates/storage; bundled so the static musl
+# build needs no system SQLite (MON-SPIKE-01).
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde.workspace = true
+serde_json = "1"
+# Error types; compile time only, already in monitor-core's tree.
+thiserror.workspace = true

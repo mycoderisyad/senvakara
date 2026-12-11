@@ -1,0 +1,87 @@
+//! `senvakara-agent run`: opens the store, starts the scheduler and serves
+//! the socket until the process is stopped.
+//!
+//! There is no signal handling: systemd stops the agent with SIGTERM, which
+//! ends the process; committed samples are safe in the WAL database, the
+//! buffered minute is lost, and the unit's `RuntimeDirectory` takes the
+//! socket with it.
+
+use crate::config::Config;
+
+/// Runs the agent. Returns only when it cannot start or the listener fails;
+/// the message says what to fix.
+#[cfg(unix)]
+pub fn run(config: &Config) -> Result<(), String> {
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+
+    use crate::clock::{Clock, SystemClock};
+    use crate::collector::Scheduler;
+    use crate::server::{self, Context};
+    use crate::store::{Store, StoreOptions};
+
+    std::fs::create_dir_all(&config.data_dir)
+        .map_err(|error| format!("cannot create {}: {error}", config.data_dir.display()))?;
+    let options = StoreOptions {
+        cap_bytes: config.store_cap_bytes,
+        max_series: config.max_series,
+        sample_interval_secs: config.sample_interval_secs,
+    };
+    let path = config.store_path();
+    let store = Store::open(&path, options)
+        .map_err(|error| format!("cannot open the store {}: {error}", path.display()))?;
+    let store = Arc::new(Mutex::new(store));
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let ctx = Arc::new(Context::new(
+        Arc::clone(&store),
+        Arc::clone(&clock),
+        config.roles.clone(),
+    ));
+    let listener = server::bind(&config.socket_path)
+        .map_err(|error| format!("cannot listen on {}: {error}", config.socket_path.display()))?;
+    let scheduler = Scheduler::new(collectors(), config.sample_interval_secs);
+    thread::Builder::new()
+        .name("scheduler".into())
+        .spawn(move || schedule(scheduler, &store, clock.as_ref()))
+        .map_err(|error| format!("cannot start the scheduler: {error}"))?;
+    crate::log(format_args!(
+        "{} serving {}",
+        crate::agent_name(),
+        config.socket_path.display()
+    ));
+    server::serve(listener, ctx, config.max_connections)
+        .map_err(|error| format!("the listener failed: {error}"))
+}
+
+#[cfg(not(unix))]
+pub fn run(_config: &Config) -> Result<(), String> {
+    Err(crate::UNIX_ONLY.to_string())
+}
+
+/// The collectors of this build. None exist yet: host, cgroup and journal
+/// collectors are the next tasks of phase 5 (MONITORING.md §5.1).
+#[cfg(unix)]
+fn collectors() -> Vec<Box<dyn crate::collector::Collector>> {
+    Vec::new()
+}
+
+#[cfg(unix)]
+fn schedule(
+    mut scheduler: crate::collector::Scheduler,
+    store: &std::sync::Mutex<crate::store::Store>,
+    clock: &dyn crate::clock::Clock,
+) {
+    loop {
+        let now = clock.now();
+        let wait = (scheduler.next_tick(now) - now).max(1) as u64;
+        std::thread::sleep(std::time::Duration::from_secs(wait));
+        match scheduler.tick(clock.now(), store) {
+            Ok(report) => {
+                for (collector, error) in report.failures {
+                    crate::log(format_args!("collector {collector}: {error}"));
+                }
+            }
+            Err(error) => crate::log(format_args!("store: {error}")),
+        }
+    }
+}
