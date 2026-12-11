@@ -5301,6 +5301,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "senvakara-agent"
+version = "0.5.0"
+dependencies = [
+ "rusqlite",
+ "senvakara-monitor-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "senvakara-app"
 version = "0.5.0"
 dependencies = [
