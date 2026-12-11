@@ -1,0 +1,5 @@
+.tools/
+target/
+out/
+*.elf
+*.log
