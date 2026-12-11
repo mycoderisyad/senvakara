@@ -17,3 +17,9 @@ senvakara-core = { path = "../core" }
 # (case folding, `\w`/`\d`/`\s`), so the agent binary does not carry every
 # Unicode table; other crates of the workspace may still turn more on.
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
+# MIT OR Apache-2.0. Inflates gzip and deflate bodies of error intake
+# (ADR-047) with the pure-Rust backend, already in the workspace lock.
+flate2 = "1.1"
+# MIT OR Apache-2.0. The stable issue hash of error grouping; the version
+# the other crates of the workspace use.
+sha2 = "0.11"
