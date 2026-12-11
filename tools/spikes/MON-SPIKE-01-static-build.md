@@ -4,7 +4,7 @@ Date: 2026-12-11. Branch `feat/monitoring-0`. Spike crate: `tools/spikes/mon-01-
 
 Question (`docs/MONITORING.md` section 12, `docs/TASKS.md:354`): can one static Linux binary with bundled SQLite be built for `x86_64` and `aarch64`, from CI and from a Windows PC without Docker or WSL, how big is it, and where does the agent crate live?
 
-**Result: go.** Local part measured and proven; the CI part (aarch64 run, Debian, Fedora, RHEL family, the reproducibility steps on Linux) is written but has not been run (section "CI").
+**Result: go.** Built from Windows and in CI for both targets; the CI binaries ran in containers of Debian 12 and 13, Ubuntu 22.04 and 24.04, Fedora 45 and Rocky Linux 9 on both architectures (section "CI").
 
 ## Versions
 
@@ -153,16 +153,22 @@ Identical, but one thing breaks it across machines: the binary embeds the builde
 
 ## CI
 
-> **PLACEHOLDER: the orchestrator fills this in after `.github/workflows/mon-spike-01.yml` has run. Nothing below has been observed.**
->
-> - Run URL and commit:
-> - Build jobs (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`): result, wall time, tool versions printed by "Tool versions":
-> - Size and SHA-256 per target (step "Size and SHA-256"), against the local values above (SHA-256 will differ from the Windows build if any input differs):
-> - "Verify static linking" (`file`, `readelf`) result:
-> - Run matrix, 12 jobs (x86_64 on `ubuntu-latest`, aarch64 on `ubuntu-24.04-arm`; `debian:12`, `debian:13`, `ubuntu:22.04`, `ubuntu:24.04`, `fedora:latest`, `rockylinux:9`): pass/fail each, and image versions as printed from `/etc/os-release`:
-> - Reproducibility, same path, clean target ("Compare the two builds"): IDENTICAL or DIFFERENT, per target:
-> - Reproducibility, remapped paths from two directories ("Rebuild with path remapping, from two directories"): IDENTICAL or DIFFERENT, per target; number of `/home/runner` strings left:
-> - Anything that failed and how it was fixed:
+Run on 2026-12-11, read by the orchestrator from the job logs: <https://github.com/mycoderisyad/senvakara/actions/runs/48746992327> (commit after `89685c3`; all 14 jobs green).
+
+- **First run failed** (run 48746537055) in the step "Tool versions": `cargo zigbuild --version` is not a valid call (`error: unexpected argument '--version' found`). Replaced by `cargo install --list`. Nothing else needed a change: the `targets:` input of the toolchain action and the arm64 images of `debian:13` and `rockylinux:9` work.
+- **Build jobs**, both on `ubuntu-latest`, rustc 1.100.0, Zig 0.17.1, cargo-zigbuild 0.24.1:
+
+| Target | Bytes | SHA-256 |
+|---|---:|---|
+| `x86_64-unknown-linux-musl` | 2,153,176 | `636ff9c1811ee491d196c7bf6d7afcf890469602b6aea2f86204a040fbc072d4` |
+| `aarch64-unknown-linux-musl` | 2,084,000 | `bfbd2d936995e49041a6b36301b1765b12458334a6d056d9a67620da457c4bba` |
+
+  Both differ from the Windows builds above (2,153,304 and 2,084,128 bytes): 128 bytes each, the length of the embedded builder paths, as the local remapping test predicted.
+- **Verify static linking** (`file`, `readelf`, `check_static.py`): passed for both targets.
+- **Run matrix**, 12 of 12 passed: `x86_64` on `ubuntu-latest` and `aarch64` on `ubuntu-24.04-arm`, each in `debian:12`, `debian:13` (trixie), `ubuntu:22.04`, `ubuntu:24.04`, `fedora:latest` (Fedora 45) and `rockylinux:9`. Every run printed `sqlite_version: 3.54.1`, the inserted row, `unix socket: bound, connected, accepted, removed` and `OK`. These are containers: the userland is the distribution's, the kernel is the runner's (`7.0.0-1020-azure`). A static binary uses nothing of the userland, so this mostly proves the binary needs no file of the distribution; it does not exercise each distribution's own kernel.
+- **Reproducibility, same path, clean target:** IDENTICAL for both targets.
+- **Reproducibility, remapped paths, two different directories on one runner:** IDENTICAL for both targets, 0 runner paths left in the binary.
+- **Not shown by this run:** that a Windows build and a Linux build with the remap flags are bit-identical. They come from different hosts of the same compiler, and the two were never compared. Until that is checked, the hash compiled into the desktop must be the hash of the CI-built files, and a developer's own build is for testing only.
 
 ### What the workflow does and why this route
 
@@ -170,7 +176,6 @@ Identical, but one thing breaks it across machines: the binary embeds the builde
 - Build job: both targets on `ubuntu-latest` with **cargo-zigbuild + Zig 0.17.1** (Zig tarball downloaded from ziglang.org and checked against the SHA-256 `3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a` from the download index; cargo-zigbuild 0.24.1 `--locked`). Reason: it is the route proven here on Windows, so CI and a developer PC use the same commands and the same compiler; one route for both architectures with no `gcc-aarch64-linux-gnu` or `musl-tools` package pinned to the runner image, whose versions change with the image. Not chosen: `musl-tools` + cross gcc (two different toolchains, distro-dependent), and a native `ubuntu-24.04-arm` build (would make the aarch64 binary come from a different route than the one developers can run). The arm runner is still used, but to run the aarch64 binary.
 - Steps, one concern each, `set -euxo pipefail`: Install Zig, Install cargo-zigbuild, Tool versions, Build, Size and SHA-256 (also to the job summary), Verify static linking (`file`, `readelf -lW` without INTERP, `readelf -d` without NEEDED, plus `check_static.py`), Run on the runner (x86_64), upload artifact, Rebuild from clean + Compare (reports `IDENTICAL`/`DIFFERENT` in the summary, never fails the job), and the remapped two-directory rebuild (also report only).
 - Run job: downloads the artifact, restores the executable bit, checks `SHA256SUMS`, then `docker run` of the binary in each image with the directory mounted read-only. `ubuntu-24.04-arm` is a standard runner label, free and unlimited for public repositories (https://docs.github.com/en/actions/reference/runners/github-hosted-runners); the arm runners do not work in private repositories before 2026-01-28 (GitHub community announcement 185840), so this matters only if the repo goes private.
-- Not verified without a run: the `targets:` input of `dtolnay/rust-toolchain@master` (taken from memory of its README, not read today), that `rockylinux:9` and `debian:13` publish arm64 images, and the YAML beyond a parse check and `bash -n` of every `run:` block.
 
 ## Layout and shipping
 
@@ -193,7 +198,7 @@ Reasons tied to this repo:
 2. Job `windows` gets `needs: agent` and a `download-artifact` step that puts both files into a folder outside `target/` and ignored by git, for example `agent-dist/`, before `cargo build --release --locked -p senvakara`. The two jobs stay in one workflow so one tag run produces one consistent set; the hash is computed from the exact files in that run.
 3. In the desktop side, a `build.rs` (in `crates/app` or a tiny crate) reads `SENVAKARA_AGENT_DIR` (default `agent-dist/` at the repo root), and when both files exist it writes into `OUT_DIR` a Rust file with `include_bytes!` for each and `const AGENT_SHA256_X86_64`/`_AARCH64` computed at build time (a `sha2` build-dependency, or hashing the bytes at run time as `crates/adapters-scrcpy/src/lib.rs:27-56` does for `scrcpy-server`, with `rerun-if-changed`). `include_bytes!` fits the repo: the scrcpy server is embedded and verified that way (`crates/adapters-scrcpy/src/lib.rs:36`), whereas `senvakara-rdp.exe` is a file beside the exe that the packager silently skips when missing (`apps/senvakara/Cargo.toml:55-57`, and the explicit `test -f` in `release.yml`). For the agent the hash must be known at desktop compile time, which favours embedding: no missing-file case after the build and nothing for the installer to copy. Cost: about 4.2 MB more in `senvakara.exe` with the 2.1 MB hello; the real agent will be bigger.
 4. Absent binaries (any developer build on Windows, and `ci.yml`): `build.rs` emits a `cargo:warning`, generates empty slices and `AGENT_BUNDLED = false`, and `monitoring.agent` reports "this build has no agent binary" instead of installing; unit tests of the module use a tiny fixture file with a known hash. `ci.yml` keeps building without any binary. `release.yml` sets `SENVAKARA_REQUIRE_AGENT=1`, which turns the missing-file case into a build error, so a release cannot ship without agents (the same intent as the `test -f` check for the RDP helper).
-5. Release assets: attach the two agent files and `SHA256SUMS` to the GitHub release next to the zip and installer, so a reviewer can hash-check what is embedded (MONITORING.md section 10: "release builds reproducibly from CI"). Reproducible builds need the remap flags above and a pinned Zig; nothing else was found to differ, but the cross-machine check is pending in CI.
+5. Release assets: attach the two agent files and `SHA256SUMS` to the GitHub release next to the zip and installer, so a reviewer can hash-check what is embedded (MONITORING.md section 10: "release builds reproducibly from CI"). Reproducible builds need the remap flags above and a pinned Zig; nothing else was found to differ, and two directories on one CI runner gave identical files; Windows against Linux was not compared.
 
 ### (iii) A developer on Windows without Docker
 
@@ -210,11 +215,11 @@ Reasons tied to this repo:
 4. Release builds use `--remap-path-prefix` for `CARGO_HOME`, `RUSTUP_HOME` and the checkout.
 5. Profile: keep the root release profile (`lto`, `opt-level = 3`, `unwind`) until the real agent exists, then measure with the runtime in MON-SPIKE-07; `opt-level = "s"` saves about 0.5 MB of the 2.1 MB, mostly in the C code, and can be applied per package.
 
-ADR-044 can move toward Accepted for the build part once the CI section above is filled in and green.
+The CI section is filled in and green, so the build part of ADR-044 is settled.
 
 ## Not checked here
 
-- Everything in the CI section: aarch64 execution, Debian 12/13, Fedora, Rocky/Alma, Ubuntu 22.04, native Linux `readelf`/`file`, and the Linux-side reproducibility steps.
+- A run on each distribution's own kernel and on real aarch64 hardware outside GitHub's runner (CI used containers on the runner's kernel), AlmaLinux and RHEL themselves, and whether a Windows build equals the CI build bit for bit with the remap flags.
 - Which musl version Zig 0.17.1 bundles, and behaviour that differs from glibc in a long-running agent: name resolution without NSS (`/etc/resolv.conf` only, relevant to the hub's DNS and HTTP checks), `malloc` performance under threads, and memory use. MON-SPIKE-07 should measure memory and CPU with the real runtime on a 1 vCPU / 1 GB host.
 - Size with an async runtime, `serde`, TLS or the hub code; only SQLite was costed.
 - Whether the binary runs under the planned systemd sandbox directives (MON-SPIKE-03) and from a `noexec` temp dir.
