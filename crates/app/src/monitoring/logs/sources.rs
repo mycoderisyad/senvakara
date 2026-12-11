@@ -166,7 +166,7 @@ pub(super) fn wanted(
 
 /// A named path is absolute, without NUL or control characters (the probe
 /// and the tail speak in lines), and passes the builders' own checks.
-pub(super) fn check_path(path: &str) -> Result<(), String> {
+pub(crate) fn check_path(path: &str) -> Result<(), String> {
     if path.chars().any(char::is_control) {
         return Err("the path holds a control character".into());
     }

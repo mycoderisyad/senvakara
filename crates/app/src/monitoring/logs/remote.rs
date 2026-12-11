@@ -30,7 +30,7 @@ const MAX_HEAD_BYTES: usize = 8 * 1024;
 const KILL_TIMEOUT: Duration = Duration::from_secs(6);
 /// How long the channel may stay open after the kill before the stop is
 /// reported as not confirmed.
-pub(super) const STOP_DRAIN: Duration = Duration::from_secs(3);
+pub(crate) const STOP_DRAIN: Duration = Duration::from_secs(3);
 /// Output kept from a one-shot script such as the probe.
 const MAX_ONESHOT_BYTES: usize = 256 * 1024;
 /// stderr kept to explain a failure.
@@ -41,7 +41,7 @@ const MAX_STDERR_BYTES: usize = 512;
 /// `file` and `window` take the path as `$2`, `window` the byte count as
 /// `$3`. The caller appends `exec <reader>` for every mode but `window`,
 /// which reads the newest `$3` bytes with `dd` itself.
-pub(super) const READ_SCRIPT: &str = r#"printf '@@SV-CLOCK %s %s\n' "$(date +%z)" "$(date +%s)"
+pub(crate) const READ_SCRIPT: &str = r#"printf '@@SV-CLOCK %s %s\n' "$(date +%z)" "$(date +%s)"
 sv_m=$1
 sv_state() {
   if [ ! -e "$1" ]; then echo notfound
@@ -68,7 +68,8 @@ if [ "$sv_m" = window ]; then
   sv_z=$(stat -L -c %s -- "$2") || exit 1
   sv_o=0
   if [ "$sv_z" -gt "$3" ]; then sv_o=$(( (sv_z - $3) / 4096 * 4096 )); fi
-  printf '@@SV-SIZE %s %s\n@@SV-PID %s\n' "$sv_z" "$sv_o" "$$"
+  printf '@@SV-SIZE %s %s\n' "$sv_z" "$sv_o"
+  printf '@@SV-MAGIC %s\n@@SV-PID %s\n' "$(od -An -tx1 -N2 -- "$2" 2>/dev/null | tr -d ' ')" "$$"
   exec dd if="$2" bs=4096 skip=$((sv_o / 4096)) count=$(( (sv_z - sv_o + 4095) / 4096 ))
 fi
 printf '@@SV-PID %s\n' "$$"
@@ -93,7 +94,7 @@ exit 0
 
 /// The control lines read before the data.
 #[derive(Debug, Default, Clone, PartialEq)]
-pub(super) struct Head {
+pub(crate) struct Head {
     /// The host's UTC offset in seconds and its clock, from `date`.
     pub utc_offset_secs: Option<i32>,
     pub host_now: Option<i64>,
@@ -101,6 +102,8 @@ pub(super) struct Head {
     pub state: Option<String>,
     /// A window read: the file's size and where the read starts.
     pub size: Option<(u64, u64)>,
+    /// A window read: the file's first two bytes in hex (`1f8b` is gzip).
+    pub magic: Option<String>,
     pub pid: Option<u32>,
     buf: Vec<u8>,
     done: bool,
@@ -145,6 +148,7 @@ impl Head {
                 let start = words.next().and_then(|w| w.parse().ok());
                 self.size = size.zip(start);
             }
+            Some("@@SV-MAGIC") => self.magic = words.next().map(str::to_string),
             Some("@@SV-PID") => {
                 self.pid = Some(words.next().and_then(|w| w.parse().ok()).unwrap_or(0));
             }
@@ -176,14 +180,14 @@ fn parse_offset(word: &str) -> Option<i32> {
 
 /// What a source reads with, for the kill check and the sentences.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Program {
+pub(crate) enum Program {
     Journal,
     Docker,
     File,
 }
 
 /// The reason in a state word, `None` for `ok`.
-pub(super) fn state_reason(state: &str, what: Program) -> Option<NotReadable> {
+pub(crate) fn state_reason(state: &str, what: Program) -> Option<NotReadable> {
     match state {
         "ok" => None,
         "notfound" if what == Program::Journal => Some(NotReadable::NoJournal),
@@ -213,7 +217,7 @@ pub(super) fn state_reason(state: &str, what: Program) -> Option<NotReadable> {
 
 /// How the remote program ended, as observed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Closed {
+pub(crate) enum Closed {
     /// It ended by itself.
     Ended,
     /// The kill exec confirmed it gone and the channel closed.
@@ -228,7 +232,7 @@ pub(super) enum Closed {
 
 /// What a read ended with.
 #[derive(Debug, Clone)]
-pub(super) struct ReadEnd {
+pub(crate) struct ReadEnd {
     pub head: Head,
     pub exit: Option<u32>,
     pub closed: Closed,
@@ -240,13 +244,13 @@ pub(super) struct ReadEnd {
 
 /// Whether to go on reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Flow {
+pub(crate) enum Flow {
     More,
     Stop,
 }
 
 /// One reader to run.
-pub(super) struct ReadSpec<'a> {
+pub(crate) struct ReadSpec<'a> {
     pub script: String,
     pub args: Vec<String>,
     /// The kernel name of the reader after `exec`, for the kill check.
@@ -257,7 +261,7 @@ pub(super) struct ReadSpec<'a> {
 /// Runs `spec`, hands the data after the control lines to `on_data` with
 /// the control lines read (`true` for stderr) and stops when `cancel` turns true, `on_data`
 /// returns [`Flow::Stop`] or the time-out passes.
-pub(super) async fn read(
+pub(crate) async fn read(
     conn: &Arc<SshConnection>,
     spec: ReadSpec<'_>,
     cancel: watch::Receiver<bool>,
@@ -385,7 +389,7 @@ async fn kill(conn: &SshConnection, pid: u32, comm: &str) -> bool {
 
 /// Runs a fixed script with positional `args` and returns its stdout (at
 /// most 256 KiB). For the probe; it ends by itself.
-pub(super) async fn oneshot(
+pub(crate) async fn oneshot(
     conn: &SshConnection,
     script: &str,
     args: &[String],

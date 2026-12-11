@@ -13,6 +13,7 @@
 //! The scheduler starts on first use and lives in `monitor::Monitor`, so
 //! `App` keeps its fields.
 
+mod access;
 mod api;
 mod collect;
 mod live;
@@ -25,6 +26,10 @@ mod tests;
 
 use std::sync::{Arc, OnceLock};
 
+pub use access::{
+    hint_sentence, AccessLogView, AccessSignalsView, AccessView, Rotation, ACCESS_TIMEOUT,
+    ACCESS_WINDOW_BYTES, SIGNALS_SPAN_SECS, SIGNALS_WINDOW_BYTES, TOP_ROWS,
+};
 pub use logs::{
     Cut, HistogramView, LogRunId, LogScope, LogSearch, LogSourceView, LogTail, NamedFile,
     NotReadable, QueryProblem, Resume, ResumeFrom, SearchEvent, SourceOutcome, SourceSpec,
@@ -50,6 +55,8 @@ pub struct Service {
     scheduler: OnceLock<Arc<Scheduler>>,
     /// Running log searches and tails (MON-IMPL-17, 18).
     logs: logs::State,
+    /// Access signals kept for one interval (MON-IMPL-19).
+    access: access::State,
 }
 
 impl Service {

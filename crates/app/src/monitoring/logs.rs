@@ -11,14 +11,14 @@
 //!   application log, which gets counts and outcomes only.
 
 mod reader;
-mod remote;
+pub(crate) mod remote;
 mod search;
-mod sources;
+pub(crate) mod sources;
 mod tail;
 mod views;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -59,7 +59,7 @@ pub struct State {
 }
 
 /// The desktop's clock now.
-pub(super) fn now() -> Timestamp {
+pub(crate) fn now() -> Timestamp {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
@@ -232,7 +232,7 @@ impl App {
     }
 
     /// Turns `stop` when the section leaves the screen, until aborted.
-    fn watch_hidden(self: &Arc<Self>, stop: &Arc<watch::Sender<bool>>) -> AbortHandle {
+    pub(super) fn watch_hidden(self: &Arc<Self>, stop: &Arc<watch::Sender<bool>>) -> AbortHandle {
         let shown = self.monitor.service.scheduler(self).shown();
         self.rt
             .spawn(stop_when_hidden(shown, stop.clone()))
@@ -241,7 +241,7 @@ impl App {
 
     /// Registers a run with its stop switch; refused while the section is
     /// off screen.
-    fn logs_start(self: &Arc<Self>) -> CmdResult<(u64, Arc<watch::Sender<bool>>)> {
+    pub(super) fn logs_start(self: &Arc<Self>) -> CmdResult<(u64, Arc<watch::Sender<bool>>)> {
         if !self.monitor.service.scheduler(self).is_visible() {
             return Err(CoreError::new(ErrorCode::Conflict, NOT_ON_SCREEN));
         }
@@ -258,7 +258,7 @@ impl App {
         Ok((id, stop))
     }
 
-    fn logs_end(&self, id: u64) {
+    pub(super) fn logs_end(&self, id: u64) {
         let state = &self.monitor.service.logs;
         state.runs.lock().unwrap().remove(&id);
     }
