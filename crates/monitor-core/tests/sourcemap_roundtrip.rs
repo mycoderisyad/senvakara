@@ -17,7 +17,7 @@ use std::sync::Arc;
 use senvakara_monitor_core::envelope::{normalize_event, Event};
 use senvakara_monitor_core::grouping::{group, Basis};
 use senvakara_monitor_core::sourcemap::{
-    debug_id_from_minified, symbolicate_event, DebugId, DebugImages, Outcome, SourceMap,
+    debug_id_from_minified, symbolicate_event, DebugId, DebugImages, MapStore, Outcome, SourceMap,
     SourceMapError,
 };
 use serde_json::{json, Value};
@@ -176,11 +176,13 @@ fn bundle_id() -> DebugId {
     debug_id_from_minified(fixture("cart.min.js").as_bytes()).unwrap()
 }
 
+/// The event and its images, which `normalize_event` reads in the same
+/// pass as everything else.
 fn event_of(payload: &[u8]) -> (Event, DebugImages) {
-    (
-        normalize_event(payload, None).unwrap(),
-        DebugImages::from_payload(payload),
-    )
+    let event = normalize_event(payload, None).unwrap();
+    assert_eq!(event.debug_images, DebugImages::from_payload(payload));
+    let images = event.debug_images.clone();
+    (event, images)
 }
 
 #[test]
@@ -199,7 +201,7 @@ fn a_minified_trace_shows_original_files_lines_and_source() {
         calls.set(calls.get() + 1);
         Ok((*asked == id).then(|| map.clone()))
     };
-    let result = symbolicate_event(&event, &images, &mut store);
+    let result = symbolicate_event(&event, &mut store);
     assert_eq!(calls.get(), 1, "one store call per debug id and event");
     let frames = &result.exceptions[0];
     let outcomes: Vec<Outcome> = frames.iter().map(|f| f.outcome).collect();
@@ -266,9 +268,9 @@ fn a_minified_trace_shows_original_files_lines_and_source() {
 #[test]
 fn an_event_without_a_map_still_shows_its_raw_frames() {
     let id = bundle_id();
-    let (event, images) = event_of(&payload(CHUNK, &id.to_string(), true));
+    let (event, _) = event_of(&payload(CHUNK, &id.to_string(), true));
     let mut empty = |_: &DebugId| -> Result<Option<Arc<SourceMap>>, SourceMapError> { Ok(None) };
-    let result = symbolicate_event(&event, &images, &mut empty);
+    let result = symbolicate_event(&event, &mut empty);
     let frames = &result.exceptions[0];
     assert_eq!(frames[0].outcome, Outcome::NoDebugId);
     assert!(frames[1..].iter().all(|f| f.outcome == Outcome::MapMissing));
@@ -281,11 +283,11 @@ fn an_event_without_a_map_still_shows_its_raw_frames() {
 
 #[test]
 fn a_broken_stored_map_is_reported_and_the_raw_frames_stay() {
-    let (event, images) = event_of(&payload(CHUNK, &bundle_id().to_string(), true));
+    let (event, _) = event_of(&payload(CHUNK, &bundle_id().to_string(), true));
     let mut broken = |_: &DebugId| -> Result<Option<Arc<SourceMap>>, SourceMapError> {
         Err(SourceMap::parse(b"{\"version\":3,\"sources\":[],\"mappings\":\"!\"}").unwrap_err())
     };
-    let result = symbolicate_event(&event, &images, &mut broken);
+    let result = symbolicate_event(&event, &mut broken);
     assert_eq!(
         result.exceptions[0][6].outcome,
         Outcome::MapMalformed(SourceMapError::BadVlq {
@@ -318,9 +320,9 @@ fn grouping_on_symbolicated_frames_survives_a_rebuild() {
     let mut raw = Vec::new();
     let mut symbolicated = Vec::new();
     for (chunk, id) in builds {
-        let (event, images) = event_of(&payload(chunk, id, false));
+        let (event, _) = event_of(&payload(chunk, id, false));
         raw.push(group(&event));
-        let result = symbolicate_event(&event, &images, &mut store);
+        let result = symbolicate_event(&event, &mut store);
         symbolicated.push(group(&result.for_grouping(&event)));
     }
     assert_ne!(raw[0].hash, raw[1].hash, "raw frames split on every build");
@@ -342,7 +344,7 @@ fn the_recorded_nextjs_events_name_a_debug_id_for_every_bundle_frame() {
         assert_eq!(images.images().len(), 2, "{name}");
         let mut empty =
             |_: &DebugId| -> Result<Option<Arc<SourceMap>>, SourceMapError> { Ok(None) };
-        let result = symbolicate_event(&event, &images, &mut empty);
+        let result = symbolicate_event(&event, &mut empty);
         for frame in &result.exceptions[0] {
             let bundled = frame
                 .raw
@@ -381,4 +383,72 @@ fn the_recorded_nextjs_events_name_a_debug_id_for_every_bundle_frame() {
         debug_id_from_minified(comment.as_bytes()).map(|id| id.to_string()),
         Some("5602dc8a-effa-ca86-af9b-9badcefb421a".to_owned())
     );
+}
+
+/// Finds maps by file only, as the hub does for a frame no image names,
+/// and records what it was asked.
+struct ByFile {
+    map: Arc<SourceMap>,
+    asked: Vec<String>,
+}
+
+impl MapStore for ByFile {
+    fn source_map(&mut self, _: &DebugId) -> Result<Option<Arc<SourceMap>>, SourceMapError> {
+        Ok(None)
+    }
+
+    fn source_map_for_file(
+        &mut self,
+        path: &str,
+    ) -> Result<Option<Arc<SourceMap>>, SourceMapError> {
+        self.asked.push(path.to_owned());
+        Ok((path == CHUNK).then(|| self.map.clone()))
+    }
+}
+
+#[test]
+fn a_frame_without_a_debug_id_is_found_by_its_file_and_stored_with_its_origin() {
+    let id = bundle_id();
+    let map = Arc::new(SourceMap::parse(&cart_map(&id.to_string())).unwrap());
+    let mut sent: Value = serde_json::from_slice(&payload(CHUNK, &id.to_string(), true)).unwrap();
+    sent.as_object_mut().unwrap().remove("debug_meta");
+    let mut event = normalize_event(&serde_json::to_vec(&sent).unwrap(), None).unwrap();
+    assert!(event.debug_images.is_empty());
+    let mut store = ByFile {
+        map,
+        asked: Vec::new(),
+    };
+    let result = symbolicate_event(&event, &mut store);
+    assert_eq!(store.asked, ["node:internal/process/task_queues", CHUNK]);
+    let frames = &result.exceptions[0];
+    assert_eq!(frames[0].outcome, Outcome::NoDebugId);
+    assert_eq!(frames[6].outcome, Outcome::Symbolicated);
+    assert_eq!(frames[6].debug_id, None);
+
+    result.apply_to(&mut event);
+    let stored: Event = serde_json::from_str(&serde_json::to_string(&event).unwrap()).unwrap();
+    assert_eq!(stored, event, "the original location survives storing");
+    let thrown = &stored.exceptions[0].frames[6];
+    let original = thrown.original.as_deref().unwrap();
+    assert_eq!(original.source.as_deref(), Some(SOURCES[1]));
+    assert_eq!((original.lineno, original.colno), (3, 5));
+    assert_eq!(
+        thrown.filename.as_deref(),
+        Some(CHUNK),
+        "the raw frame stays"
+    );
+    assert!(stored.exceptions[0].frames[0].original.is_none());
+}
+
+#[test]
+fn an_sdk_cannot_send_an_original_location_itself() {
+    let mut sent: Value =
+        serde_json::from_slice(&payload(CHUNK, &bundle_id().to_string(), true)).unwrap();
+    sent["exception"]["values"][0]["stacktrace"]["frames"][0]["original"] = json!({"source": "forged.js", "lineno": 1, "colno": 1, "in_app": true,
+               "pre_context": [], "post_context": []});
+    let event = normalize_event(&serde_json::to_vec(&sent).unwrap(), None).unwrap();
+    assert!(event.exceptions[0]
+        .frames
+        .iter()
+        .all(|frame| frame.original.is_none()));
 }
