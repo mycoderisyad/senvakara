@@ -49,7 +49,7 @@ pub(super) fn mute(
 
 /// Refuses a write whose secret does not match, or every write when the
 /// agent has no secret.
-fn authorize(ctx: &Context, auth: &WriteAuth) -> Result<(), ErrorReply> {
+pub(super) fn authorize(ctx: &Context, auth: &WriteAuth) -> Result<(), ErrorReply> {
     match &ctx.secret {
         Some(hash) if hash.matches(&auth.secret) => Ok(()),
         _ => Err(ErrorReply::new(

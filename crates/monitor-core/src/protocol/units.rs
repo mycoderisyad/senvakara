@@ -37,17 +37,20 @@ pub fn signal_scale(signal: Signal) -> u32 {
 /// model (yet).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Derived {
-    /// Lines of level error or fatal read in the sample interval that ends
-    /// at the point's time. A 1 min point's sum (mean times count) is the
-    /// count of that minute.
+    /// Lines of level error or fatal the agent counted in the sample
+    /// interval that starts at the point's time (it commits every few
+    /// seconds, so a line counts up to that much later than it was
+    /// written). A 1 min point's sum (mean times count) is the count of
+    /// that minute.
     LogErrors,
     /// Lines of level warning, as [`Derived::LogErrors`].
     LogWarnings,
-    /// Requests of an access log in the minute that ends at the point.
+    /// Requests of an access log, counted as [`Derived::LogErrors`].
     AccessRequests,
-    /// 5xx responses per 100 requests in that minute.
+    /// 5xx responses per 100 requests logged in the five minutes before
+    /// the point.
     AccessServerErrorPercent,
-    /// The slowest response time logged in that minute.
+    /// The slowest response time logged in those five minutes.
     AccessSlowestMs,
     /// Failed SSH logins in the five minutes up to the point.
     FailedLogins5m,

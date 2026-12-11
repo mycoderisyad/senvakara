@@ -19,6 +19,7 @@ mod binary;
 mod control;
 mod frame;
 mod handshake;
+mod logs;
 mod messages;
 mod secret;
 mod units;
@@ -33,6 +34,11 @@ pub use control::{
 };
 pub use frame::{Decoder, Frame, FrameError, Kind};
 pub use handshake::{answer_hello, negotiate, Hello, Mismatch, Older, VersionRange, Welcome};
+pub use logs::{
+    LogSource, LogsChunk, LogsRecent, LogsRecentParams, LogsSearchParams, SourceState,
+    SourceStatus, SourceTarget, SourcesGetAnswer, SourcesPutAnswer, SourcesPutParams,
+    DEFAULT_SEARCH_LINES, MAX_SEARCH_LINES, MAX_SOURCES, MAX_SOURCE_ID,
+};
 pub use messages::{
     from_payload, to_payload, AgentInfo, Event, EventsPage, EventsSinceParams, Point, Request,
     RequestError, Role, SeriesChunk, SeriesEntry, SeriesList, SeriesReadParams, StoreInfo, Tier,

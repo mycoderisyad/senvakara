@@ -14,9 +14,13 @@
 //! | `rules.get`    | none                 | RESPONSE [`RulesGetAnswer`]  |
 //! | `alerts.ack`   | [`AlertAckParams`]   | RESPONSE [`AlertChangeAnswer`] |
 //! | `alerts.mute`  | [`AlertMuteParams`]  | RESPONSE [`AlertChangeAnswer`] |
+//! | `sources.put`  | [`SourcesPutParams`] | RESPONSE [`SourcesPutAnswer`] |
+//! | `sources.get`  | none                 | RESPONSE [`SourcesGetAnswer`] |
+//! | `logs.search`  | [`LogsSearchParams`] | CHUNK [`LogsChunk`]s, END     |
+//! | `logs.recent`  | [`LogsRecentParams`] | RESPONSE [`LogsRecent`]       |
 //!
-//! `rules.put`, `alerts.ack` and `alerts.mute` are writes: their params
-//! carry the per-host secret (`auth`).
+//! `rules.put`, `alerts.ack`, `alerts.mute` and `sources.put` are writes:
+//! their params carry the per-host secret (`auth`).
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -24,7 +28,8 @@ use serde_json::{json, Value};
 
 use super::binary::PayloadError;
 use super::{
-    AlertAckParams, AlertMuteParams, ErrorCode, Frame, Kind, RulesPutParams, VersionRange,
+    AlertAckParams, AlertMuteParams, ErrorCode, Frame, Kind, LogsRecentParams, LogsSearchParams,
+    RulesPutParams, SourcesPutParams, VersionRange,
 };
 use crate::model::Unit;
 
@@ -42,6 +47,10 @@ pub enum Request {
     RulesGet,
     AlertAck(AlertAckParams),
     AlertMute(AlertMuteParams),
+    SourcesPut(SourcesPutParams),
+    SourcesGet,
+    LogsSearch(LogsSearchParams),
+    LogsRecent(LogsRecentParams),
 }
 
 /// A REQUEST payload that cannot be turned into a [`Request`].
@@ -83,18 +92,27 @@ impl Request {
             Request::RulesGet => "rules.get",
             Request::AlertAck(_) => "alerts.ack",
             Request::AlertMute(_) => "alerts.mute",
+            Request::SourcesPut(_) => "sources.put",
+            Request::SourcesGet => "sources.get",
+            Request::LogsSearch(_) => "logs.search",
+            Request::LogsRecent(_) => "logs.recent",
         }
     }
 
     /// The request as a REQUEST payload.
     pub fn to_json(&self) -> Vec<u8> {
         let params = match self {
-            Request::AgentInfo | Request::SeriesList | Request::RulesGet => json!({}),
+            Request::AgentInfo | Request::SeriesList | Request::RulesGet | Request::SourcesGet => {
+                json!({})
+            }
             Request::SeriesRead(params) => json!(params),
             Request::EventsSince(params) => json!(params),
             Request::RulesPut(params) => json!(params),
             Request::AlertAck(params) => json!(params),
             Request::AlertMute(params) => json!(params),
+            Request::SourcesPut(params) => json!(params),
+            Request::LogsSearch(params) => json!(params),
+            Request::LogsRecent(params) => json!(params),
         };
         json!({ "method": self.method(), "params": params })
             .to_string()
@@ -125,6 +143,10 @@ impl Request {
             "rules.get" => Ok(Request::RulesGet),
             "alerts.ack" => typed_params("alerts.ack", params).map(Request::AlertAck),
             "alerts.mute" => typed_params("alerts.mute", params).map(Request::AlertMute),
+            "sources.put" => typed_params("sources.put", params).map(Request::SourcesPut),
+            "sources.get" => Ok(Request::SourcesGet),
+            "logs.search" => typed_params("logs.search", params).map(Request::LogsSearch),
+            "logs.recent" => typed_params("logs.recent", params).map(Request::LogsRecent),
             _ => Err(RequestError::UnknownMethod(raw.method)),
         }
     }
@@ -369,6 +391,32 @@ mod tests {
                 limit: 10,
             }),
             Request::RulesGet,
+            Request::SourcesGet,
+            Request::LogsRecent(LogsRecentParams {
+                source: "web".into(),
+            }),
+            Request::LogsSearch(LogsSearchParams {
+                query: "level>=error".into(),
+                sources: vec!["web".into()],
+                from: 10,
+                to: 20,
+                max_lines: 50,
+            }),
+            Request::SourcesPut(SourcesPutParams {
+                auth: super::super::WriteAuth {
+                    secret: "ab".repeat(32),
+                },
+                version: 2,
+                sources: vec![super::super::LogSource {
+                    id: "web".into(),
+                    app: "shop".into(),
+                    component: "nginx".into(),
+                    target: super::super::SourceTarget::File {
+                        path: "/var/log/nginx/access.log".into(),
+                        access: true,
+                    },
+                }],
+            }),
             Request::AlertAck(AlertAckParams {
                 auth: super::super::WriteAuth {
                     secret: "ab".repeat(32),

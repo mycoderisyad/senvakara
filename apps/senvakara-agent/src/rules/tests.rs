@@ -1,14 +1,8 @@
 //! The rules on the host, alone and behind the protocol.
 
-use std::io::{pipe, PipeWriter, Read, Write};
-use std::sync::mpsc::{self, Receiver};
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
-
 use senvakara_monitor_core::protocol::{
-    from_payload, AlertAckParams, AlertChangeAnswer, AlertMuteParams, Decoder, ErrorCode,
-    ErrorReply, EventsPage, EventsSinceParams, Frame, Hello, Kind, Request, Role, RulesGetAnswer,
-    RulesPutParams, SecretHash, VersionRange, WriteAuth,
+    AlertAckParams, AlertChangeAnswer, AlertMuteParams, ErrorCode, EventsPage, EventsSinceParams,
+    Request, Role, RulesGetAnswer, RulesPutParams, SecretHash,
 };
 use senvakara_monitor_core::rules::{
     default_rules, Condition, KindKey, Origin, Rule, Scope, Severity, SignalName, Value,
@@ -17,12 +11,12 @@ use senvakara_monitor_core::rules::{
 use super::*;
 use crate::clock::{Clock, ManualClock};
 use crate::collector::{Collector, Observation, Sample, Scheduler};
-use crate::server::{serve_connection, Context, Outcome};
+use crate::server::peer::{auth, Desktop, SECRET};
+use crate::server::Context;
 use crate::store::StoreOptions;
 
 /// A whole minute.
 const T0: i64 = 1_800_000_000;
-const SECRET: &str = "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e";
 
 /// An agent without its socket: store, board, rules and a clock.
 struct Agent {
@@ -65,84 +59,6 @@ impl Agent {
         self.rules
             .board()
             .post(signal, subject, at * 1000, Value::Number(value));
-    }
-}
-
-/// The desktop's end of one connection.
-struct Desktop {
-    to_agent: PipeWriter,
-    frames: Receiver<Frame>,
-    agent: JoinHandle<Outcome>,
-}
-
-impl Desktop {
-    fn connect(ctx: Arc<Context>) -> Self {
-        let (agent_reads, to_agent) = pipe().unwrap();
-        let (mut from_agent, agent_writes) = pipe().unwrap();
-        let agent = thread::spawn(move || serve_connection(agent_reads, agent_writes, ctx));
-        let (sender, frames) = mpsc::channel();
-        thread::spawn(move || {
-            let mut decoder = Decoder::new();
-            let mut buf = [0u8; 4096];
-            while let Ok(read @ 1..) = from_agent.read(&mut buf) {
-                decoder.push(&buf[..read]);
-                while let Ok(Some(frame)) = decoder.next_frame() {
-                    if sender.send(frame).is_err() {
-                        return;
-                    }
-                }
-            }
-        });
-        let mut desktop = Self {
-            to_agent,
-            frames,
-            agent,
-        };
-        let hello = Hello {
-            accepts: VersionRange::new(1, 1),
-            client: "senvakara/test".into(),
-        };
-        desktop.send(&hello.to_frame());
-        assert_eq!(desktop.next().kind, Kind::Welcome);
-        desktop
-    }
-
-    fn send(&mut self, frame: &Frame) {
-        self.to_agent.write_all(&frame.encode().unwrap()).unwrap();
-    }
-
-    fn next(&self) -> Frame {
-        self.frames.recv_timeout(Duration::from_secs(20)).unwrap()
-    }
-
-    fn ask(&mut self, id: u32, request: &Request) -> Frame {
-        self.send(&request.to_frame(id));
-        let frame = self.next();
-        assert_eq!(frame.id, id);
-        frame
-    }
-
-    fn call<T: serde::de::DeserializeOwned>(&mut self, id: u32, request: &Request) -> T {
-        let frame = self.ask(id, request);
-        assert_eq!(frame.kind, Kind::Response, "{frame:?}");
-        from_payload(&frame.payload).unwrap()
-    }
-
-    fn refused(&mut self, id: u32, request: &Request) -> ErrorCode {
-        let frame = self.ask(id, request);
-        assert_eq!(frame.kind, Kind::Error, "{frame:?}");
-        ErrorReply::decode(&frame.payload).unwrap().code
-    }
-
-    fn leave(self) {
-        drop(self.to_agent);
-        assert_eq!(self.agent.join().unwrap(), Outcome::Closed);
-    }
-}
-
-fn auth(secret: &str) -> WriteAuth {
-    WriteAuth {
-        secret: secret.to_string(),
     }
 }
 
@@ -224,8 +140,8 @@ fn a_rule_fires_while_no_desktop_is_connected_and_its_event_is_read_once_later()
         rules: host_rules(),
     });
     let answer: RulesPutAnswer = desktop.call(1, &put);
-    // Disk and memory are fed here; SSH, ports and accounts come later.
-    assert_eq!((answer.rules, answer.unsupported.len()), (5, 3));
+    // Disk, memory and SSH logins are fed here; ports and accounts are not.
+    assert_eq!((answer.rules, answer.unsupported.len()), (5, 2));
     desktop.leave();
 
     let mut scheduler =

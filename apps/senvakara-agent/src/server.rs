@@ -10,6 +10,8 @@
 
 mod answer;
 mod connection;
+#[cfg(test)]
+pub(crate) mod peer;
 #[cfg(unix)]
 mod unix;
 
@@ -22,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use senvakara_monitor_core::protocol::{Role, SecretHash};
 
 use crate::clock::Clock;
+use crate::follow::Followers;
 use crate::rules::Rules;
 use crate::store::Store;
 
@@ -39,6 +42,8 @@ pub struct Context {
     pub secret: Option<SecretHash>,
     /// The rules of the collector role (MON-IMPL-37).
     pub rules: Option<Arc<Rules>>,
+    /// The log followers of the collector role (MON-IMPL-36).
+    pub follow: Option<Arc<Followers>>,
 }
 
 impl Context {
@@ -53,6 +58,7 @@ impl Context {
             agent_name: crate::agent_name(),
             secret: None,
             rules: None,
+            follow: None,
         }
     }
 
@@ -63,6 +69,11 @@ impl Context {
 
     pub fn with_rules(mut self, rules: Arc<Rules>) -> Self {
         self.rules = Some(rules);
+        self
+    }
+
+    pub fn with_follow(mut self, follow: Arc<Followers>) -> Self {
+        self.follow = Some(follow);
         self
     }
 }

@@ -16,6 +16,7 @@ pub mod clock;
 pub mod collect;
 pub mod collector;
 pub mod config;
+pub mod follow;
 pub mod query;
 pub mod rules;
 pub mod run;

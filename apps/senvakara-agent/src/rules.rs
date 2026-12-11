@@ -31,6 +31,7 @@ pub use board::{Board, MAX_OBSERVED};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
+use senvakara_monitor_core::access::SIGNAL_SERVER_ERROR_PERCENT;
 use senvakara_monitor_core::model::Signal;
 use senvakara_monitor_core::protocol::{
     HostRule, RuleStateEntry, RuleSummary, RulesGetAnswer, RulesPutAnswer, MAX_HOST_RULES,
@@ -39,6 +40,7 @@ use senvakara_monitor_core::protocol::{
 use senvakara_monitor_core::rules::{
     evaluate, RuleId, RuleState, SubjectId, Transition, TransitionKind, UnixMs,
 };
+use senvakara_monitor_core::security::SIGNAL_FAILED_LOGINS_5M;
 use serde_json::Value as Json;
 
 use crate::store::Store;
@@ -64,9 +66,17 @@ const MAX_RULE_ID: usize = 128;
 const SAVE_EVERY_MS: i64 = 5 * 60 * 1000;
 
 /// Whether this agent observes `signal`: the series signals of its
-/// collectors and the host signals of the default rules it can judge.
+/// collectors, the host signals of the default rules it can judge, and the
+/// gauges of its log followers (MON-IMPL-36).
 pub fn fed(signal: &str) -> bool {
-    Signal::parse(signal).is_some() || [MEMORY_PRESSURE, DISK_USED_PERCENT].contains(&signal)
+    Signal::parse(signal).is_some()
+        || [
+            MEMORY_PRESSURE,
+            DISK_USED_PERCENT,
+            SIGNAL_SERVER_ERROR_PERCENT,
+            SIGNAL_FAILED_LOGINS_5M,
+        ]
+        .contains(&signal)
 }
 
 /// Why a rule request was refused.
