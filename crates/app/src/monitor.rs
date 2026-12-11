@@ -11,7 +11,7 @@ use crate::logging;
 use crate::state::{db_err, to_core, CmdResult};
 use crate::App;
 // sysinfo is pinned to 0.38 because 0.39+ requires rustc 1.95 (toolchain here: 1.94).
-use senvakara_metrics::{derive, parse_linux, Metrics, Snapshot, LINUX_COMMAND};
+use senvakara_monitor_core::procfs::{derive, parse_linux, Metrics, Snapshot, LINUX_COMMAND};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

@@ -5315,7 +5315,7 @@ dependencies = [
  "senvakara-adapters-scrcpy",
  "senvakara-adapters-ssh",
  "senvakara-core",
- "senvakara-metrics",
+ "senvakara-monitor-core",
  "senvakara-secrets",
  "senvakara-storage",
  "senvakara-workflow",
@@ -5340,18 +5340,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "senvakara-metrics"
-version = "0.5.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
 name = "senvakara-monitor-core"
 version = "0.5.0"
 dependencies = [
  "senvakara-core",
- "senvakara-metrics",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

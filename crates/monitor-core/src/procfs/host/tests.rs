@@ -1,7 +1,8 @@
 //! The host metrics give the values the `senvakara-metrics` crate gave.
 //!
-//! Inputs: the sample of that crate's tests, and [`LINUX_COMMAND`] output
-//! assembled from the `/proc` files captured on Ubuntu 24.04 and Fedora 45
+//! Inputs: the sample of that crate's tests (its tests are kept below
+//! under their old names), and [`LINUX_COMMAND`] output assembled from the
+//! `/proc` files captured on Ubuntu 24.04 and Fedora 45
 //! (`tests/fixtures/proc/`). `df` and `nproc` were not run on those hosts,
 //! so their sections below are written by hand in the documented format.
 
@@ -63,66 +64,99 @@ const UBUNTU_LATER: &str = command_output!("ubuntu-24.04", ".later", df_ubuntu!(
 const FEDORA: &str = command_output!("fedora-45", "", df_fedora!());
 const FEDORA_LATER: &str = command_output!("fedora-45", ".later", df_fedora!());
 
-/// Every input, and every prefix of it cut every 7 bytes (fixtures are
-/// ASCII, so every cut is a character boundary).
-fn inputs() -> Vec<String> {
-    let mut all = Vec::new();
-    for text in [SAMPLE, UBUNTU, UBUNTU_LATER, FEDORA, FEDORA_LATER] {
-        for cut in (0..text.len()).step_by(7) {
-            all.push(text[..cut].to_string());
+/// What `senvakara-metrics` returned for the two captured hosts (its
+/// `parse_linux`, and `derive` over the two captures 5 s apart), recorded
+/// before that crate was removed. Commit 81f28fb4 compared both crates
+/// side by side over these inputs, every 7-byte prefix of them and odd
+/// text, and found them equal.
+#[test]
+fn the_captured_hosts_give_the_values_of_senvakara_metrics() {
+    let ubuntu = parse_linux(UBUNTU);
+    assert_eq!(
+        ubuntu,
+        Snapshot {
+            cpu_total: 735505,
+            cpu_idle: 716084,
+            cpu_count: 1,
+            mem_total: 1008181248,
+            mem_available: 615759872,
+            swap_total: 520089600,
+            swap_free: 501215232,
+            uptime_secs: 7372.49,
+            load1: 0.0,
+            net_rx: 221599170,
+            net_tx: 76816824,
+            disk_total: 25821052928,
+            disk_used: 4011012096,
         }
-        all.push(text.to_string());
-    }
-    for odd in [
-        "",
-        "@@DF",
-        "@@NPROC\nabc\n4\n\n",
-        "cpu \ncpu x y z\nMemTotal:\n lo:\n: 1 2 3 4 5 6 7 8 9\n",
-        "1 2 3 4/5 6\n0 0\n5 6\n",
-        "\r\n\r\ncpu  1 2 3 4 5\r\nMemTotal: 10 kB\r\n",
-    ] {
-        all.push(odd.to_string());
-    }
-    all
-}
-
-fn json<T: Serialize>(value: &T) -> serde_json::Value {
-    serde_json::to_value(value).unwrap()
+    );
+    assert_eq!(
+        derive(&parse_linux(UBUNTU_LATER), Some((&ubuntu, 5.0)), true),
+        Metrics {
+            cpu_percent: Some(0.7984031936127743),
+            cpu_count: 1,
+            mem_used: 392421376,
+            mem_total: 1008181248,
+            swap_used: 18874368,
+            swap_total: 520089600,
+            disk_used: 4011012096,
+            disk_total: 25821052928,
+            net_rx_per_sec: Some(43.2),
+            net_tx_per_sec: Some(4146.8),
+            uptime_secs: 7377.51,
+            load1: Some(0.0),
+        }
+    );
+    let fedora = parse_linux(FEDORA);
+    assert_eq!(
+        fedora,
+        Snapshot {
+            cpu_total: 36075515,
+            cpu_idle: 35675840,
+            cpu_count: 2,
+            mem_total: 7738777600,
+            mem_available: 6613766144,
+            swap_total: 7738486784,
+            swap_free: 7738486784,
+            uptime_secs: 180550.57,
+            load1: 0.0,
+            net_rx: 46014182,
+            net_tx: 62617837,
+            disk_total: 254356226048,
+            disk_used: 41178578944,
+        }
+    );
+    assert_eq!(
+        derive(&parse_linux(FEDORA_LATER), Some((&fedora, 5.0)), true),
+        Metrics {
+            cpu_percent: Some(1.5794669299111548),
+            cpu_count: 2,
+            mem_used: 1125011456,
+            mem_total: 7738777600,
+            swap_used: 0,
+            swap_total: 7738486784,
+            disk_used: 41178578944,
+            disk_total: 254356226048,
+            net_rx_per_sec: Some(280.8),
+            net_tx_per_sec: Some(5342.8),
+            uptime_secs: 180555.64,
+            load1: Some(0.0),
+        }
+    );
 }
 
 #[test]
-fn every_input_gives_what_senvakara_metrics_gave() {
-    for text in inputs() {
-        let old = senvakara_metrics::parse_linux(&text);
-        let new = parse_linux(&text);
-        assert_eq!(json(&old), json(&new), "parse of {text:?}");
-    }
-    let pairs = [
-        (SAMPLE, SAMPLE),
-        (UBUNTU, UBUNTU_LATER),
-        (FEDORA, FEDORA_LATER),
-        (UBUNTU_LATER, UBUNTU),
-    ];
-    for (a, b) in pairs {
-        let (old_a, old_b) = (
-            senvakara_metrics::parse_linux(a),
-            senvakara_metrics::parse_linux(b),
-        );
-        let (new_a, new_b) = (parse_linux(a), parse_linux(b));
-        for (secs, load) in [(5.0, true), (0.0, false), (0.001, true)] {
-            let old = senvakara_metrics::derive(&old_b, Some((&old_a, secs)), load);
-            let new = derive(&new_b, Some((&new_a, secs)), load);
-            if restarted(new_a.uptime_secs, new_b.uptime_secs) {
-                // The one intended change: no rates across a restart.
-                assert_eq!(new.cpu_percent, None);
-                assert_eq!(new.net_rx_per_sec, None);
-                continue;
-            }
-            assert_eq!(json(&old), json(&new), "derive with {secs} s");
-        }
-        let old = senvakara_metrics::derive(&old_b, None, true);
-        assert_eq!(json(&old), json(&derive(&new_b, None, true)));
-    }
+fn going_back_in_time_is_a_restart_and_gives_no_rates() {
+    let m = derive(
+        &parse_linux(UBUNTU),
+        Some((&parse_linux(UBUNTU_LATER), 5.0)),
+        true,
+    );
+    assert_eq!(
+        (m.cpu_percent, m.net_rx_per_sec, m.net_tx_per_sec),
+        (None, None, None)
+    );
+    assert_eq!(m.uptime_secs, 7372.49);
 }
 
 #[test]
@@ -204,26 +238,6 @@ fn a_restarted_host_gets_no_rates_even_when_counters_grew() {
     let m = derive(&after, Some((&before, 60.0)), true);
     assert_eq!((m.cpu_percent, m.net_rx_per_sec), (None, None));
     assert_eq!(m.uptime_secs, 30.0);
-}
-
-#[test]
-fn the_captured_hosts_read_as_expected() {
-    let ubuntu = parse_linux(UBUNTU);
-    assert_eq!(
-        ubuntu.cpu_total,
-        14439 + 764 + 4079 + 715182 + 902 + 32 + 107
-    );
-    assert_eq!(ubuntu.mem_total, 984552 * 1024);
-    assert_eq!(ubuntu.uptime_secs, 7372.49);
-    assert_eq!(ubuntu.net_rx, 221598666 + 252 + 126 + 126);
-    assert_eq!(ubuntu.cpu_count, 1);
-    let fedora = parse_linux(FEDORA);
-    assert_eq!(fedora.cpu_count, 2);
-    assert_eq!(fedora.net_tx, 60937449 + 1680388);
-    let m = derive(&parse_linux(FEDORA_LATER), Some((&fedora, 5.0)), true);
-    let cpu = m.cpu_percent.unwrap();
-    assert!((0.0..=100.0).contains(&cpu), "{cpu}");
-    assert!(m.net_rx_per_sec.unwrap() >= 0.0);
 }
 
 #[test]
