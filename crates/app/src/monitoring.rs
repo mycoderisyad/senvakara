@@ -62,7 +62,7 @@ pub use providers::{
 pub use scheduler::{Budget, MIN_INTERVAL};
 pub use security::{
     CertView, EventCount, HostSecurityView, PartView, SecurityScope, SecurityView, SummaryView,
-    CERT_NOT_BUILT,
+    CERT_NO_HOST,
 };
 pub use senvakara_monitor_core::cgroup::CgroupVersion;
 pub use senvakara_monitor_core::rules::{Condition, Rule, Severity};

@@ -141,6 +141,11 @@ pub struct CertView {
     pub component_id: String,
     pub endpoint: String,
     pub expiry: Option<CertExpiry>,
+    /// The certificate's not-after day, `YYYY-MM-DD` in UTC.
+    pub not_after: Option<String>,
+    /// The host the handshake was made from.
+    pub host_id: Option<String>,
+    /// Why there is no expiry; empty when there is one.
     pub reason: String,
 }
 

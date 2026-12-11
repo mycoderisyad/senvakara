@@ -152,32 +152,90 @@ async fn a_host_that_needs_a_password_is_skipped_and_never_prompted() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+const S_CLIENT: &str =
+    include_str!("../../../../monitor-core/tests/fixtures/security/s_client-shop.txt");
+
+fn endpoint(app: &App, app_id: &str, locator: &str, host_id: Option<&str>) {
+    let mut db = app.state.db.lock().unwrap();
+    db.add_components(&[senvakara_storage::ComponentSave {
+        app_id: app_id.to_string(),
+        name: "site".into(),
+        kind: "web_endpoint".into(),
+        host_id: host_id.map(str::to_string),
+        locator: locator.into(),
+        sources: vec!["agentless".into()],
+    }])
+    .unwrap();
+}
+
 #[tokio::test]
-async fn a_web_endpoint_says_why_its_certificate_is_not_read() {
+async fn a_web_endpoint_certificate_is_read_by_a_handshake_on_the_apps_host() {
     let dir = temp_dir();
-    let (app, _fake, host_id) = on_fake(&dir).await;
+    let (app, fake, host_id) = on_fake(&dir).await;
+    *app.monitor.service.security.nonce.lock().unwrap() = Some(NONCE.into());
     let (app_id, _) = add_component(&app, &host_id, "service.systemd", "ssh.service");
     app.monitoring_set_visible(false).unwrap();
     let scope = SecurityScope::App {
         app_id: app_id.clone(),
     };
-    let error = app.monitoring_security(scope).await.unwrap_err();
+    let error = app.monitoring_security(scope.clone()).await.unwrap_err();
     assert_eq!(error.message, crate::monitoring::logs::NOT_ON_SCREEN);
-    {
-        let mut db = app.state.db.lock().unwrap();
-        db.add_components(&[senvakara_storage::ComponentSave {
-            app_id: app_id.clone(),
-            name: "site".into(),
-            kind: "web_endpoint".into(),
-            host_id: None,
-            locator: "https://shop.example.com".into(),
-            sources: vec!["agentless".into()],
-        }])
+    app.monitoring_set_visible(true).unwrap();
+    endpoint(&app, &app_id, "https://shop.example.test/health", None);
+    endpoint(&app, &app_id, "http://plain.example.test", None);
+    answer(&fake, &combined());
+    fake.print_on("sv-cert", &S_CLIENT.replace("\r\n", "\n"));
+
+    let view = app.monitoring_security(scope).await.unwrap();
+    assert_eq!(view.certs.len(), 2);
+    let shop = view
+        .certs
+        .iter()
+        .find(|c| c.endpoint.starts_with("https://"))
         .unwrap();
-    }
-    let (_, certs) = targets(&app, &SecurityScope::App { app_id }).unwrap();
-    assert_eq!(certs.len(), 1);
-    assert_eq!(certs[0].reason, CERT_NOT_BUILT);
-    assert!(certs[0].expiry.is_none());
+    assert!(shop.expiry.is_some(), "{}", shop.reason);
+    assert_eq!(shop.not_after.as_deref(), Some("2030-06-15"));
+    assert_eq!(shop.host_id.as_deref(), Some(host_id.as_str()));
+    assert!(shop.reason.is_empty());
+    let commands = fake.commands_with("sv-cert");
+    assert_eq!(commands.len(), 1, "the http endpoint makes no handshake");
+    assert!(commands[0].contains("-servername shop.example.test"));
+    let plain = view
+        .certs
+        .iter()
+        .find(|c| c.endpoint.starts_with("http://"))
+        .unwrap();
+    assert!(plain.expiry.is_none());
+    assert!(
+        plain.reason.contains("not an https:// address"),
+        "{}",
+        plain.reason
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_host_without_openssl_or_an_app_without_a_host_says_why() {
+    let dir = temp_dir();
+    let (app, fake, host_id) = on_fake(&dir).await;
+    *app.monitor.service.security.nonce.lock().unwrap() = Some(NONCE.into());
+    let (app_id, _) = add_component(&app, &host_id, "service.systemd", "ssh.service");
+    endpoint(&app, &app_id, "https://shop.example.test", Some(&host_id));
+    answer(&fake, &combined());
+    fake.print_on("sv-cert", "@@SV-CERT notinstalled\n");
+    let view = app
+        .monitoring_security(SecurityScope::App { app_id })
+        .await
+        .unwrap();
+    assert!(view.certs[0].reason.starts_with("openssl is not installed"));
+
+    let lone = app.monitoring_add_app("Lone".into()).unwrap().id;
+    endpoint(&app, &lone, "https://shop.example.test", None);
+    let view = app
+        .monitoring_security(SecurityScope::App { app_id: lone })
+        .await
+        .unwrap();
+    assert!(view.hosts.is_empty());
+    assert_eq!(view.certs[0].reason, CERT_NO_HOST);
     let _ = std::fs::remove_dir_all(&dir);
 }

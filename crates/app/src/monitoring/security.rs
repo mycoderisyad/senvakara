@@ -12,9 +12,11 @@
 //!   cannot be read, so no entry counts twice.
 //! - The security posture is the one cached by `posture.rs`; it is not
 //!   run again here.
-//! - Certificate expiry is not built: nothing in the workspace reads an
-//!   X.509 certificate's not-after date (see [`CERT_NOT_BUILT`]).
+//! - Certificate expiry of an app's web endpoints comes from one TLS
+//!   handshake per endpoint made by `openssl s_client` on a host of the
+//!   app ([`certs`]); its not-after date is read on the desktop.
 
+mod certs;
 mod read;
 mod views;
 
@@ -28,17 +30,14 @@ use senvakara_core::{CoreError, ErrorCode};
 use senvakara_monitor_core::model::ComponentKind;
 use senvakara_monitor_core::security::{AccountSnapshot, KeySnapshot, ListenerSnapshot};
 
+pub use certs::CERT_NO_HOST;
 pub use views::{
     CertView, EventCount, HostSecurityView, PartView, SecurityScope, SecurityView, SummaryView,
 };
 
 use crate::state::{db_err, CmdResult};
 use crate::App;
-
-/// Why certificate expiry is not read.
-pub const CERT_NOT_BUILT: &str = "Not built: needs an X.509 reader (x509-cert or \
-     x509-parser), which is not in the workspace; rustls-webpki keeps a \
-     certificate's not-after date private";
+use certs::CertJob;
 
 /// The previous snapshots of a host in this desktop session.
 #[derive(Debug, Clone, Default)]
@@ -66,8 +65,9 @@ impl State {
     }
 }
 
-/// The hosts of `scope` and the web endpoints of an app.
-fn targets(app: &App, scope: &SecurityScope) -> CmdResult<(Vec<String>, Vec<CertView>)> {
+/// The hosts of `scope` and the web endpoints of an app, each with the
+/// host its certificate is read from: its own, else the app's first.
+fn targets(app: &App, scope: &SecurityScope) -> CmdResult<(Vec<String>, Vec<CertJob>)> {
     let db = app.state.db.lock().unwrap();
     match scope {
         SecurityScope::Host { host_id } => {
@@ -82,14 +82,14 @@ fn targets(app: &App, scope: &SecurityScope) -> CmdResult<(Vec<String>, Vec<Cert
                 .iter()
                 .filter_map(|c| c.host_id.clone())
                 .collect();
+            let first = hosts.first().cloned();
             let certs = components
                 .iter()
                 .filter(|c| ComponentKind::parse(&c.kind) == Some(ComponentKind::WebEndpoint))
-                .map(|c| CertView {
+                .map(|c| CertJob {
                     component_id: c.id.clone(),
                     endpoint: c.locator.clone(),
-                    expiry: None,
-                    reason: CERT_NOT_BUILT.to_string(),
+                    host_id: c.host_id.clone().or_else(|| first.clone()),
                 })
                 .collect();
             Ok((hosts.into_iter().collect(), certs))
@@ -105,7 +105,7 @@ impl App {
         self: &Arc<Self>,
         scope: SecurityScope,
     ) -> CmdResult<SecurityView> {
-        let (hosts, certs) = targets(self, &scope)?;
+        let (hosts, jobs) = targets(self, &scope)?;
         if hosts.len() > read::MAX_HOSTS {
             return Err(CoreError::new(
                 ErrorCode::InvalidInput,
@@ -124,6 +124,7 @@ impl App {
                     let posture = postures.iter().find(|p| p.host_id == host_id);
                     views.push(read::read_host(&app, &host_id, posture, cancel.clone()).await);
                 }
+                let certs = certs::read_all(&app, jobs, cancel).await;
                 Ok(SecurityView {
                     hosts: views,
                     certs,
