@@ -6,7 +6,8 @@
 use senvakara_monitor_core::logline::Position;
 use senvakara_monitor_core::logline::{FileClock, LineReader, Origin, Stream, Timestamp};
 use senvakara_monitor_core::logquery::{
-    container_command, file_command, journal_command, render_remote, JournalSelector, TimeRange,
+    container_command, container_follow_command, file_command, file_follow_command,
+    journal_command, journal_follow_command, render_remote, JournalSelector, TimeRange,
     FILE_BLOCK_BYTES,
 };
 
@@ -131,6 +132,60 @@ pub(super) fn search_plan(
     }
 }
 
+/// The endless read of `spec` for a tail: journald from now or after
+/// `cursor`, `docker logs --follow` from `since`, `tail -F` of a file.
+pub(super) fn follow_plan(
+    spec: &SourceSpec,
+    since: Timestamp,
+    cursor: Option<&str>,
+) -> Result<Planned, String> {
+    let base = Planned {
+        script: String::new(),
+        args: Vec::new(),
+        program: Program::Journal,
+        comm: "journalctl",
+        file_start: 0,
+        discard: 0,
+        file_end: None,
+    };
+    let (command, args, program, comm) = if let Some(selector) = selector(spec) {
+        let command = journal_follow_command(&selector, cursor).map_err(|e| e.to_string())?;
+        (
+            command,
+            vec!["journal".to_string()],
+            Program::Journal,
+            "journalctl",
+        )
+    } else {
+        match spec {
+            SourceSpec::Docker { container } => {
+                let command =
+                    container_follow_command(container, since).map_err(|e| e.to_string())?;
+                (command, vec!["docker".into()], Program::Docker, "docker")
+            }
+            SourceSpec::File { path } => {
+                check_path(path)?;
+                let command = file_follow_command(path).map_err(|e| e.to_string())?;
+                (
+                    command,
+                    vec!["file".into(), path.clone()],
+                    Program::File,
+                    "tail",
+                )
+            }
+            _ => return Err("no reader for this source".into()),
+        }
+    };
+    let rendered = render_remote(&command).map_err(|e| e.to_string())?;
+    Ok(Planned {
+        script: with_exec(&rendered),
+        args,
+        program,
+        comm,
+        ..base
+    })
+}
+
 /// The reader of `spec`'s lines once the control lines are in. A file
 /// window starts where the host said and, past the start of the file,
 /// inside a line.
@@ -202,6 +257,11 @@ mod tests {
             (plan.file_start, plan.discard, plan.file_end),
             (904, 904, Some(5000))
         );
+        let follow = follow_plan(&file, range().start, None).unwrap();
+        assert!(follow
+            .script
+            .ends_with("exec tail -n 0 -F '/var/log/it'\\''s here.log'\n"));
+        assert_eq!(follow.comm, "tail");
     }
 
     #[test]
@@ -225,6 +285,7 @@ mod tests {
                 search_plan(spec, range(), 10, 4096, None).is_err(),
                 "{spec:?}"
             );
+            assert!(follow_plan(spec, range().start, None).is_err(), "{spec:?}");
         }
     }
 }

@@ -230,6 +230,43 @@ fn a_container_id_selects_by_the_full_id_only() {
 }
 
 #[test]
+fn follow_commands_are_programs_with_checked_words() {
+    let unit = JournalSelector::Unit("nginx.service".into());
+    let now = journal_follow_command(&unit, None).unwrap();
+    assert_eq!(now.program, "journalctl");
+    assert!(now.args.contains(&"--follow".to_string()));
+    assert!(now.args.contains(&"--lines=0".to_string()));
+    let resumed = journal_follow_command(&unit, Some("s=6f1c;i=1a2b")).unwrap();
+    assert!(resumed
+        .args
+        .contains(&"--after-cursor=s=6f1c;i=1a2b".to_string()));
+    assert!(!resumed.args.iter().any(|a| a.starts_with("--lines")));
+    assert_eq!(
+        journal_follow_command(&unit, Some("s=1$(id)")),
+        Err(CommandError::BadCursor)
+    );
+    let since = range().start;
+    let docker = container_follow_command("app-web-1", since).unwrap();
+    assert_eq!(
+        render_remote(&docker).unwrap(),
+        "docker logs --timestamps --follow --since=2026-12-11T10:00:00.000000000Z -- app-web-1"
+    );
+    let file = file_follow_command("/var/log/app's log").unwrap();
+    assert_eq!(
+        render_remote(&file).unwrap(),
+        r"tail -n 0 -F '/var/log/app'\''s log'"
+    );
+    for attack in ATTACKS {
+        assert!(container_follow_command(attack, since).is_err(), "{attack}");
+        assert!(journal_follow_command(&JournalSelector::Unit(attack.into()), None).is_err());
+        let path = format!("/var/log/{attack}");
+        let line = render_remote(&file_follow_command(&path).unwrap()).unwrap();
+        assert_eq!(shell_words(&line).unwrap()[4], path);
+    }
+    assert_eq!(file_follow_command("relative"), Err(CommandError::BadPath));
+}
+
+#[test]
 fn a_journald_driver_container_is_a_field_match() {
     let container = JournalSelector::Container("app-cache-1".into());
     let command = journal_command(&container, range(), 10, None).unwrap();

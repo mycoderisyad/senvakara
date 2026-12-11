@@ -14,6 +14,7 @@ mod reader;
 mod remote;
 mod search;
 mod sources;
+mod tail;
 mod views;
 
 #[cfg(test)]
@@ -30,9 +31,11 @@ use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
 pub use search::{SEARCH_LINE_CAP, SOURCE_TIMEOUT};
+pub use tail::TAIL_STOP_BOUND;
 pub use views::{
-    Cut, HistogramView, LogRunId, LogScope, LogSearch, LogSourceView, NamedFile, NotReadable,
-    QueryProblem, Resume, ResumeFrom, SearchEvent, SourceOutcome, SourceSpec,
+    Cut, HistogramView, LogRunId, LogScope, LogSearch, LogSourceView, LogTail, NamedFile,
+    NotReadable, QueryProblem, Resume, ResumeFrom, SearchEvent, SourceOutcome, SourceSpec,
+    TailEvent, TailState,
 };
 
 use crate::sink::Sink;
@@ -185,8 +188,41 @@ impl App {
         Ok(LogRunId(id))
     }
 
-    /// Stops a search. Its last event follows once every remote reader is
-    /// ended.
+    /// Starts a live tail of `tail.scope` until
+    /// [`App::monitoring_logs_stop`] or the section leaves the screen;
+    /// `TailEvent::Ended` is the last event.
+    pub fn monitoring_logs_tail(
+        self: &Arc<Self>,
+        tail: LogTail,
+        sink: Sink<TailEvent>,
+    ) -> CmdResult<LogRunId> {
+        let query = match tail.query.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(text) => {
+                Some(Arc::new(parse(text).map_err(|e| {
+                    refused(format!("The query does not parse: {e}"))
+                })?))
+            }
+        };
+        let items = sources::wanted(self, &tail.scope, &tail.named_files)?;
+        let (id, stop) = self.logs_start()?;
+        let (app, watcher) = (self.clone(), self.watch_hidden(&stop));
+        let job = tail::Job {
+            app: self.clone(),
+            query,
+            stop,
+            sink,
+        };
+        self.rt.spawn(async move {
+            tail::run(job, items).await;
+            watcher.abort();
+            app.logs_end(id);
+        });
+        Ok(LogRunId(id))
+    }
+
+    /// Stops a search or tail. Its last event follows once every remote
+    /// reader is ended (at most [`tail::TAIL_STOP_BOUND`] for a tail).
     pub fn monitoring_logs_stop(self: &Arc<Self>, id: LogRunId) -> CmdResult<()> {
         let runs = self.monitor.service.logs.runs.lock().unwrap();
         if let Some(stop) = runs.get(&id.0) {

@@ -122,6 +122,80 @@ pub fn journal_command(
     })
 }
 
+/// `journalctl --follow` for one selector: new entries as JSON from now,
+/// or every entry after `after_cursor`, until the process is stopped. For
+/// the live tail; nothing bounds it but the caller's stop.
+pub fn journal_follow_command(
+    selector: &JournalSelector,
+    after_cursor: Option<&str>,
+) -> Result<SourceCommand, CommandError> {
+    let mut args = vec![
+        "--no-pager".to_string(),
+        "--quiet".to_string(),
+        "--output=json".to_string(),
+        format!("--output-fields={JOURNAL_FIELDS}"),
+        "--follow".to_string(),
+    ];
+    match after_cursor {
+        Some(cursor) if valid_cursor(cursor) => args.push(format!("--after-cursor={cursor}")),
+        Some(_) => return Err(CommandError::BadCursor),
+        None => args.push("--lines=0".to_string()),
+    }
+    push_selector(&mut args, selector)?;
+    Ok(SourceCommand {
+        program: "journalctl".to_string(),
+        args,
+        discard_prefix: 0,
+    })
+}
+
+/// `docker logs --timestamps --follow` of one container from `since` on,
+/// until the container stops or the process is stopped. For the live tail.
+pub fn container_follow_command(
+    name: &str,
+    since: super::Timestamp,
+) -> Result<SourceCommand, CommandError> {
+    if !valid_container_name(name) {
+        return Err(CommandError::BadContainer(name.to_string()));
+    }
+    Ok(SourceCommand {
+        program: "docker".to_string(),
+        args: vec![
+            "logs".to_string(),
+            "--timestamps".to_string(),
+            "--follow".to_string(),
+            format!("--since={}", since.to_rfc3339()),
+            "--".to_string(),
+            name.to_string(),
+        ],
+        discard_prefix: 0,
+    })
+}
+
+/// `tail -n 0 -F <path>`: lines appended to a file from now on, following
+/// the name through a rotation, until the process is stopped. `-F` is in
+/// GNU and BusyBox tail. For the live tail.
+pub fn file_follow_command(path: &str) -> Result<SourceCommand, CommandError> {
+    check_path(path)?;
+    Ok(SourceCommand {
+        program: "tail".to_string(),
+        args: vec![
+            "-n".to_string(),
+            "0".to_string(),
+            "-F".to_string(),
+            path.to_string(),
+        ],
+        discard_prefix: 0,
+    })
+}
+
+fn check_path(path: &str) -> Result<(), CommandError> {
+    if !path.starts_with('/') || path.len() > MAX_PATH_BYTES || path.contains('\0') {
+        return Err(CommandError::BadPath);
+    }
+    Ok(())
+}
+
 fn push_selector(args: &mut Vec<String>, selector: &JournalSelector) -> Result<(), CommandError> {
     match selector {
         JournalSelector::Unit(unit) if valid_unit_name(unit) => {

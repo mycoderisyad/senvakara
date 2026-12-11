@@ -118,6 +118,16 @@ impl<T: Clone + Send + 'static> Collect<T> {
             .expect("the run ended in time");
         self.events.lock().unwrap().clone()
     }
+
+    pub async fn until(&self, test: impl Fn(&[T]) -> bool) {
+        for _ in 0..400 {
+            if test(&self.events.lock().unwrap()) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the awaited event did not come");
+    }
 }
 
 fn search_of(scope: LogScope, query: &str) -> LogSearch {
@@ -393,3 +403,5 @@ async fn nothing_is_read_while_the_section_is_off_screen() {
     assert!(fake.seen.lock().unwrap().commands.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+mod tail;

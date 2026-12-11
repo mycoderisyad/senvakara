@@ -262,6 +262,55 @@ pub enum SearchEvent {
     },
 }
 
-/// A running search.
+/// A live tail of `scope` (MON-IMPL-18).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LogTail {
+    pub scope: LogScope,
+    /// Optional query; the desktop may also filter itself.
+    pub query: Option<String>,
+    pub named_files: Vec<NamedFile>,
+}
+
+/// What a tail sends until it ends; `Ended` is always last.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum TailEvent {
+    Source {
+        host_id: String,
+        key: String,
+        label: String,
+        state: TailState,
+    },
+    Lines {
+        lines: Vec<LogLine>,
+    },
+    /// Lines that did not fit the queue and were dropped.
+    Dropped {
+        count: u64,
+    },
+    Ended {
+        /// Every remote reader was confirmed ended.
+        all_closed: bool,
+    },
+}
+
+/// The state of one followed source.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "state")]
+pub enum TailState {
+    Following,
+    /// The reader ended (a restarted container); it is followed again in
+    /// `after_ms`.
+    Reattaching {
+        after_ms: u64,
+    },
+    NotReadable {
+        not_readable: NotReadable,
+        reason: String,
+    },
+    Stopped,
+}
+
+/// A running search or tail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LogRunId(pub u64);
