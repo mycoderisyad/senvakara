@@ -7,26 +7,31 @@
 
 use senvakara_app::monitoring::ComponentRecord;
 
+use super::wording::has_resource_use;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Tab {
     #[default]
     Overview,
+    Metrics,
 }
 
 /// Every tab that is built, in the order of the strip.
-const ALL: [Tab; 1] = [Tab::Overview];
+const ALL: [Tab; 2] = [Tab::Overview, Tab::Metrics];
 
 impl Tab {
     /// The id the view switches on (`Monitoring.tab`).
     pub(super) fn id(self) -> &'static str {
         match self {
             Tab::Overview => "overview",
+            Tab::Metrics => "metrics",
         }
     }
 
     pub(super) fn label(self) -> &'static str {
         match self {
             Tab::Overview => "Overview",
+            Tab::Metrics => "Metrics",
         }
     }
 
@@ -35,9 +40,13 @@ impl Tab {
     }
 
     /// Whether an app with these components has something to show on the tab.
-    fn has_source(self, _components: &[&ComponentRecord]) -> bool {
+    fn has_source(self, components: &[&ComponentRecord]) -> bool {
         match self {
             Tab::Overview => true,
+            // Charts need a service on a host: its live values come over SSH.
+            Tab::Metrics => components
+                .iter()
+                .any(|component| component.host_id.is_some() && has_resource_use(&component.kind)),
         }
     }
 }
@@ -74,9 +83,16 @@ mod tests {
     }
 
     #[test]
-    fn a_component_brings_no_tab_whose_feature_is_not_built() {
+    fn metrics_appears_with_the_first_service_on_a_host() {
         let unit = component("service.systemd", Some("h1"));
-        assert_eq!(available(&[&unit]), [Tab::Overview]);
+        assert_eq!(available(&[&unit]), [Tab::Overview, Tab::Metrics]);
+    }
+
+    #[test]
+    fn a_site_or_a_hosted_component_brings_no_metrics_tab() {
+        let site = component("web_server_site", Some("h1"));
+        let hosted = component("provider_deployment", None);
+        assert_eq!(available(&[&site, &hosted]), [Tab::Overview]);
     }
 
     #[test]

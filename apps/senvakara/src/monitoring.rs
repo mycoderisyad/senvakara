@@ -1,11 +1,12 @@
 //! The Monitoring section (plan phase 13, `docs/MONITORING.md` section 3): every app with its
-//! state, the All apps table, the hosts they run on, and one app with its Overview tab
-//! (MON-IMPL-15).
+//! state, the All apps table, the hosts they run on, and one app with its Overview and Metrics
+//! tabs (MON-IMPL-15, MON-IMPL-21).
 //!
 //! Values are read only while the section is on screen: entering it tells the backend's
 //! scheduler so and starts a watch, leaving it (another section, a session tab in front, the
 //! app quitting) stops both, so no exec stays running on a host. The scheduler is the only
-//! timer that reads hosts. What the watch delivers is kept in memory for the last 60 minutes (`ring`) and dropped when the
+//! timer that reads hosts; the section's own timer only moves the charts with the clock. What
+//! the watch delivers is kept in memory for the last 60 minutes (`ring`) and dropped when the
 //! section closes; nothing is written to disk.
 //!
 //! Threads: a watch's sink runs on a backend thread and only queues the event; the UI thread
@@ -20,6 +21,7 @@ pub(crate) mod chart;
 mod apps;
 mod hosts;
 mod live;
+mod metrics;
 mod names;
 mod overview;
 mod ring;
@@ -116,6 +118,9 @@ pub(crate) struct State {
     host_watches: RefCell<Vec<WatchId>>,
     naming: RefCell<Naming>,
     scan: scan::Flow,
+    charts: metrics::Charts,
+    /// Moves the charts with the clock; runs only while the Metrics tab is on screen.
+    clock: slint::Timer,
     app_model: Rc<VecModel<MonApp>>,
     column_model: Rc<VecModel<MonColumn>>,
     row_model: Rc<VecModel<MonAppRow>>,

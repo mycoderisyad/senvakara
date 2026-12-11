@@ -26,9 +26,12 @@ pub(super) enum Signal {
     /// Bytes.
     Memory,
     Pids,
+    /// Bytes per second.
+    DiskRead,
+    DiskWrite,
 }
 
-const SIGNALS: usize = 3;
+const SIGNALS: usize = 5;
 
 impl Signal {
     fn index(self) -> usize {
@@ -36,6 +39,8 @@ impl Signal {
             Signal::Cpu => 0,
             Signal::Memory => 1,
             Signal::Pids => 2,
+            Signal::DiskRead => 3,
+            Signal::DiskWrite => 4,
         }
     }
 }
@@ -60,6 +65,8 @@ impl Sample {
                 value(latest.cpu_percent),
                 value(latest.memory_bytes.map(|bytes| bytes as f64)),
                 value(latest.pids.map(|pids| pids as f64)),
+                value(latest.read_bytes_per_sec),
+                value(latest.write_bytes_per_sec),
             ],
         }
     }
@@ -143,6 +150,14 @@ impl Rings {
         self.by_key.get(key).and_then(VecDeque::back)
     }
 
+    /// The moment of the oldest sample among `keys`: how far back their charts can go.
+    pub(super) fn oldest_ms<'a>(&self, keys: impl IntoIterator<Item = &'a str>) -> Option<i64> {
+        keys.into_iter()
+            .filter_map(|key| self.by_key.get(key)?.front())
+            .map(|sample| sample.at_ms)
+            .min()
+    }
+
     /// Drop the rings whose key `keep` does not want (a component or an app that was removed).
     pub(super) fn retain(&mut self, keep: impl Fn(&str) -> bool) {
         self.by_key.retain(|key, _| keep(key));
@@ -190,6 +205,7 @@ mod tests {
             rings.push("c1", sample(index, index as f64));
         }
         assert_eq!(rings.len("c1"), MAX_SAMPLES);
+        assert_eq!(rings.oldest_ms(["c1"]), Some(50));
         assert_eq!(
             rings.newest("c1").and_then(|s| s.value(Signal::Cpu)),
             Some(MAX_SAMPLES as f64 + 49.0)
@@ -203,6 +219,7 @@ mod tests {
         rings.push("c1", sample(5_000, 2.0));
         rings.push("c1", sample(LIVE_WINDOW_MS + 4_000, 3.0));
         assert_eq!(rings.len("c1"), 2);
+        assert_eq!(rings.oldest_ms(["c1"]), Some(5_000));
     }
 
     #[test]
@@ -212,6 +229,7 @@ mod tests {
         rings.push(&app_key("a1"), sample(1, 1.0));
         rings.clear();
         assert_eq!(rings.len("c1"), 0);
+        assert_eq!(rings.oldest_ms(["c1", "app:a1"]), None);
         assert!(rings.series("c1", Signal::Cpu, "web", 0).points.is_empty());
     }
 
@@ -227,6 +245,10 @@ mod tests {
         assert_eq!(cpu.points[1], (6_000, 12.5));
         let memory = rings.series("c1", Signal::Memory, "web", 0);
         assert_eq!(memory.points, [(1_000, 100.0), (6_000, 200.0)]);
+        let read = rings.series("c1", Signal::DiskRead, "Read", 0);
+        assert_eq!(read.points[1], (6_000, 1024.0));
+        let write = rings.series("c1", Signal::DiskWrite, "Write", 1);
+        assert!(write.points.iter().all(|(_, value)| value.is_nan()));
         assert_eq!(rings.series("c1", Signal::Pids, "web", 0).points[0].1, 4.0);
     }
 
@@ -258,6 +280,7 @@ mod tests {
         assert_eq!(total.value(Signal::Cpu), Some(10.0));
         assert_eq!(total.value(Signal::Memory), Some(150.0));
         assert_eq!(total.value(Signal::Pids), Some(8.0));
+        assert_eq!(total.value(Signal::DiskWrite), None);
         let nothing = Sample::total(7, []);
         assert_eq!(nothing.value(Signal::Cpu), None);
     }

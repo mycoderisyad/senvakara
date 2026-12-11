@@ -239,6 +239,7 @@ impl App {
                 view.set_page("app".into());
             }
         }
+        self.monitoring_charts_sync();
     }
 
     fn monitoring_show(self: &Rc<Self>, page: Page, cursor: i32) {

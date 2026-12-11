@@ -1,9 +1,11 @@
-// The view model of the Monitoring section (MON-IMPL-15; MONITORING.md section 3).
+// The view model of the Monitoring section (MON-IMPL-15, MON-IMPL-21; MONITORING.md section 3).
 // Rust decides every word, number, order and state (`src/monitoring`); the views only draw these
 // and forward what the user did. Text that came from a host is plain text, cut in Rust.
 
 import { Meter } from "../../data.slint";
+import { ChartView } from "../../components/monitoring/chart.slint";
 import { StatView } from "../../components/monitoring/stat.slint";
+import { TimeRangeView } from "../../components/monitoring/time-range.slint";
 
 // One app in the list on the left.
 export struct MonApp {
@@ -163,6 +165,30 @@ export global Monitoring {
     in property <[MonComponent]> components;
     callback add-components();
     callback remove-component(id: string);
+
+    // Metrics.
+    in property <[ChartView]> charts;
+    in property <TimeRangeView> range;
+    // What the charts hold and what they do not ("The last 60 minutes ... History needs the
+    // agent.").
+    in property <string> metrics-note;
+    // The components that have charts; the charts on screen are those of one of them.
+    in property <[string]> metric-components;
+    in property <int> metric-component;
+    callback metric-pick(index: int);
+    callback chart-resized(id: int, width: length, height: length);
+    callback chart-hovered(id: int, x: length);
+    callback chart-hover-ended(id: int);
+    callback chart-zoomed(id: int, from-x: length, to-x: length);
+    callback chart-series-toggled(id: int, index: int);
+    callback chart-panned(direction: int);
+    callback chart-zoom-stepped(direction: int);
+    callback range-preset(seconds: int);
+    callback range-absolute(from: string, to: string);
+    callback range-live();
+    callback range-stepped(direction: int);
+    callback range-refresh-toggled(on: bool);
+    callback range-refresh-picked(index: int);
 
     // The dialog over the page: "" | "name" | "scan".
     in property <string> dialog;

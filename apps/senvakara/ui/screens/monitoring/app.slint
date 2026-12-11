@@ -6,6 +6,7 @@ import { Theme } from "../../theme.slint";
 import { Button, Segmented, StatusMark } from "../../components/widgets.slint";
 import { Monitoring } from "model.slint";
 import { OverviewTab } from "overview.slint";
+import { MetricsTab } from "metrics.slint";
 
 export component AppPage inherits VerticalLayout {
     HorizontalLayout {
@@ -68,4 +69,6 @@ export component AppPage inherits VerticalLayout {
     }
 
     if Monitoring.tab == "overview": OverviewTab { }
+
+    if Monitoring.tab == "metrics": MetricsTab { }
 }

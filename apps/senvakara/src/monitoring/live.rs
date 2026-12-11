@@ -189,6 +189,7 @@ impl App {
             // A minimised window pauses the reads; the live window is kept and shows the gap.
             let _ = self.backend.monitoring_set_visible(visible);
         }
+        self.monitoring_clock_sync();
     }
 
     fn monitoring_opened(self: &Rc<Self>) {
@@ -214,6 +215,7 @@ impl App {
         }
         self.monitoring_unwatch_hosts();
         self.mon.live.borrow_mut().clear();
+        self.monitoring_charts_drop();
         self.monitoring_dialog_close();
     }
 
@@ -223,6 +225,7 @@ impl App {
             self.monitoring_closed();
         }
         self.mon.visible.set(false);
+        self.mon.clock.stop();
         let _ = self.backend.monitoring_set_visible(false);
     }
 

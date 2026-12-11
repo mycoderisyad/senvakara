@@ -47,5 +47,41 @@ impl App {
         wire!(on_scan_toggle, |app, index, ticked| app
             .monitoring_scan_toggle(index, ticked));
         wire!(on_scan_confirm, |app| app.monitoring_scan_confirm());
+
+        // The charts: everything goes to their group, which owns the range.
+        wire!(on_metric_pick, |app, index| app
+            .monitoring_metric_pick(index));
+        wire!(on_chart_resized, |app, id, width, height| app
+            .monitoring_with_charts(
+                |charts| charts.resized(id, width, height)
+            ));
+        wire!(on_chart_hovered, |app, id, x| app
+            .monitoring_with_charts(|charts| charts.hover(id, x)));
+        wire!(on_chart_hover_ended, |app, id| app
+            .monitoring_with_charts(|charts| charts.hover_end(id)));
+        wire!(on_chart_zoomed, |app, id, from_x, to_x| app
+            .monitoring_with_charts(
+                |charts| charts.zoom_drag(id, from_x, to_x)
+            ));
+        wire!(on_chart_series_toggled, |app, id, index| app
+            .monitoring_with_charts(
+                |charts| charts.toggle_series(id, index)
+            ));
+        wire!(on_chart_panned, |app, direction| app
+            .monitoring_with_charts(|charts| charts.pan_step(direction)));
+        wire!(on_chart_zoom_stepped, |app, direction| app
+            .monitoring_with_charts(|charts| charts.zoom_step(direction)));
+        wire!(on_range_preset, |app, seconds| app
+            .monitoring_with_charts(|charts| charts.preset(seconds)));
+        wire!(on_range_absolute, |app, from, to| app
+            .monitoring_with_charts(|charts| charts.absolute(&from, &to)));
+        wire!(on_range_live, |app| app
+            .monitoring_with_charts(|charts| charts.back_to_live()));
+        wire!(on_range_stepped, |app, direction| app
+            .monitoring_with_charts(|charts| charts.pan_step(direction)));
+        wire!(on_range_refresh_toggled, |app, on| app
+            .monitoring_range_refresh(Some(on), None));
+        wire!(on_range_refresh_picked, |app, index| app
+            .monitoring_range_refresh(None, Some(index)));
     }
 }
