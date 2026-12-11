@@ -207,8 +207,14 @@ fn beyond_the_workers_and_the_queue_a_connection_gets_503() {
         intake_queue: 0,
         ..HubConfig::default()
     });
-    // A first request proves the worker is up and waiting.
-    assert_eq!(status_of(&get(on.address, "/")), 404);
+    // A first request proves the worker is up and waiting. With no queue
+    // a connection that comes before the worker waits in `recv` gets 503,
+    // which a loaded machine shows: ask again until the worker answers.
+    let until = Instant::now() + Duration::from_secs(5);
+    while status_of(&get(on.address, "/")) != 404 {
+        assert!(Instant::now() < until, "the worker never answered");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     std::thread::sleep(Duration::from_millis(50));
     let mut holder = TcpStream::connect(on.address).unwrap();
     holder.write_all(b"GET /hb/").unwrap();
