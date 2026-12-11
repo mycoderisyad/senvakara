@@ -39,6 +39,8 @@ pub(crate) const IDLE_PING: Duration = Duration::from_secs(15);
 pub(crate) const PING_GRACE: Duration = Duration::from_secs(10);
 /// Longest a stream may go without a frame.
 pub(crate) const STREAM_IDLE: Duration = Duration::from_secs(45);
+/// Longest the END after a CANCEL may take, whatever still comes before it.
+pub(crate) const CANCEL_GRACE: Duration = Duration::from_secs(5);
 /// Bytes of a non-agent answer kept for the reason sentence.
 pub(crate) const SAID_BYTES: usize = 512;
 
@@ -369,7 +371,8 @@ impl AgentClient {
     /// Sends a streamed `request` and hands each CHUNK, read as `T`, to
     /// `on_chunk` until END; returns the END. `on_chunk` returning false,
     /// or `cancel` turning true, sends CANCEL; a cancel then ends in
-    /// [`AgentError::Cancelled`].
+    /// [`AgentError::Cancelled`] at the END or [`CANCEL_GRACE`] later, so
+    /// an agent that streams on after a CANCEL holds nobody.
     pub(crate) async fn stream<T: DeserializeOwned>(
         &self,
         request: &Request,
@@ -379,12 +382,17 @@ impl AgentClient {
         let (tx, mut rx) = mpsc::channel(32);
         let id = self.send(request, Waiter::Stream(tx)).await?;
         let mut stopped: Option<AgentError> = None;
+        let mut stop_by: Option<Instant> = None;
         loop {
+            let wait = stop_by.map_or(STREAM_IDLE, |at| {
+                at.saturating_duration_since(Instant::now())
+            });
             let item = tokio::select! {
-                item = tokio::time::timeout(STREAM_IDLE, rx.recv()) => item,
+                item = tokio::time::timeout(wait, rx.recv()) => item,
                 changed = cancel.changed(), if stopped.is_none() => {
                     if changed.is_err() || *cancel.borrow() {
                         stopped = Some(AgentError::Cancelled);
+                        stop_by = Some(Instant::now() + CANCEL_GRACE);
                         let _ = self.out.send(encoded(cancel_frame(id))).await;
                     }
                     continue;
@@ -406,6 +414,7 @@ impl AgentClient {
                         Ok(chunk) => on_chunk(chunk),
                         Err(e) => {
                             stopped = Some(AgentError::BadAnswer(e.to_string()));
+                            stop_by = Some(Instant::now() + CANCEL_GRACE);
                             false
                         }
                     };
@@ -437,7 +446,7 @@ async fn drain_to_end(rx: &mut mpsc::Receiver<Item>) {
             }
         }
     };
-    let _ = tokio::time::timeout(Duration::from_secs(5), wait).await;
+    let _ = tokio::time::timeout(CANCEL_GRACE, wait).await;
 }
 
 /// A control frame as bytes; control frames always fit.
