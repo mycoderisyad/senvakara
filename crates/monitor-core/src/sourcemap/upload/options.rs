@@ -1,9 +1,11 @@
 //! The answer to `GET .../chunk-upload/`: where and how to upload chunks.
 //!
-//! The Sentry API reference says the answer gives "the URL and limits to use
-//! when uploading file chunks, such as the chunk size, the number of chunks
-//! per request, and the supported compression", and leaves its schema
-//! empty. The field names below are the ones the tools are known to read;
+//! The Sentry API reference ("Retrieve Chunk Upload Options", read on
+//! 2026-12-11) says the answer gives the URL and limits for uploading file
+//! chunks, such as the chunk size, the number of chunks per request and the
+//! supported compression, and leaves its schema empty; "Upload File Chunks"
+//! names `chunksPerRequest` and says chunks go to the URL of the options.
+//! The other field names below are the ones the tools are known to read;
 //! not confirmed by the documentation (see the module docs of `upload`).
 
 use serde::{Deserialize, Serialize};
@@ -77,7 +79,7 @@ mod tests {
         let options =
             ChunkUploadOptions::for_hub("https://hub.example/api/0/organizations/o/chunk-upload/");
         let json: serde_json::Value = serde_json::from_str(&options.to_json()).unwrap();
-        assert_eq!(json["chunkSize"], 8 * 1024 * 1024);
+        assert_eq!(json["chunkSize"], 2 * 1024 * 1024);
         assert_eq!(json["chunksPerRequest"], 4);
         assert_eq!(json["hashAlgorithm"], "sha1");
         assert_eq!(json["compression"], serde_json::json!([]));
