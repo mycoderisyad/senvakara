@@ -17,6 +17,7 @@
 //!   internal lock is held, and they must not call back into `App`
 //!   synchronously.
 
+pub mod agentbin;
 pub mod android;
 pub mod android_tools;
 mod api;
