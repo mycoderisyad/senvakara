@@ -1,0 +1,3 @@
+Dec 11 10:00:00 web-01 sshd[1234]: Accepted publickey for alice from 192.0.2.10 port 52144 ssh2: ED25519 SHA256:AAAAexamplefingerprint
+Dec 11 10:00:01 web-01 sshd[1235]: error: kex_exchange_identification: Connection closed by remote host
+Dec  1 09:00:00 web-01 sudo:    alice : PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/true
