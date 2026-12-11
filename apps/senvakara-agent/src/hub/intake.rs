@@ -4,7 +4,10 @@
 //!
 //! - `/hb/<token>`: heartbeat pings (`hub_uptime`, MON-IMPL-44);
 //! - `/api/<project>/envelope/`: error envelopes from Sentry SDKs
-//!   (`hub_errors`, MON-IMPL-46).
+//!   (`hub_errors`, MON-IMPL-46);
+//! - `/api/0/organizations/<org>/chunk-upload/` and
+//!   `.../artifactbundle/assemble/`: source map uploads of the bundler
+//!   plugins (`hub_errors`, MON-IMPL-50).
 //!
 //! Blocking, no framework: one accept thread hands each connection to a
 //! fixed pool of workers (`intake_workers`, 2) through a bounded queue
@@ -15,12 +18,15 @@
 //!
 //! Memory: each worker holds an 8 KiB read buffer, at most `max_body + 1`
 //! bytes of body (512 KiB) and the decoded envelope (at most 1 MiB,
-//! `events::limits`), so two workers stay under 4 MiB. The rate limiters
-//! track at most 4,096 addresses and 4,096 keys each.
+//! `events::limits`), so two workers stay under 4 MiB for events. An
+//! upload request holds up to 8 MiB of chunks, and an assembly the bundle
+//! (32 MiB) and one map at a time (32 MiB) with its parse. The rate
+//! limiters track at most 4,096 addresses and 4,096 keys each.
 
 mod beat;
 mod events;
 mod http;
+mod upload;
 
 use std::io::{BufReader, Read};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -78,6 +84,8 @@ pub(crate) struct Intake {
     tokens: Mutex<TokenTable>,
     /// Rate state of `/api/`: per address and per project key.
     event_rate: Mutex<RateLimiter>,
+    /// Rate state of source map uploads, per address.
+    upload_rate: Mutex<RateLimiter>,
     limits: Limits,
     /// The project keys and the key generation they were read at.
     keys: Mutex<(Option<u64>, Vec<ProjectKey>)>,
@@ -93,6 +101,7 @@ impl Intake {
             beat_rate: Mutex::new(RateLimiter::new()),
             tokens: Mutex::new(TokenTable::default()),
             event_rate: Mutex::new(RateLimiter::new()),
+            upload_rate: Mutex::new(RateLimiter::new()),
             limits: events::limits(),
             keys: Mutex::new((None, Vec::new())),
             started: Instant::now(),
@@ -266,6 +275,8 @@ fn route(
     let path = request.path();
     let found = if path.starts_with("/hb/") && hub.has(Role::HubUptime) {
         beat::answer(intake, request, client, reader, out)
+    } else if upload::is_upload_path(path) && hub.has(Role::HubErrors) {
+        upload::answer(intake, request, client, reader, out)
     } else if path.starts_with("/api/") && hub.has(Role::HubErrors) {
         events::answer(intake, request, client, reader, out)
     } else {

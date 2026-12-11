@@ -1,5 +1,6 @@
 //! The hub roles of the agent (MONITORING.md §5.2 and §7, ADR-044,
-//! ADR-047): uptime checks (`hub_uptime`) and error intake (`hub_errors`).
+//! ADR-047): uptime checks (`hub_uptime`) and error intake (`hub_errors`)
+//! with source maps (`sourcemaps.rs`, MON-IMPL-50).
 //!
 //! The hub is the same binary with roles switched on in its configuration.
 //! Its data lives in its own SQLite file, `hub.db` beside the metrics
@@ -17,6 +18,7 @@ mod config;
 mod errors;
 mod heartbeat;
 mod intake;
+mod sourcemaps;
 mod store;
 mod uptime;
 
@@ -32,6 +34,7 @@ use senvakara_monitor_core::protocol::{CheckSpec, Role, SecretHash};
 use serde_json::Value;
 
 use checks::Net;
+use sourcemaps::MapCache;
 use store::HubStore;
 
 /// The hub's file inside the data directory.
@@ -108,6 +111,8 @@ pub struct Hub {
     last_judged_ms: AtomicI64,
     /// Moves on with every change of the project keys.
     keys_generation: AtomicU64,
+    /// Source maps parsed recently, for symbolication.
+    map_cache: Mutex<MapCache>,
 }
 
 impl Hub {
@@ -157,6 +162,7 @@ impl Hub {
             last_maintained_ms: AtomicI64::new(i64::MIN),
             last_judged_ms: AtomicI64::new(i64::MIN),
             keys_generation: AtomicU64::new(0),
+            map_cache: Mutex::new(MapCache::default()),
         }
     }
 

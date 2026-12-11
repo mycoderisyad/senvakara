@@ -77,6 +77,15 @@ pub fn answer(
         HubRequest::IssuesSetState(params) => hub
             .set_issue_state(params.issue_id, params.action)
             .and_then(|row| response(id, &row)),
+        HubRequest::SourceMapsToken(params) => hub
+            .issue_upload_token(params.project_id)
+            .and_then(|token| response(id, &token)),
+        HubRequest::SourceMapsList(query) => hub
+            .source_maps(query.project_id, query.release.as_deref())
+            .and_then(|list| response(id, &list)),
+        HubRequest::SourceMapsDelete(params) => hub
+            .delete_source_maps(params.project_id, &params.release)
+            .and_then(|list| response(id, &list)),
     };
     Ok(last.unwrap_or_else(|reply| reply.to_frame(id)))
 }
@@ -132,7 +141,10 @@ fn role_of(request: &HubRequest) -> Option<Role> {
         | HubRequest::IssuesList(_)
         | HubRequest::IssuesGet(_)
         | HubRequest::EventsGet(_)
-        | HubRequest::IssuesSetState(_) => Some(Role::HubErrors),
+        | HubRequest::IssuesSetState(_)
+        | HubRequest::SourceMapsToken(_)
+        | HubRequest::SourceMapsList(_)
+        | HubRequest::SourceMapsDelete(_) => Some(Role::HubErrors),
         HubRequest::Signals => None,
     }
 }

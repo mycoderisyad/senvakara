@@ -32,6 +32,10 @@ webpki-roots = "1"
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 # SHA-256 of heartbeat tokens; already in monitor-core. MIT OR Apache-2.0.
 sha2 = "0.11"
+# Artifact bundles of source map uploads are zips (MON-IMPL-50). MIT, pure
+# Rust; no default features, only `deflate-flate2`, whose flate2 inflates
+# with the miniz_oxide backend monitor-core already builds. Needs rustc 1.89.
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Unprivileged ICMP echo (`SOCK_DGRAM`, `IPPROTO_ICMP`) for ping checks,

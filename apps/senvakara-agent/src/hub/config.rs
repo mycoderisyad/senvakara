@@ -9,7 +9,8 @@
 //!   "intake_workers": 2,
 //!   "intake_queue": 16,
 //!   "intake_trust_forwarded_for": false,
-//!   "errors_project_quota_mb": 64
+//!   "errors_project_quota_mb": 64,
+//!   "sourcemaps_cap_mb": 64
 //! }
 //! ```
 
@@ -37,6 +38,9 @@ pub struct HubConfig {
     pub trust_forwarded_for: bool,
     /// Bytes of stored events per error project.
     pub project_quota_bytes: u64,
+    /// Bytes of stored source maps, all projects together; past it the
+    /// oldest release goes first (MON-IMPL-50).
+    pub sourcemaps_cap_bytes: u64,
 }
 
 impl Default for HubConfig {
@@ -49,6 +53,7 @@ impl Default for HubConfig {
             intake_queue: 16,
             trust_forwarded_for: false,
             project_quota_bytes: 64 * MIB,
+            sourcemaps_cap_bytes: 64 * MIB,
         }
     }
 }
@@ -69,6 +74,7 @@ impl HubConfig {
             intake_queue: number(map, "intake_queue", 16, 0, 256)? as usize,
             trust_forwarded_for: flag(map, "intake_trust_forwarded_for", false)?,
             project_quota_bytes: number(map, "errors_project_quota_mb", 64, 1, 4096)? * MIB,
+            sourcemaps_cap_bytes: number(map, "sourcemaps_cap_mb", 64, 32, 4096)? * MIB,
         })
     }
 }
@@ -131,6 +137,7 @@ mod tests {
                 json!({"errors_project_quota_mb": -1}),
                 "errors_project_quota_mb",
             ),
+            (json!({"sourcemaps_cap_mb": 8}), "sourcemaps_cap_mb"),
         ] {
             assert_eq!(parse(value).unwrap_err().key, key);
         }

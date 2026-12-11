@@ -2,8 +2,11 @@
 //! storing accepted events, issue states, and the `errors.*` signals.
 //!
 //! Every accepted event goes through `scrub::scrub_event` before anything
-//! else, then `grouping::group`, then `Issue::open` or `Issue::record`;
-//! only the scrubbed event is ever stored. A new issue and a regression
+//! else, then symbolication with the project's source maps
+//! (`sourcemaps.rs`), then `grouping::group` on the original frames where
+//! they were found, then `Issue::open` or `Issue::record`; only the
+//! scrubbed event, with the original location beside each raw frame, is
+//! ever stored. A new issue and a regression
 //! are appended to the agent's event log as `hub.issue.new` and
 //! `hub.issue.regression`. Public keys are never logged.
 
@@ -19,6 +22,7 @@ use senvakara_monitor_core::protocol::{
     DsnParts, ErrorCode, ErrorReply, IssueAction, IssueRow, ProjectList, MAX_KEYS, MAX_PROJECTS,
 };
 use senvakara_monitor_core::scrub::scrub_event;
+use senvakara_monitor_core::sourcemap::DebugImages;
 use serde_json::json;
 
 use super::store::NewEvent;
@@ -64,7 +68,10 @@ fn not_found(what: &str) -> ErrorReply {
 /// removed to get there, in the order they go.
 pub(crate) fn fit(event: &mut Event) -> (String, Vec<String>) {
     type Step = (&'static str, fn(&mut Event));
-    const STEPS: [Step; 6] = [
+    const STEPS: [Step; 7] = [
+        ("debug_meta", |event| {
+            event.debug_images = DebugImages::default()
+        }),
         ("breadcrumbs", |event| event.breadcrumbs.clear()),
         ("extra", |event| event.extra.clear()),
         ("contexts", |event| event.contexts.clear()),
@@ -200,7 +207,15 @@ impl Hub {
             return;
         };
         scrub_event(&mut event);
-        let grouping = group(&event);
+        // A missing or broken map leaves the frames as sent.
+        let grouping = match self.symbolicate(project_id, &event) {
+            Some(symbolicated) => {
+                let grouping = group(&symbolicated.for_grouping(&event));
+                symbolicated.apply_to(&mut event);
+                grouping
+            }
+            None => group(&event),
+        };
         let (body, trimmed) = fit(&mut event);
         let new = NewEvent {
             project_id,
