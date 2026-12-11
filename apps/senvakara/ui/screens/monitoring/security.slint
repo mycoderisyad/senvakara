@@ -50,8 +50,9 @@ component SecRow inherits Rectangle {
     }
 }
 
-// One list of a host under its title, with what the list leaves out or why it is empty.
-component SecSection inherits Rectangle {
+// One list of a host under its title, with what the list leaves out or why it is empty. The
+// Deploys tab draws its lists with it too.
+export component SecSection inherits Rectangle {
     in property <MonSecSection> view;
 
     height: body.preferred-height;

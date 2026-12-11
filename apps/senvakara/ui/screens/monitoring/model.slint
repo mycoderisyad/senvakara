@@ -7,6 +7,10 @@ import { MonBarList } from "../../components/monitoring/bar-list.slint";
 import { ChartView } from "../../components/monitoring/chart.slint";
 import { StatView } from "../../components/monitoring/stat.slint";
 import { TimeRangeView } from "../../components/monitoring/time-range.slint";
+import { MonConnection, MonDiscover, MonDeploy } from "provider-model.slint";
+import { MonAlert, MonAlertEvent, MonRule, MonRemovedRule } from "alert-model.slint";
+
+export { MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule }
 
 // One app in the list on the left.
 export struct MonApp {
@@ -184,11 +188,11 @@ export struct MonSecHost {
 export global Monitoring {
     // The list on the left.
     in property <[MonApp]> apps;
-    // What the right-hand side shows: "all" | "hosts" | "app".
+    // What the right-hand side shows: "all" | "hosts" | "connections" | "app".
     in property <string> page: "all";
     // The open app's id ("" on the other pages).
     in property <string> current;
-    // The row the keyboard is on: 0 All apps, 1 Hosts, then the apps.
+    // The row the keyboard is on: 0 All apps, 1 Hosts, 2 Connections, then the apps.
     in property <int> cursor;
     // "3 apps on 2 hosts  ·  read every 5 s"
     in property <string> summary;
@@ -197,6 +201,11 @@ export global Monitoring {
 
     callback open-all();
     callback open-hosts();
+    callback open-connections();
+    // Open an app at its Alerts tab (a click on the count of its open alerts).
+    callback open-alerts(id: string);
+    // Alerts nobody has looked at yet, over every app; the badge of the section.
+    in property <int> unread-total;
     callback open-app(id: string);
     // Up (-1) and Down (1) in the list, then Enter.
     callback list-step(delta: int);
@@ -343,7 +352,126 @@ export global Monitoring {
     in property <bool> sec-reading;
     callback sec-read();
 
-    // The dialog over the page: "" | "name" | "scan".
+    // Connections (MON-IMPL-23). A token is typed into `conn-token` only; Rust takes it out of
+    // this model with the check and never hands it back.
+    in property <[MonConnection]> connections;
+    // Why the list could not be read; "" when it was.
+    in property <string> conn-status;
+    callback conn-add();
+    callback conn-recheck(id: string);
+    callback conn-reconnect(id: string);
+    callback conn-remove(id: string);
+    in property <string> conn-title;
+    // The dialog replaces the token of a connection: its provider, name and scope are fixed.
+    in property <bool> conn-reconnecting;
+    in property <[string]> conn-providers;
+    in property <int> conn-provider;
+    callback conn-provider-picked(index: int);
+    // Where the token is made, what to tick there, what the scope takes, a limit to know.
+    in property <string> conn-where;
+    in property <[string]> conn-ticks;
+    in property <string> conn-scope-hint;
+    in property <string> conn-note;
+    in-out property <string> conn-name;
+    in-out property <string> conn-scope;
+    in-out property <string> conn-token;
+    // What is wrong with the form or the save; "" when nothing is.
+    in property <string> conn-problem;
+    // What the provider said about the token, and how: "" | "ok" | "warning" | "refused".
+    in property <string> conn-check;
+    in property <string> conn-check-tone;
+    // "edit" | "checking" | "checked" | "saving"
+    in property <string> conn-phase: "edit";
+    callback conn-check-token(scope: string, token: string);
+    // The scope or the token changed: an earlier check no longer counts.
+    callback conn-edited();
+    callback conn-save(name: string);
+
+    // The provider path of "Add components" (MON-IMPL-27).
+    // "host" | "provider": which of the two dialogs to show.
+    callback add-source-picked(id: string);
+    // "GitHub account", then every connection.
+    in property <[string]> prov-sources;
+    in property <int> prov-source;
+    callback prov-source-picked(index: int);
+    // "pick" | "busy" | "done"
+    in property <string> prov-state: "pick";
+    in property <string> prov-error;
+    // Why the source lists nothing ("Not available: ..."); "" when it listed.
+    in property <string> prov-gap;
+    in property <[MonDiscover]> prov-items;
+    in property <int> prov-picked;
+    in property <bool> prov-adding;
+    callback prov-find();
+    callback prov-toggle(index: int, ticked: bool);
+    callback prov-confirm();
+
+    // The Deploys tab (MON-IMPL-27): read when the tab opens and on "Read again".
+    in property <[MonDeploy]> deploys;
+    // The components whose deployments could not be read, each with its reason.
+    in property <MonSecSection> deploy-gaps;
+    in property <string> deploy-status;
+    in property <bool> deploy-failed;
+    in property <bool> deploy-reading;
+    callback deploy-read();
+    callback deploy-log(index: int);
+    // The provider components of the app; the details below are those of one of them.
+    in property <[string]> deploy-components;
+    in property <int> deploy-component;
+    callback deploy-component-picked(index: int);
+    // Health, domains and security alerts of that component; a part that is missing says why.
+    in property <[MonSecSection]> deploy-sections;
+    // Its requests over the last 24 hours, where the provider counts them.
+    in property <[ChartView]> deploy-charts;
+    in property <string> deploy-traffic-note;
+    in property <string> deploy-detail-status;
+    in property <bool> deploy-detail-reading;
+    // The build log of one deployment, in the dialog "build-log".
+    in property <string> build-log-title;
+    in property <string> build-log-status;
+    in property <[MonLogLine]> build-log-lines;
+
+    // The Alerts tab (MON-IMPL-29, MON-IMPL-30).
+    // "inbox" | "rules"
+    in property <string> alert-view: "inbox";
+    callback alert-view-picked(id: string);
+    // The provider rules are being checked ("Check now").
+    in property <bool> alert-checking;
+    callback alert-check();
+    in property <[MonAlert]> alerts;
+    // Why the inbox or the rules could not be read; "" when they were.
+    in property <string> alert-status;
+    // What the last action could not do ("needs the errors hub"); "" when it worked.
+    in property <string> alert-notice;
+    // The entry whose actions and history are shown, or "".
+    in property <string> alert-open;
+    callback alert-toggle(id: string);
+    in property <[MonAlertEvent]> alert-events;
+    in property <string> alert-events-note;
+    // "1 hour", "8 hours", ...: how long a mute lasts.
+    in property <[string]> mute-choices;
+    callback alert-acknowledge(id: string);
+    callback alert-mute(id: string, choice: int);
+    callback alert-unmute(id: string);
+    callback alert-jump(id: string);
+    in property <[MonRule]> rules;
+    // The rule whose editor is shown, or "".
+    in property <string> rule-open;
+    callback rule-toggle(id: string);
+    in-out property <string> rule-threshold;
+    in-out property <string> rule-hold;
+    // Why the edit cannot be saved; "" when it can.
+    in property <string> rule-problem;
+    callback rule-enable(id: string, on: bool);
+    callback rule-save(id: string, threshold: string, hold: string);
+    callback rule-mute(id: string, choice: int);
+    callback rule-unmute(id: string);
+    callback rule-remove(id: string);
+    callback rule-reset(id: string);
+    in property <[MonRemovedRule]> removed-rules;
+    callback rule-restore(id: string);
+
+    // The dialog over the page: "" | "name" | "scan" | "provider" | "connection" | "build-log".
     in property <string> dialog;
     callback dialog-close();
 

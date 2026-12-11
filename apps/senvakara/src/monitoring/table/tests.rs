@@ -28,10 +28,10 @@ fn names(rows: &[AppRow]) -> Vec<&str> {
 fn rows() -> Vec<AppRow> {
     const GIB: u64 = 1 << 30;
     vec![
-        AppRow::of(&summary("blog", Some(3.5), Some(4 * GIB)), Status::Fine),
-        AppRow::of(&summary("shop", Some(182.0), Some(GIB)), Status::Problem),
-        AppRow::of(&summary("landing", None, None), Status::Unknown),
-        AppRow::of(&summary("api", Some(41.2), Some(2 * GIB)), Status::Fine),
+        AppRow::of(&summary("blog", Some(3.5), Some(4 * GIB)), Status::Fine, 0),
+        AppRow::of(&summary("shop", Some(182.0), Some(GIB)), Status::Problem, 0),
+        AppRow::of(&summary("landing", None, None), Status::Unknown, 0),
+        AppRow::of(&summary("api", Some(41.2), Some(2 * GIB)), Status::Fine, 0),
     ]
 }
 
@@ -91,6 +91,7 @@ fn a_measured_app_shows_its_numbers_as_the_hosts_tools_write_them() {
     let row = AppRow::of(
         &summary("shop", Some(182.04), Some(1_610_612_736)),
         Status::Fine,
+        0,
     );
     let cpu = &row.cells[1];
     assert_eq!((cpu.text.as_str(), cpu.value), ("182.0 %", Some(182.04)));
@@ -102,9 +103,10 @@ fn a_measured_app_shows_its_numbers_as_the_hosts_tools_write_them() {
 fn an_app_with_no_data_says_why_and_shows_no_number() {
     let mut hosted = summary("landing", None, None);
     hosted.reason = Some("No component on a host to measure".into());
-    let row = AppRow::of(&hosted, Status::Unknown);
+    let row = AppRow::of(&hosted, Status::Unknown, 0);
     assert_eq!(row.note, "No component on a host to measure.");
-    for cell in &row.cells {
+    // Open alerts are counted from the inbox, so that cell has a value; the rest have none.
+    for cell in &row.cells[1..] {
         assert_eq!(cell.text, "Not available");
         assert_eq!(cell.value, None);
     }
@@ -124,7 +126,7 @@ fn every_reason_of_the_backend_reaches_the_row() {
     ] {
         let mut one = summary("shop", None, Some(10));
         one.reason = Some(reason.into());
-        let row = AppRow::of(&one, Status::Unknown);
+        let row = AppRow::of(&one, Status::Unknown, 0);
         assert_eq!(row.note, format!("{reason}."));
     }
 }
@@ -133,13 +135,13 @@ fn every_reason_of_the_backend_reaches_the_row() {
 fn an_approximate_sum_is_marked_as_one() {
     let mut one = summary("worker", Some(5.0), Some(10));
     one.approximate = true;
-    let row = AppRow::of(&one, Status::Fine);
+    let row = AppRow::of(&one, Status::Fine, 0);
     assert!(row.note.contains("approximate"), "{}", row.note);
 }
 
 #[test]
-fn the_columns_of_later_tasks_say_what_they_wait_for() {
-    let row = AppRow::of(&summary("shop", Some(1.0), Some(1)), Status::Fine);
+fn open_alerts_are_counted_and_the_columns_of_later_tasks_say_what_they_wait_for() {
+    let row = AppRow::of(&summary("shop", Some(1.0), Some(1)), Status::Fine, 2);
     let reason = |column: Column| {
         let index = COLUMNS[2..]
             .iter()
@@ -147,7 +149,12 @@ fn the_columns_of_later_tasks_say_what_they_wait_for() {
             .expect("a cell column");
         row.cells[index].reason.as_str()
     };
-    assert_eq!(reason(Column::Alerts), "needs alert rules");
+    assert_eq!(reason(Column::Alerts), "");
+    assert_eq!(
+        (row.cells[0].text.as_str(), row.cells[0].value),
+        ("2", Some(2.0)),
+        "open alerts are a count, and sort as one"
+    );
     assert_eq!(reason(Column::Requests), "needs access logs");
     assert_eq!(reason(Column::ErrorRate), "needs access logs");
     assert_eq!(reason(Column::Slowest), "needs access logs");

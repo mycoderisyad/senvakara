@@ -21,6 +21,9 @@ use super::tabs::{available, Tab};
 use super::wording::{count, plain, NAME_CAP};
 use super::{sync_rows, Naming, Page};
 
+/// The row of the app list the first app is on: All apps, Hosts and Connections come before.
+const FIRST_APP_ROW: i32 = 3;
+
 /// What one reload reads.
 struct Loaded {
     apps: Vec<AppSummary>,
@@ -165,8 +168,7 @@ impl App {
                     name: plain(&app.app.name, NAME_CAP).into(),
                     tone: status.tone().into(),
                     status: status.word().into(),
-                    // Alerts do not exist yet: no number is shown rather than a made-up one.
-                    alerts: 0,
+                    alerts: self.monitoring_alert_counts(&app.app.id).open as i32,
                 })
                 .collect();
             sync_rows(&self.mon.app_model, list);
@@ -175,7 +177,9 @@ impl App {
             let mut rows: Vec<AppRow> = apps
                 .iter()
                 .zip(&statuses)
-                .map(|(app, status)| AppRow::of(app, *status))
+                .map(|(app, status)| {
+                    AppRow::of(app, *status, self.monitoring_alert_counts(&app.app.id).open)
+                })
                 .collect();
             sort_rows(&mut rows, column, direction);
             let rows: Vec<MonAppRow> = rows.iter().map(row_view).collect();
@@ -215,6 +219,10 @@ impl App {
                 view.set_current("".into());
                 view.set_page("hosts".into());
             }
+            Page::Connections => {
+                view.set_current("".into());
+                view.set_page("connections".into());
+            }
             Page::App(id) => {
                 let tabs = {
                     let components = self.mon.components.borrow();
@@ -243,6 +251,8 @@ impl App {
         self.monitoring_logs_sync();
         self.monitoring_access_sync();
         self.monitoring_security_sync();
+        self.monitoring_deploys_sync();
+        self.monitoring_alerts_sync();
     }
 
     fn monitoring_show(self: &Rc<Self>, page: Page, cursor: i32) {
@@ -268,6 +278,11 @@ impl App {
         self.monitoring_show(Page::Hosts, 1);
     }
 
+    pub(super) fn monitoring_open_connections(self: &Rc<Self>) {
+        self.monitoring_show(Page::Connections, 2);
+        self.monitoring_connections_reload();
+    }
+
     pub(super) fn monitoring_open_app(self: &Rc<Self>, id: &str) {
         let place = self
             .mon
@@ -276,13 +291,13 @@ impl App {
             .iter()
             .position(|app| app.app.id == id);
         if let Some(place) = place {
-            self.monitoring_show(Page::App(id.to_string()), place as i32 + 2);
+            self.monitoring_show(Page::App(id.to_string()), place as i32 + FIRST_APP_ROW);
         }
     }
 
     /// Up or Down in the list: move the keyboard's row, without opening it.
     pub(super) fn monitoring_list_step(&self, delta: i32) {
-        let last = self.mon.apps.borrow().len() as i32 + 1;
+        let last = self.mon.apps.borrow().len() as i32 + FIRST_APP_ROW - 1;
         let cursor = (self.mon.cursor.get() + delta.signum()).clamp(0, last);
         self.mon.cursor.set(cursor);
         if let Some(ui) = self.ui.upgrade() {
@@ -295,12 +310,13 @@ impl App {
         match self.mon.cursor.get() {
             0 => self.monitoring_open_all(),
             1 => self.monitoring_open_hosts(),
+            2 => self.monitoring_open_connections(),
             row => {
                 let id = self
                     .mon
                     .apps
                     .borrow()
-                    .get(row as usize - 2)
+                    .get((row - FIRST_APP_ROW) as usize)
                     .map(|app| app.app.id.clone());
                 if let Some(id) = id {
                     self.monitoring_open_app(&id);
@@ -382,7 +398,9 @@ impl App {
                     // Show the new app at once: its next step is "Add components".
                     *self.mon.page.borrow_mut() = Page::App(app.id);
                     self.mon.tab.set(Tab::Overview);
-                    self.mon.cursor.set(self.mon.apps.borrow().len() as i32 + 2);
+                    self.mon
+                        .cursor
+                        .set(self.mon.apps.borrow().len() as i32 + FIRST_APP_ROW);
                     self.monitoring_watch_hosts();
                 }
                 self.monitoring_set_error("");
@@ -446,6 +464,9 @@ impl App {
     /// Close the dialog over the page, whichever it is.
     pub(super) fn monitoring_dialog_close(&self) {
         self.monitoring_scan_closed();
+        self.monitoring_provider_closed();
+        self.monitoring_conn_closed();
+        self.monitoring_deploys_log_closed();
         if let Some(ui) = self.ui.upgrade() {
             ui.global::<Monitoring>().set_dialog("".into());
         }

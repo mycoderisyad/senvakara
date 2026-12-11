@@ -1,6 +1,6 @@
 //! The Monitoring section (plan phase 13, `docs/MONITORING.md` section 3): every app with its
-//! state, the All apps table, the hosts they run on, and one app with its Overview, Metrics
-//! and Logs tabs (MON-IMPL-15, MON-IMPL-17, MON-IMPL-18, MON-IMPL-21).
+//! state, the All apps table, the hosts they run on, the provider connections, and one app
+//! with its tabs from Overview to Alerts (MON-IMPL-15 to MON-IMPL-30).
 //!
 //! Values are read only while the section is on screen: entering it tells the backend's
 //! scheduler so and starts a watch, leaving it (another section, a session tab in front, the
@@ -19,13 +19,17 @@
 pub(crate) mod chart;
 
 mod access;
+mod alerts;
 mod apps;
+mod connections;
+mod deploys;
 mod hosts;
 mod live;
 mod logs;
 mod metrics;
 mod names;
 mod overview;
+mod provider_add;
 mod ring;
 mod scan;
 mod security;
@@ -56,6 +60,8 @@ enum Page {
     #[default]
     AllApps,
     Hosts,
+    /// The provider connections.
+    Connections,
     /// The app with this id.
     App(String),
 }
@@ -98,7 +104,8 @@ pub(crate) struct State {
     visible: Cell<bool>,
     page: RefCell<Page>,
     tab: Cell<Tab>,
-    /// The row of the app list the keyboard is on: 0 All apps, 1 Hosts, then the apps.
+    /// The row of the app list the keyboard is on: 0 All apps, 1 Hosts, 2 Connections, then
+    /// the apps.
     cursor: Cell<i32>,
     sort: Cell<(Column, Direction)>,
     /// Every app with its sums, as the backend last gave them.
@@ -125,6 +132,10 @@ pub(crate) struct State {
     logs: logs::Logs,
     access: access::Access,
     security: security::Security,
+    connections: connections::Connections,
+    provider: provider_add::Flow,
+    deploys: deploys::Deploys,
+    alerts: alerts::Alerts,
     /// Moves the charts with the clock; runs only while the Metrics tab is on screen.
     clock: slint::Timer,
     app_model: Rc<VecModel<MonApp>>,

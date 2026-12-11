@@ -10,7 +10,7 @@ import { JobList, Jobs } from "../components/jobs.slint";
 import { Inventory, HostItem, DeviceItem, Action } from "../data.slint";
 import { WorkspacesPage } from "workspaces.slint";
 import { WorkflowsPage } from "workflows.slint";
-import { MonitoringPage } from "monitoring.slint";
+import { Monitoring, MonitoringPage } from "monitoring.slint";
 import { SettingsPage } from "settings.slint";
 import { KeychainPage, KeyInspector, Keychain } from "keychain.slint";
 
@@ -369,6 +369,8 @@ component Sidebar inherits Rectangle {
             compact: root.compact;
             icon: @image-url("../icons/own/pulse.svg");
             text: "Monitoring";
+            // Alerts nobody has looked at yet.
+            badge: Monitoring.unread-total > 0 ? "" + Monitoring.unread-total : "";
             active: Nav.section == "monitoring";
             clicked => {
                 Nav.section = "monitoring";

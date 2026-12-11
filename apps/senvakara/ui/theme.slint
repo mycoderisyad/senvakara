@@ -163,6 +163,17 @@ export global Theme {
     // time or count after it.
     out property <length> sec-mark-column: 176px;
     out property <length> sec-detail-column: 168px;
+    // The Deploys tab (MON-IMPL-27): the state before a deployment and its time after it, and
+    // the build log dialog with its list.
+    out property <length> deploy-state-column: 128px;
+    out property <length> deploy-when-column: 136px;
+    out property <length> build-log-width: 760px;
+    out property <length> build-log-list: 360px;
+    // The Alerts tab (MON-IMPL-29, MON-IMPL-30): the severity and state before an entry or a
+    // rule, the list of mute durations and the fields of the rule editor.
+    out property <length> alert-mark-column: 152px;
+    out property <length> alert-mute-width: 128px;
+    out property <length> alert-field-width: 200px;
     // The narrowest Monitoring page: the app list beside the time-range control of the Metrics
     // tab. The window's minimum width is this plus the sidebar while that page is open.
     out property <length> monitoring-room: 1040px;

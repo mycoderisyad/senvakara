@@ -6,6 +6,7 @@ import { Theme } from "../../theme.slint";
 import { DialogFrame } from "../../components/dialogs.slint";
 import { Button, CheckBox, GroupTitle, Hint, Notice, Select, TextField } from "../../components/widgets.slint";
 import { Monitoring, MonProposal } from "model.slint";
+import { AddSourcePicker } from "provider-add.slint";
 
 export component MonNameDialog inherits DialogFrame {
     title: Monitoring.name-title;
@@ -84,6 +85,10 @@ export component MonScanDialog inherits DialogFrame {
     panel-width: Theme.monitoring-scan-width;
     dismissed => {
         Monitoring.dialog-close();
+    }
+
+    AddSourcePicker {
+        current: "host";
     }
 
     Hint {

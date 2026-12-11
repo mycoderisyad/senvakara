@@ -202,6 +202,9 @@ impl App {
         self.monitoring_watch_hosts();
         self.monitoring_publish();
         self.monitoring_reload();
+        // The pickers of "Add components" and the Connections page list what is stored now.
+        self.monitoring_connections_reload();
+        self.monitoring_badges_refresh();
     }
 
     /// The section left the screen: the watches end and the live window is forgotten, as the
@@ -219,6 +222,8 @@ impl App {
         self.monitoring_logs_leave();
         self.monitoring_access_leave();
         self.monitoring_security_leave();
+        self.monitoring_deploys_leave();
+        self.monitoring_alerts_leave();
         self.monitoring_dialog_close();
     }
 

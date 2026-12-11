@@ -317,6 +317,12 @@ impl App {
         }
     }
 
+    /// The charts of this component are the ones the tab shows when it next opens ("Jump to
+    /// cause"); a component without charts leaves the pick as it is.
+    pub(super) fn monitoring_metric_show(&self, component_id: &str) {
+        *self.mon.charts.picked.borrow_mut() = component_id.to_string();
+    }
+
     /// Another component's charts were asked for.
     pub(super) fn monitoring_metric_pick(self: &Rc<Self>, index: i32) {
         let Some(app_id) = self.monitoring_metrics_shown() else {
@@ -354,6 +360,7 @@ impl App {
         let group = match self.mon.tab.get() {
             Tab::Logs => self.monitoring_logs_group(),
             Tab::Access => self.monitoring_access_group(),
+            Tab::Deploys => self.monitoring_deploys_group(),
             _ => self
                 .mon
                 .charts

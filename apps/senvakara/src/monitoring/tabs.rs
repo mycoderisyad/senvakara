@@ -12,6 +12,14 @@ use super::wording::has_resource_use;
 /// The kind of a component whose access log the Access tab counts.
 pub(super) const SITE_KIND: &str = "web_server_site";
 
+/// The kinds of component a provider answers for: the Deploys tab reads those.
+const PROVIDER_KINDS: [&str; 3] = ["provider_deployment", "managed_database", "repository"];
+
+/// Whether `component` is hosted by a provider or is a repository.
+pub(super) fn is_provider(component: &ComponentRecord) -> bool {
+    PROVIDER_KINDS.contains(&component.kind.as_str())
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Tab {
     #[default]
@@ -20,15 +28,19 @@ pub(super) enum Tab {
     Logs,
     Access,
     Security,
+    Deploys,
+    Alerts,
 }
 
 /// Every tab that is built, in the order of the strip.
-const ALL: [Tab; 5] = [
+const ALL: [Tab; 7] = [
     Tab::Overview,
     Tab::Metrics,
     Tab::Logs,
     Tab::Access,
     Tab::Security,
+    Tab::Deploys,
+    Tab::Alerts,
 ];
 
 impl Tab {
@@ -40,6 +52,8 @@ impl Tab {
             Tab::Logs => "logs",
             Tab::Access => "access",
             Tab::Security => "security",
+            Tab::Deploys => "deploys",
+            Tab::Alerts => "alerts",
         }
     }
 
@@ -50,6 +64,8 @@ impl Tab {
             Tab::Logs => "Logs",
             Tab::Access => "Access",
             Tab::Security => "Security",
+            Tab::Deploys => "Deploys",
+            Tab::Alerts => "Alerts",
         }
     }
 
@@ -74,6 +90,11 @@ impl Tab {
             Tab::Access => components
                 .iter()
                 .any(|component| component.host_id.is_some() && component.kind == SITE_KIND),
+            // Deployments, runs and provider data come from a hosted component or a
+            // repository.
+            Tab::Deploys => components.iter().any(|component| is_provider(component)),
+            // Every component brings its default rules, so an app with one has alerts.
+            Tab::Alerts => !components.is_empty(),
         }
     }
 }
@@ -114,7 +135,13 @@ mod tests {
         let unit = component("service.systemd", Some("h1"));
         assert_eq!(
             available(&[&unit]),
-            [Tab::Overview, Tab::Metrics, Tab::Logs, Tab::Security]
+            [
+                Tab::Overview,
+                Tab::Metrics,
+                Tab::Logs,
+                Tab::Security,
+                Tab::Alerts
+            ]
         );
     }
 
@@ -124,9 +151,19 @@ mod tests {
         let hosted = component("provider_deployment", None);
         assert_eq!(
             available(&[&site, &hosted]),
-            [Tab::Overview, Tab::Logs, Tab::Access, Tab::Security]
+            [
+                Tab::Overview,
+                Tab::Logs,
+                Tab::Access,
+                Tab::Security,
+                Tab::Deploys,
+                Tab::Alerts
+            ]
         );
-        assert_eq!(available(&[&hosted]), [Tab::Overview]);
+        assert_eq!(
+            available(&[&hosted]),
+            [Tab::Overview, Tab::Deploys, Tab::Alerts]
+        );
     }
 
     #[test]
@@ -143,6 +180,19 @@ mod tests {
         for tab in ALL {
             assert_eq!(Tab::from_id(tab.id()), Some(tab));
         }
-        assert_eq!(Tab::from_id("deploys"), None);
+        assert_eq!(Tab::from_id("errors"), None);
+    }
+
+    #[test]
+    fn deploys_needs_a_hosted_component_or_a_repository() {
+        let unit = component("service.systemd", Some("h1"));
+        assert!(!available(&[&unit]).contains(&Tab::Deploys));
+        for kind in ["provider_deployment", "managed_database", "repository"] {
+            let hosted = component(kind, None);
+            assert!(
+                available(&[&unit, &hosted]).contains(&Tab::Deploys),
+                "{kind}"
+            );
+        }
     }
 }

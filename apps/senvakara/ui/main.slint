@@ -20,7 +20,7 @@ import { SudoDialog } from "screens/workflows/sudo-dialog.slint";
 import { WfLive } from "screens/workflows/live-model.slint";
 import { WfLayers, WfLayer } from "screens/workflows/layers.slint";
 import { HomeScreen, Nav } from "screens/home.slint";
-import { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonNameDialog, MonScanDialog } from "screens/monitoring.slint";
+import { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonNameDialog, MonScanDialog, MonConnectionDialog, MonProviderDialog, MonBuildLogDialog } from "screens/monitoring.slint";
 import { Confirm, ConfirmDialog } from "components/dialogs.slint";
 import { RdpDialog, RdpDialogHost } from "components/rdp-dialog.slint";
 import { DeviceTools } from "components/device-panel.slint";
@@ -48,7 +48,7 @@ export { WfLayers, WfLayer }
 // compiled; the screens of the section import them where they place them.
 export { ChartView, ChartTick, ChartSeries, StatView, MonBar, MonBarList, StateBarView, StateSpan, TimeRangeView, RangeChoice }
 // the Monitoring section (MON-IMPL-15, MON-IMPL-21)
-export { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost }
+export { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule }
 // the questions of the embedded Remote Desktop client (ADR-041)
 export { RdpDialog }
 
@@ -177,6 +177,12 @@ export component MainWindow inherits Window {
         if Monitoring.dialog == "name": MonNameDialog { }
 
         if Monitoring.dialog == "scan": MonScanDialog { }
+
+        if Monitoring.dialog == "provider": MonProviderDialog { }
+
+        if Monitoring.dialog == "connection": MonConnectionDialog { }
+
+        if Monitoring.dialog == "build-log": MonBuildLogDialog { }
 
         // The embedded Remote Desktop client: certificate and password questions (ADR-041).
         if RdpDialog.kind != "": RdpDialogHost { }

@@ -148,9 +148,10 @@ impl Cell {
     }
 }
 
-/// What the cell of `column` says for an app. The reason of a missing CPU or memory is the
-/// app's own note, shown once under its name ([`AppRow::note`]).
-pub(super) fn cell(column: Column, summary: &AppSummary) -> Cell {
+/// What the cell of `column` says for an app with `open_alerts` alerts open now. The reason of
+/// a missing CPU or memory is the app's own note, shown once under its name
+/// ([`AppRow::note`]).
+pub(super) fn cell(column: Column, summary: &AppSummary, open_alerts: u32) -> Cell {
     match column {
         Column::Cpu => match summary.cpu_percent {
             Some(value) => Cell::of(value, percent(value)),
@@ -160,7 +161,8 @@ pub(super) fn cell(column: Column, summary: &AppSummary) -> Cell {
             Some(value) => Cell::of(value as f64, bytes(value)),
             None => Cell::missing(""),
         },
-        Column::Alerts => Cell::missing("needs alert rules"),
+        // Counted from the inbox, so 0 is a read value: no alert is open.
+        Column::Alerts => Cell::of(f64::from(open_alerts), open_alerts.to_string()),
         Column::Requests | Column::ErrorRate | Column::Slowest => {
             Cell::missing("needs access logs")
         }
@@ -183,7 +185,7 @@ pub(super) struct AppRow {
 }
 
 impl AppRow {
-    pub(super) fn of(summary: &AppSummary, status: Status) -> AppRow {
+    pub(super) fn of(summary: &AppSummary, status: Status, open_alerts: u32) -> AppRow {
         let mut notes = Vec::new();
         if let Some(reason) = &summary.reason {
             notes.push(sentence(reason));
@@ -198,7 +200,7 @@ impl AppRow {
             status,
             cells: COLUMNS[2..]
                 .iter()
-                .map(|column| cell(*column, summary))
+                .map(|column| cell(*column, summary, open_alerts))
                 .collect(),
         }
     }

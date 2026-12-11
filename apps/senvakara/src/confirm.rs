@@ -110,6 +110,10 @@ pub enum Pending {
     DeleteMonitoringApp(String),
     /// Id of a component of Monitoring: take it out of its app.
     RemoveMonitoringComponent(String),
+    /// Id of a provider connection of Monitoring: delete its token and the connection.
+    RemoveMonitoringConnection(String),
+    /// Id of an alert rule of Monitoring.
+    RemoveMonitoringRule(String),
 }
 
 impl App {
@@ -273,6 +277,8 @@ impl App {
             Pending::RemoveMonitoringComponent(id) => {
                 self.monitoring_remove_component_confirmed(id);
             }
+            Pending::RemoveMonitoringConnection(id) => self.monitoring_conn_remove_confirmed(id),
+            Pending::RemoveMonitoringRule(id) => self.monitoring_rule_remove_confirmed(id),
         }
     }
 }

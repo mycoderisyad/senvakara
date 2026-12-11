@@ -1,6 +1,7 @@
 //! Words and numbers of the Monitoring section: what a kind is called, how a value is written
 //! and how text that came from a host is made safe to show.
 
+use senvakara_app::monitoring::{Reason, Unavailable};
 use senvakara_app::CoreError;
 
 use crate::inventory::friendly_with;
@@ -48,6 +49,21 @@ pub(super) fn said(error: &CoreError) -> String {
         error,
         "Monitoring reads a host only while it is on screen. Try again.",
     )
+}
+
+/// Why provider data is not shown, as the provider's or the backend's own sentence. A rate
+/// limit or this app's own budget also says when to try again; no number stands in for the
+/// data.
+pub(super) fn unavailable(gap: &Unavailable) -> String {
+    let mut text = format!("Not available: {}", sentence(&gap.sentence));
+    if let Reason::RateLimited { retry_after_secs } | Reason::Budget { retry_after_secs } =
+        gap.reason
+    {
+        if retry_after_secs > 0 {
+            text.push_str(&format!(" Read again in {retry_after_secs} s."));
+        }
+    }
+    text
 }
 
 /// The stored kind of a component in words.
@@ -117,6 +133,28 @@ mod tests {
         assert_eq!(sentence("nginx is not running"), "nginx is not running.");
         assert_eq!(sentence("Scan again."), "Scan again.");
         assert_eq!(sentence(""), "");
+    }
+
+    #[test]
+    fn missing_provider_data_is_its_sentence_and_a_limit_says_when_to_read_again() {
+        let gap = |reason: Reason| Unavailable {
+            reason,
+            sentence: "The plan does not\tinclude runtime logs".into(),
+        };
+        assert_eq!(
+            unavailable(&gap(Reason::PlanLimit)),
+            "Not available: The plan does not include runtime logs."
+        );
+        assert_eq!(
+            unavailable(&gap(Reason::RateLimited {
+                retry_after_secs: 40
+            })),
+            "Not available: The plan does not include runtime logs. Read again in 40 s."
+        );
+        assert!(unavailable(&gap(Reason::Budget {
+            retry_after_secs: 0
+        }))
+        .ends_with("runtime logs."));
     }
 
     #[test]

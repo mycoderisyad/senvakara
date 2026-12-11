@@ -19,6 +19,9 @@ impl App {
         view.set_hosts(ModelRc::from(state.host_model.clone()));
         self.monitoring_overview_models(&view);
         self.monitoring_logs_models(&view);
+        self.monitoring_connections_models(&view);
+        self.monitoring_alerts_models(&view);
+        self.monitoring_alerts_listen();
         state.column_model.set_vec(column_views(state.sort.get()));
 
         macro_rules! wire {
@@ -106,5 +109,60 @@ impl App {
             .monitoring_logs_file_remove(index));
         wire!(on_access_read, |app| app.monitoring_access_read());
         wire!(on_sec_read, |app| app.monitoring_security_read());
+
+        // Connections and the provider path of "Add components".
+        wire!(on_open_connections, |app| app.monitoring_open_connections());
+        wire!(on_conn_add, |app| app.monitoring_conn_add());
+        wire!(on_conn_recheck, |app, id| app.monitoring_conn_recheck(&id));
+        wire!(on_conn_reconnect, |app, id| app
+            .monitoring_conn_reconnect(&id));
+        wire!(on_conn_remove, |app, id| app.monitoring_conn_remove(&id));
+        wire!(on_conn_provider_picked, |app, index| app
+            .monitoring_conn_provider_picked(index));
+        wire!(on_conn_check_token, |app, scope, token| app
+            .monitoring_conn_check(&scope, &token));
+        wire!(on_conn_edited, |app| app.monitoring_conn_edited());
+        wire!(on_conn_save, |app, name| app.monitoring_conn_save(&name));
+        wire!(on_add_source_picked, |app, id| app
+            .monitoring_add_source_picked(&id));
+        wire!(on_prov_source_picked, |app, index| app
+            .monitoring_provider_pick_source(index));
+        wire!(on_prov_find, |app| app.monitoring_provider_find());
+        wire!(on_prov_toggle, |app, index, ticked| app
+            .monitoring_provider_toggle(index, ticked));
+        wire!(on_prov_confirm, |app| app.monitoring_provider_confirm());
+
+        // The Deploys tab.
+        wire!(on_deploy_read, |app| app.monitoring_deploys_again());
+        wire!(on_deploy_log, |app, index| app
+            .monitoring_deploys_log(index));
+        wire!(on_deploy_component_picked, |app, index| app
+            .monitoring_deploys_pick(Some(index)));
+
+        // The Alerts tab and the badges.
+        wire!(on_open_alerts, |app, id| app.monitoring_open_alerts(&id));
+        wire!(on_alert_view_picked, |app, id| app
+            .monitoring_alerts_view_picked(&id));
+        wire!(on_alert_check, |app| app.monitoring_alerts_check());
+        wire!(on_alert_toggle, |app, id| app.monitoring_alert_toggle(&id));
+        wire!(on_alert_acknowledge, |app, id| app
+            .monitoring_alert_acknowledge(&id));
+        wire!(on_alert_mute, |app, id, choice| app
+            .monitoring_alert_mute(&id, Some(choice)));
+        wire!(on_alert_unmute, |app, id| app
+            .monitoring_alert_mute(&id, None));
+        wire!(on_alert_jump, |app, id| app.monitoring_alert_jump(&id));
+        wire!(on_rule_toggle, |app, id| app.monitoring_rule_toggle(&id));
+        wire!(on_rule_enable, |app, id, on| app
+            .monitoring_rule_enable(&id, on));
+        wire!(on_rule_save, |app, id, threshold, hold| app
+            .monitoring_rule_save(&id, &threshold, &hold));
+        wire!(on_rule_mute, |app, id, choice| app
+            .monitoring_rule_mute(&id, Some(choice)));
+        wire!(on_rule_unmute, |app, id| app
+            .monitoring_rule_mute(&id, None));
+        wire!(on_rule_remove, |app, id| app.monitoring_rule_remove(&id));
+        wire!(on_rule_reset, |app, id| app.monitoring_rule_reset(&id));
+        wire!(on_rule_restore, |app, id| app.monitoring_rule_reset(&id));
     }
 }

@@ -77,6 +77,14 @@ impl ChartGroup {
         self.range_changed();
     }
 
+    /// Show the stretch from `from_ms` to `to_ms` ("Jump to cause"). A stretch that cannot be
+    /// shown leaves the range as it is and sets the control's problem.
+    pub(crate) fn absolute_ms(&self, from_ms: i64, to_ms: i64) {
+        let result = self.range.borrow_mut().absolute(from_ms, to_ms);
+        *self.problem.borrow_mut() = result.err().unwrap_or_default();
+        self.range_changed();
+    }
+
     /// Auto refresh was switched, or another interval picked (a row of `REFRESH_CHOICES`).
     pub(crate) fn set_refresh(&self, on: bool, choice: i32) {
         let (every_s, _) = REFRESH_CHOICES[(choice.max(0) as usize).min(REFRESH_CHOICES.len() - 1)];

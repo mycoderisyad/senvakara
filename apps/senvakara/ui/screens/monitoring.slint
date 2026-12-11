@@ -4,14 +4,17 @@
 
 import { Theme } from "../theme.slint";
 import { Notice, PageToolbar, ToolButton } from "../components/widgets.slint";
-import { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost } from "monitoring/model.slint";
+import { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule } from "monitoring/model.slint";
 import { AppList } from "monitoring/app-list.slint";
 import { AllAppsPage } from "monitoring/all-apps.slint";
 import { HostsPage } from "monitoring/hosts.slint";
 import { AppPage } from "monitoring/app.slint";
 import { MonNameDialog, MonScanDialog } from "monitoring/dialogs.slint";
+import { ConnectionsPage, MonConnectionDialog } from "monitoring/connections.slint";
+import { MonProviderDialog } from "monitoring/provider-add.slint";
+import { MonBuildLogDialog } from "monitoring/deploys.slint";
 
-export { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonNameDialog, MonScanDialog }
+export { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonNameDialog, MonScanDialog, MonConnectionDialog, MonProviderDialog, MonBuildLogDialog }
 
 export component MonitoringPage inherits VerticalLayout {
     PageToolbar {
@@ -48,6 +51,8 @@ export component MonitoringPage inherits VerticalLayout {
             if Monitoring.page == "all": AllAppsPage { }
 
             if Monitoring.page == "hosts": HostsPage { }
+
+            if Monitoring.page == "connections": ConnectionsPage { }
 
             if Monitoring.page == "app": AppPage { }
         }

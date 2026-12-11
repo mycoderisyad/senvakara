@@ -1,4 +1,4 @@
-// The list on the left of the Monitoring section: "All apps" and "Hosts", then every app with
+// The list on the left of the Monitoring section: "All apps", "Hosts" and "Connections", then every app with
 // its status mark and, once alerts exist, the count of its open alerts. One click opens a row;
 // with the keyboard, Up and Down move and Enter opens.
 
@@ -19,6 +19,8 @@ component ListRow inherits Rectangle {
     // The keyboard is on this row.
     in property <bool> current;
     callback clicked();
+    // The count of open alerts was clicked.
+    callback alerts-clicked();
 
     height: Theme.row;
     border-radius: Theme.radius;
@@ -65,14 +67,25 @@ component ListRow inherits Rectangle {
             overflow: elide;
         }
 
-        // Drawn only when there is something to count.
+        // Drawn only when there is something to count. A click opens the app's alerts.
         if root.alerts > 0: VerticalLayout {
             alignment: center;
             Rectangle {
                 height: Theme.space-5;
                 width: Math.max(Theme.space-5, count.preferred-width + Theme.space-3);
                 border-radius: Theme.space-5 / 2;
-                background: Theme.danger.with-alpha(0.16);
+                background: Theme.danger.with-alpha(badge.has-hover ? 0.28 : 0.16);
+                accessible-role: button;
+                accessible-label: "Open the " + root.alerts + " open alerts of " + root.text;
+                accessible-action-default => {
+                    root.alerts-clicked();
+                }
+                badge := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.alerts-clicked();
+                    }
+                }
                 count := Text {
                     text: root.alerts;
                     color: Theme.danger;
@@ -142,6 +155,17 @@ export component AppList inherits Rectangle {
                     }
                 }
 
+                ListRow {
+                    text: "Connections";
+                    icon: @image-url("../../icons/key.svg");
+                    active: Monitoring.page == "connections";
+                    current: focus.has-focus && Monitoring.cursor == 2;
+                    clicked => {
+                        focus.focus();
+                        Monitoring.open-connections();
+                    }
+                }
+
                 HorizontalLayout {
                     padding-left: Theme.space-3;
                     padding-top: Theme.space-3;
@@ -157,10 +181,14 @@ export component AppList inherits Rectangle {
                     status: app.status;
                     alerts: app.alerts;
                     active: Monitoring.page == "app" && Monitoring.current == app.id;
-                    current: focus.has-focus && Monitoring.cursor == index + 2;
+                    current: focus.has-focus && Monitoring.cursor == index + 3;
                     clicked => {
                         focus.focus();
                         Monitoring.open-app(app.id);
+                    }
+                    alerts-clicked => {
+                        focus.focus();
+                        Monitoring.open-alerts(app.id);
                     }
                 }
 
