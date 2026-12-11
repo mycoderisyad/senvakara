@@ -4,6 +4,7 @@
 //! Migrations are versioned with `PRAGMA user_version` and applied in a
 //! transaction (docs/DATABASE.md §5).
 
+mod alerts;
 mod apps;
 mod connections;
 mod devices;
@@ -21,6 +22,7 @@ mod runs;
 mod workflows;
 mod workspaces;
 
+pub use alerts::{RuleRow, RuleSave, RuleSeed, RuleStateRow, MAX_RULE_JSON_LEN};
 pub use apps::{
     AppRecord, ComponentRecord, ComponentSave, COMPONENT_KINDS, COMPONENT_SOURCES,
     MAX_APP_NAME_LEN, MAX_COMPONENT_NAME_LEN, MAX_LOCATOR_LEN,
@@ -63,6 +65,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0010_rdp_trust.sql"),
     include_str!("../migrations/0011_monitoring_apps.sql"),
     include_str!("../migrations/0012_provider_connections.sql"),
+    include_str!("../migrations/0013_alert_rules.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]

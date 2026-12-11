@@ -233,6 +233,7 @@ pub(crate) fn add(
         db.link_component(&component.id, &id)
             .map_err(|e| db_err("monitoring", e))?;
     }
+    crate::monitoring::alerts::seed_quietly(&mut db, std::slice::from_ref(&component));
     Ok(component)
 }
 

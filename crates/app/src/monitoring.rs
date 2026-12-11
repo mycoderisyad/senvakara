@@ -13,6 +13,7 @@
 //! The scheduler starts on first use and lives in `monitor::Monitor`, so
 //! `App` keeps its fields.
 
+mod alerts;
 mod api;
 mod collect;
 mod connections;
@@ -26,6 +27,7 @@ mod tests;
 
 use std::sync::{Arc, OnceLock};
 
+pub use alerts::{RemovedDefault, RuleEdit, RuleView};
 pub use connections::{
     CheckOutcome, ConnectionState, ConnectionView, ProviderKind, ProviderPermissions,
 };
@@ -36,6 +38,7 @@ pub use providers::{
 };
 pub use scheduler::{Budget, MIN_INTERVAL};
 pub use senvakara_monitor_core::cgroup::CgroupVersion;
+pub use senvakara_monitor_core::rules::{Condition, Rule, Severity};
 pub use senvakara_monitor_core::scan::{Proposal, Unseen};
 pub use senvakara_storage::{AppRecord, ComponentRecord};
 pub use views::{
