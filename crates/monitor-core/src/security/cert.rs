@@ -1,6 +1,11 @@
-//! Certificate expiry from a not-after time. Reading the certificate (a
-//! TLS handshake with the local listener, since `/etc/letsencrypt` is
+//! Certificate expiry from a not-after time, and the not-after time of a
+//! DER certificate ([`cert_not_after`]). Reading the certificate (a TLS
+//! handshake with the local listener, since `/etc/letsencrypt` is
 //! root-only, MON-SPIKE-03) is the caller's I/O.
+
+mod der;
+
+pub use der::{cert_not_after, utc_date};
 
 use serde::{Deserialize, Serialize};
 

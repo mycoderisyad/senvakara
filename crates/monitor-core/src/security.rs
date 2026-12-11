@@ -48,7 +48,9 @@ mod text;
 mod updates;
 
 pub use accounts::{Account, AccountSnapshot, WATCHED_GROUPS};
-pub use cert::{cert_expiry, CertExpiry, CertState, DEFAULT_CERT_WARN_DAYS};
+pub use cert::{
+    cert_expiry, cert_not_after, utc_date, CertExpiry, CertState, DEFAULT_CERT_WARN_DAYS,
+};
 pub use command::{
     file_tail_command, group_command, keys_command, passwd_command, ports_command,
     security_journal_command, split_combined_output, updates_commands, CombinedOutput, FileTail,
