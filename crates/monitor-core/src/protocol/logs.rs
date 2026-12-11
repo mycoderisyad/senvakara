@@ -44,8 +44,8 @@ pub enum SourceTarget {
         #[serde(default)]
         identifiers: Vec<String>,
     },
-    /// A container's lines in the journal (the `journald` log driver);
-    /// other drivers need the Docker gate.
+    /// A container's lines: through the read-only Docker gate when it is
+    /// there, else its entries in the journal (the `journald` log driver).
     Container { name: String },
     /// A file followed by inode and offset. With `access`, its lines are
     /// read as an nginx or Caddy access log too.
@@ -112,8 +112,9 @@ pub enum SourceState {
     Missing,
     /// The agent's user may not read it.
     NeedsRoot,
-    /// No journal entry of this container: it logs through another driver,
-    /// which the Docker gate (a later task) will read.
+    /// No journal entry of this container and no Docker gate to read it
+    /// through: it logs through another driver, and the gate is not
+    /// installed or not reachable.
     NeedsDockerGate,
     Failed,
 }
