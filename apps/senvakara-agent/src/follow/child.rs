@@ -1,5 +1,6 @@
 //! Child processes whose output is read: `journalctl`. A program and its
-//! arguments, never a shell. A reader thread moves the output into a
+//! arguments, never a shell. A log stream of the Docker gate is read the
+//! same way ([`Running::read`]). A reader thread moves the output into a
 //! bounded channel, so the caller can wait with a timeout, notice a cancel
 //! and kill the child.
 
@@ -71,7 +72,12 @@ pub struct Running {
 
 impl Running {
     pub fn start(spawn: &dyn Spawn, program: &str, args: &[String]) -> io::Result<Self> {
-        let Spawned { mut output, stop } = spawn.spawn(program, args)?;
+        Self::read(spawn.spawn(program, args)?)
+    }
+
+    /// Reads output that is already open: a stream from the Docker gate.
+    pub fn read(spawned: Spawned) -> io::Result<Self> {
+        let Spawned { mut output, stop } = spawned;
         let (sender, chunks) = mpsc::sync_channel(CHANNEL_CHUNKS);
         thread::Builder::new()
             .name("child-output".into())

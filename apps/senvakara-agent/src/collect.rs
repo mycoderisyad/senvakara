@@ -8,7 +8,10 @@
 //!   cgroupfs driver) of the cgroup v2 tree. A v1 or hybrid host gives one
 //!   event saying so, never zeros.
 //!
-//! Both parse with the parsers the agentless source uses
+//! - [`ContainerWatch`]: names, state, restarts and health of the
+//!   containers, through the read-only Docker gate (`docker.rs`).
+//!
+//! The host and cgroup collectors parse with the parsers the agentless source uses
 //! (`senvakara_monitor_core::procfs` and `::cgroup`), so a value is the
 //! same whichever way it was read; `tests.rs` proves it over the captures
 //! of Ubuntu 24.04 and Fedora 45. Rates are computed between two ticks of
@@ -21,11 +24,13 @@
 //! counts and seconds as they are.
 
 mod cgroups;
+mod docker;
 mod files;
 mod host;
 mod space;
 
 pub use cgroups::CgroupCollector;
+pub use docker::ContainerWatch;
 pub use files::{Files, Space, SystemFiles, CGROUP_FILE_CAP, PROC_FILE_CAP};
 pub use host::HostCollector;
 

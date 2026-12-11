@@ -23,7 +23,7 @@ mod store;
 mod uptime;
 
 pub use answer::answer;
-pub use config::HubConfig;
+pub use config::{HubConfig, KEYS as CONFIG_KEYS};
 
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
@@ -176,9 +176,8 @@ impl Hub {
             checks::start(Arc::clone(self), self.config.check_workers)
                 .map_err(|error| format!("cannot start the uptime checks: {error}"))?;
         }
-        let port = self.config.intake_port;
-        intake::start(self)
-            .map_err(|error| format!("cannot listen on 127.0.0.1:{port}: {error}"))?;
+        let address = std::net::SocketAddr::new(self.config.intake_bind, self.config.intake_port);
+        intake::start(self).map_err(|error| format!("cannot listen on {address}: {error}"))?;
         Ok(())
     }
 

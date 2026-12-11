@@ -39,6 +39,7 @@ const TABLE: &[(&str, Risk, Risk)] = &[
     ("monitoring.certificate", Low, Low),
     ("monitoring.container", Low, Low),
     ("monitoring.disk", Low, Low),
+    ("monitoring.hub", Medium, Medium),
     ("monitoring.http", Low, Low),
     ("monitoring.memory", Low, Low),
     ("monitoring.systemd_unit", Low, Low),

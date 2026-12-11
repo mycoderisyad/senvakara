@@ -7,7 +7,10 @@
 //! socket with it. Log followers resume at their last committed position,
 //! so their lines are neither lost nor counted twice; their `journalctl`
 //! children end with the unit's control group (systemd's default
-//! `KillMode=control-group`).
+//! `KillMode=control-group`). Container logs and the container list are
+//! read through the Docker gate at `docker_gate_socket`; without it the
+//! followers read containers' journals and the list says the gate is
+//! absent.
 
 use crate::config::Config;
 
@@ -19,8 +22,10 @@ pub fn run(config: &Config) -> Result<(), String> {
     use std::thread;
 
     use crate::clock::{Clock, SystemClock};
+    use crate::collect::ContainerWatch;
     use crate::collector::Scheduler;
     use crate::follow::{Followers, SystemLogFiles, SystemSpawn};
+    use crate::gate::{GateConnect, UnixGate};
     use crate::rules::{Board, Rules};
     use crate::server::{self, Context};
     use crate::store::{Store, StoreOptions};
@@ -41,13 +46,16 @@ pub fn run(config: &Config) -> Result<(), String> {
         .map_err(|error| format!("cannot read the rules from the store: {error}"))?;
     let rules = Arc::new(rules);
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let followers = Followers::start(
+    let collector = config.roles.contains(&Role::Collector);
+    let gate: Arc<dyn GateConnect> = Arc::new(UnixGate::new(&config.docker_gate));
+    let followers = Followers::start_with_gate(
         &store,
         Arc::new(SystemLogFiles),
         Arc::new(SystemSpawn),
         Arc::clone(&clock),
         Arc::clone(&board),
-        config.roles.contains(&Role::Collector),
+        collector,
+        Some(Arc::clone(&gate)),
     )
     .map_err(|error| format!("cannot start the log followers: {error}"))?;
     let followers = Arc::new(followers);
@@ -57,6 +65,15 @@ pub fn run(config: &Config) -> Result<(), String> {
         .with_rules(Arc::clone(&rules))
         .with_follow(Arc::clone(&followers));
     ctx.hub = crate::hub::open_for(config, Arc::clone(&store))?;
+    if collector {
+        let watch = Arc::new(ContainerWatch::new(Arc::clone(&clock)));
+        let watching = Arc::clone(&watch);
+        thread::Builder::new()
+            .name("containers".into())
+            .spawn(move || watching.run(gate.as_ref()))
+            .map_err(|error| format!("cannot start the container watch: {error}"))?;
+        ctx = ctx.with_containers(watch);
+    }
     let ctx = Arc::new(ctx);
     let committed = Arc::clone(&store);
     thread::Builder::new()

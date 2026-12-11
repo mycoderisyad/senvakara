@@ -1,9 +1,11 @@
 //! `logs.search`: reads each source for the time range, bounded, and
-//! filters the lines with `logquery` as they arrive. Journald and
-//! container sources are read with `logquery::journal_command` (newest
-//! [`MAX_SOURCE_LINES`] entries of the range); a file source reads its
-//! last [`MAX_SOURCE_BYTES`] (the current file only, not rotated ones).
-//! Nothing of the query reaches a command line.
+//! filters the lines with `logquery` as they arrive. Journald sources are
+//! read with `logquery::journal_command` (newest [`MAX_SOURCE_LINES`]
+//! entries of the range); a container source through the Docker gate
+//! (`since`, `until` and `tail` of the same bounds) when it answers, else
+//! from the journal; a file source reads its last [`MAX_SOURCE_BYTES`]
+//! (the current file only, not rotated ones). Nothing of the query reaches
+//! a command line.
 
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,8 +22,9 @@ use senvakara_monitor_core::protocol::{
     LogSource, LogsChunk, LogsSearchParams, SourceTarget, MAX_SEARCH_LINES,
 };
 
-use super::child::{Output, Running};
+use super::child::{Output, Running, Spawned};
 use super::Followers;
+use crate::gate::client::{self, logs_target, GateConnect};
 
 /// Lines per CHUNK at most.
 const CHUNK_LINES: usize = 200;
@@ -188,16 +191,34 @@ impl SearchPlan {
                 SourceTarget::File { .. } => None,
             };
             let outcome = match (&selector, &source.target) {
-                (Some(selector), _) => {
-                    let reader = LineReader::journal(origin);
+                (Some(selector), target) => {
+                    let gated = match (target, followers.gate()) {
+                        (SourceTarget::Container { name }, Some(gate)) => self
+                            .through_gate(gate, name)
+                            .map(|running| (running, name.as_str())),
+                        _ => None,
+                    };
+                    let (running, reader) = match gated {
+                        Some((running, name)) => {
+                            (Some(running), LineReader::container(origin, name, None))
+                        }
+                        None => (
+                            self.journal(followers, selector),
+                            LineReader::journal(origin),
+                        ),
+                    };
                     let mut scan = Scan {
                         plan: self,
                         reader,
                         remaining: &mut remaining,
                         full: false,
                     };
-                    self.journal(followers, selector, &mut scan, cancel, &mut batch)
-                        .map(|cut| cut.map(|cut| cut || scan.full))
+                    match running {
+                        Some(running) => self
+                            .drain(&running, &mut scan, cancel, &mut batch)
+                            .map(|cut| cut.map(|cut| cut || scan.full)),
+                        None => Ok(Some(false)),
+                    }
                 }
                 (None, SourceTarget::File { path, .. }) => self.file(
                     followers,
@@ -218,23 +239,31 @@ impl SearchPlan {
         Ok(true)
     }
 
-    /// Reads a journal selector. `Some(truncated)` when done, `None` when
-    /// cancelled.
-    fn journal(
+    /// Starts reading a journal selector; `None` when it cannot.
+    fn journal(&self, followers: &Followers, selector: &JournalSelector) -> Option<Running> {
+        let command = journal_command(selector, self.range, MAX_SOURCE_LINES, None).ok()?;
+        Running::start(followers.spawner(), &command.program, &command.args).ok()
+    }
+
+    /// Starts reading a container's log of the range through the Docker
+    /// gate; `None` when the gate does not answer with it.
+    fn through_gate(&self, gate: &dyn GateConnect, name: &str) -> Option<Running> {
+        let mut target = logs_target(name, Some(self.range.start), Some(self.range.end), false);
+        target.push_str(&format!("&tail={MAX_SOURCE_LINES}"));
+        let answer = client::get(gate, &target, Some(READ_DEADLINE)).ok()?;
+        let (output, stop) = answer.into_log_text();
+        Running::read(Spawned { output, stop }).ok()
+    }
+
+    /// Filters what `running` gives. `Some(truncated)` when done, `None`
+    /// when cancelled.
+    fn drain(
         &self,
-        followers: &Followers,
-        selector: &JournalSelector,
+        running: &Running,
         scan: &mut Scan<'_>,
         cancel: &AtomicBool,
         batch: &mut Batch<'_>,
     ) -> io::Result<Option<bool>> {
-        let Ok(command) = journal_command(selector, self.range, MAX_SOURCE_LINES, None) else {
-            return Ok(Some(false));
-        };
-        let Ok(running) = Running::start(followers.spawner(), &command.program, &command.args)
-        else {
-            return Ok(Some(false));
-        };
         let started = Instant::now();
         let mut splitter = LineSplitter::new();
         let (mut bytes, mut lines) = (0u64, 0usize);

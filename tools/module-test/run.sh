@@ -313,6 +313,14 @@ apply_need() { # module-id
     if [ -n "$MODULE_DIR" ]; then
       as_user /dev/null "$(argv_line mkdir -p -m 0700 "$MODULE_DIR")"
       for f in $EXTRA_FILES; do put_file "$CASE_DIR/files/$f" "$MODULE_DIR/$f" 600; done
+      # The need's own uploads come from this case, which declares them too, so its
+      # settings (@sha256:...) are filled in from the same files.
+      for u in $UPLOADS; do
+        if [ ! -f "$WORK/upload-${u%%=*}" ]; then
+          log "need $1 uploads ${u%%=*}, which this case does not declare"; exit 1
+        fi
+        put_file "$WORK/upload-${u%%=*}" "$MODULE_DIR/${u%%=*}" 600
+      done
     fi
     run_script "need $1 check" "$CASE_DIR/$SYS_SLUG/run1/check.sh"
     [ "$STEP_CODE" = 0 ] && exit 0
