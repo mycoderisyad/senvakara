@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use senvakara_monitor_core::model::Unit;
 use senvakara_monitor_core::protocol::{Point, SeriesReadParams, TierChoice};
 use serde_json::json;
 
@@ -135,7 +136,7 @@ fn a_new_store_uses_16_kib_pages_incremental_vacuum_and_wal() {
     assert_eq!(get("page_size"), "Integer(16384)");
     assert_eq!(get("auto_vacuum"), "Integer(2)");
     assert_eq!(get("journal_mode"), "Text(\"wal\")");
-    assert_eq!(store.schema_version().unwrap(), 1);
+    assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len() as u32);
 }
 
 #[test]
@@ -391,38 +392,85 @@ fn tiers_hold_their_documented_ranges_over_200_days() {
     assert_eq!(store.rows(Tier::QuarterHour).unwrap(), 180 * 96);
 }
 
-#[test]
-fn two_hundred_series_for_two_hundred_days_stay_under_a_small_cap() {
-    const CAP: u64 = 16 * 1024 * 1024;
-    let db = TempDb::new("cap");
+/// What a run of [`simulate`] under a disk cap saw.
+struct CapRun {
+    now: i64,
+    capped: u64,
+    largest: u64,
+    store: Store,
+    _db: TempDb,
+}
+
+/// Simulates `series` series every minute for `days` days under `cap`
+/// bytes, checking after every hour that the files on disk stay within it.
+fn run_under_cap(tag: &str, series: usize, days: i64, cap: u64) -> CapRun {
+    let db = TempDb::new(tag);
     let mut store = Store::open(
         &db.0,
         StoreOptions {
-            cap_bytes: CAP,
+            cap_bytes: cap,
             ..options(60)
         },
     )
     .unwrap();
     // No fsync per checkpoint: it changes durability, not sizes, and keeps
-    // 4,800 simulated hours fast.
+    // thousands of simulated hours fast.
     store
         .conn
         .pragma_update(None, "synchronous", "OFF")
         .unwrap();
     let mut largest = 0;
     let mut capped = 0;
-    let now = simulate(&mut store, 200, 200, 60, |_, _, report| {
+    let now = simulate(&mut store, series, days, 60, |_, _, report| {
         assert!(!report.over_cap);
         capped += report.rows_dropped_for_cap;
         let on_disk = db.bytes_on_disk();
         largest = largest.max(on_disk);
-        assert!(on_disk <= CAP, "{on_disk} bytes on disk");
+        assert!(on_disk <= cap, "{on_disk} bytes on disk");
     });
-    assert!(capped > 0, "the cap was reached");
+    CapRun {
+        now,
+        capped,
+        largest,
+        store,
+        _db: db,
+    }
+}
+
+/// The fast form of the cap test below: fewer series and days under a
+/// smaller cap, so it runs with every `cargo test`.
+#[test]
+fn forty_series_for_three_weeks_stay_under_a_four_mib_cap() {
+    const CAP: u64 = 4 * 1024 * 1024;
+    let run = run_under_cap("cap-fast", 40, 21, CAP);
+    assert!(run.capped > 0, "the cap was reached");
     assert!(
-        largest > CAP / 2,
-        "the store grew towards the cap: {largest}"
+        run.largest > CAP / 2,
+        "grew towards the cap: {}",
+        run.largest
     );
+    let (raw_old, _) = run.store.span(Tier::Raw).unwrap().unwrap();
+    assert!(raw_old <= run.now - RAW.keep + 60, "raw from {raw_old}");
+    let (minute_old, _) = run.store.span(Tier::Minute).unwrap().unwrap();
+    assert!(minute_old > run.now - 14 * DAY, "1 min from {minute_old}");
+    assert_eq!(run.store.series_count(), 40);
+}
+
+/// Takes over two minutes in a debug build, so it runs only when asked:
+/// `cargo test -p senvakara-agent -- --ignored two_hundred_series`.
+#[test]
+#[ignore = "slow: about two minutes in a debug build"]
+fn two_hundred_series_for_two_hundred_days_stay_under_a_small_cap() {
+    const CAP: u64 = 16 * 1024 * 1024;
+    let run = run_under_cap("cap", 200, 200, CAP);
+    let now = run.now;
+    assert!(run.capped > 0, "the cap was reached");
+    assert!(
+        run.largest > CAP / 2,
+        "the store grew towards the cap: {}",
+        run.largest
+    );
+    let store = &run.store;
     // The last 48 h at full resolution are kept whole.
     let (raw_old, _) = store.span(Tier::Raw).unwrap().unwrap();
     assert!(raw_old <= now - RAW.keep + 60, "raw from {raw_old}");
@@ -434,4 +482,71 @@ fn two_hundred_series_for_two_hundred_days_stay_under_a_small_cap() {
     assert!(quarter_old <= now - 14 * DAY, "15 min from {quarter_old}");
     assert!(quarter_old > now - QUARTER.keep);
     assert_eq!(store.series_count(), 200);
+}
+
+#[test]
+fn an_event_told_once_is_recorded_once_per_store() {
+    let mut store = Store::open_in_memory(options(15)).unwrap();
+    let body = json!({ "layout": "v1" });
+    let first = store
+        .append_event_once("cgroup-layout", T0, "collector.unsupported", &body)
+        .unwrap();
+    assert_eq!(first, Some(1));
+    let again = store
+        .append_event_once("cgroup-layout", T0 + 60, "collector.unsupported", &body)
+        .unwrap();
+    assert_eq!(again, None);
+    assert_eq!(store.events_since(0, 10).unwrap().events.len(), 1);
+}
+
+#[test]
+fn events_beyond_the_count_cap_are_pruned_and_counted_as_dropped() {
+    let mut store = Store::open_in_memory(options(15)).unwrap();
+    let extra = 10;
+    let events: Vec<_> = (0..MAX_EVENTS + extra)
+        .map(|i| (T0 + i, "alert.resolved".to_string(), json!({ "i": i })))
+        .collect();
+    assert_eq!(
+        store.commit_rules(&[], &events).unwrap(),
+        Some((MAX_EVENTS + extra) as u64)
+    );
+    store.maintain(T0 + MAX_EVENTS + extra).unwrap();
+    let page = store.events_since(0, 5).unwrap();
+    assert_eq!(page.dropped, extra as u64);
+    assert_eq!(page.events[0].seq, extra as u64 + 1);
+    assert!(!page.cursor_reset);
+    let caught_up = store.events_since(extra as u64 + 3, 5).unwrap();
+    assert_eq!((caught_up.dropped, caught_up.events[0].seq), (0, 14));
+    // A cursor from another store starts again from the oldest kept event.
+    let foreign = store.events_since(1_000_000, 5).unwrap();
+    assert!(foreign.cursor_reset);
+    assert_eq!(foreign.events[0].seq, extra as u64 + 1);
+}
+
+#[test]
+fn the_series_list_names_the_unit_and_scale_of_each_series() {
+    let mut store = Store::open_in_memory(options(15)).unwrap();
+    store
+        .insert(&[tick(
+            T0,
+            &[
+                ("host/cpu.percent", 1234),
+                ("unit:ssh.service/memory.used", 5),
+                ("odd", 1),
+            ],
+        )])
+        .unwrap();
+    let list = store.series().unwrap();
+    let found: Vec<(&str, Option<Unit>, u32)> = list
+        .iter()
+        .map(|s| (s.name.as_str(), s.unit, s.scale))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("host/cpu.percent", Some(Unit::Percent), 100),
+            ("odd", None, 1),
+            ("unit:ssh.service/memory.used", Some(Unit::Bytes), 1),
+        ]
+    );
 }

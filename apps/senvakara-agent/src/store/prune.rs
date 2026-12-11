@@ -2,7 +2,8 @@
 //!
 //! **Age.** Each tier keeps its documented length (48 h, 14 days, 180
 //! days), but a row is never removed before it has been rolled up into the
-//! next tier. Events are kept as long as the longest tier.
+//! next tier. Events are kept as long as the longest tier, and at most the
+//! newest [`MAX_EVENTS`](super::MAX_EVENTS).
 //!
 //! **Series.** A series not reported for 180 days is forgotten. When the
 //! store holds more than 90 % of `max_series`, the series silent the longest
@@ -45,6 +46,10 @@ pub(super) fn by_age(tx: &Transaction<'_>, now: i64) -> Result<u64> {
         removed += tx.execute(&sql, [cutoff])? as u64;
     }
     tx.execute("DELETE FROM events WHERE ts < ?1", [now - QUARTER.keep])?;
+    tx.execute(
+        "DELETE FROM events WHERE seq <= (SELECT max(seq) FROM events) - ?1",
+        [super::MAX_EVENTS],
+    )?;
     Ok(removed)
 }
 

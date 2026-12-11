@@ -4,7 +4,10 @@
 //! There is no signal handling: systemd stops the agent with SIGTERM, which
 //! ends the process; committed samples are safe in the WAL database, the
 //! buffered minute is lost, and the unit's `RuntimeDirectory` takes the
-//! socket with it.
+//! socket with it. Log followers resume at their last committed position,
+//! so their lines are neither lost nor counted twice; their `journalctl`
+//! children end with the unit's control group (systemd's default
+//! `KillMode=control-group`).
 
 use crate::config::Config;
 
@@ -17,8 +20,11 @@ pub fn run(config: &Config) -> Result<(), String> {
 
     use crate::clock::{Clock, SystemClock};
     use crate::collector::Scheduler;
+    use crate::follow::{Followers, SystemLogFiles, SystemSpawn};
+    use crate::rules::{Board, Rules};
     use crate::server::{self, Context};
     use crate::store::{Store, StoreOptions};
+    use senvakara_monitor_core::protocol::Role;
 
     std::fs::create_dir_all(&config.data_dir)
         .map_err(|error| format!("cannot create {}: {error}", config.data_dir.display()))?;
@@ -30,17 +36,43 @@ pub fn run(config: &Config) -> Result<(), String> {
     let path = config.store_path();
     let store = Store::open(&path, options)
         .map_err(|error| format!("cannot open the store {}: {error}", path.display()))?;
-    let store = Arc::new(Mutex::new(store));
+    let board = Arc::new(Board::new());
+    let rules = Rules::load(&store, Arc::clone(&board))
+        .map_err(|error| format!("cannot read the rules from the store: {error}"))?;
+    let rules = Arc::new(rules);
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let mut ctx = Context::new(Arc::clone(&store), Arc::clone(&clock), config.roles.clone());
+    let followers = Followers::start(
+        &store,
+        Arc::new(SystemLogFiles),
+        Arc::new(SystemSpawn),
+        Arc::clone(&clock),
+        Arc::clone(&board),
+        config.roles.contains(&Role::Collector),
+    )
+    .map_err(|error| format!("cannot start the log followers: {error}"))?;
+    let followers = Arc::new(followers);
+    let store = Arc::new(Mutex::new(store));
+    let mut ctx = Context::new(Arc::clone(&store), Arc::clone(&clock), config.roles.clone())
+        .with_secret(config.secret.clone())
+        .with_rules(Arc::clone(&rules))
+        .with_follow(Arc::clone(&followers));
     ctx.hub = crate::hub::open_for(config, Arc::clone(&store))?;
     let ctx = Arc::new(ctx);
+    let committed = Arc::clone(&store);
+    thread::Builder::new()
+        .name("follow-commit".into())
+        .spawn(move || commit_follow(&followers, &committed))
+        .map_err(|error| format!("cannot start the log commits: {error}"))?;
     let listener = server::bind(&config.socket_path)
         .map_err(|error| format!("cannot listen on {}: {error}", config.socket_path.display()))?;
-    let scheduler = Scheduler::new(collectors(), config.sample_interval_secs);
+    let scheduler = Scheduler::new(
+        collectors(config.sample_interval_secs),
+        config.sample_interval_secs,
+    )
+    .with_board(board);
     thread::Builder::new()
         .name("scheduler".into())
-        .spawn(move || schedule(scheduler, &store, clock.as_ref()))
+        .spawn(move || schedule(scheduler, &store, &rules, clock.as_ref()))
         .map_err(|error| format!("cannot start the scheduler: {error}"))?;
     crate::log(format_args!(
         "{} serving {}",
@@ -56,17 +88,23 @@ pub fn run(_config: &Config) -> Result<(), String> {
     Err(crate::UNIX_ONLY.to_string())
 }
 
-/// The collectors of this build. None exist yet: host, cgroup and journal
-/// collectors are the next tasks of phase 5 (MONITORING.md §5.1).
+/// The collectors of this build (MON-IMPL-35): the host and the units and
+/// containers of the cgroup tree, every sample interval.
 #[cfg(unix)]
-fn collectors() -> Vec<Box<dyn crate::collector::Collector>> {
-    Vec::new()
+fn collectors(interval: u32) -> Vec<Box<dyn crate::collector::Collector>> {
+    use crate::collect::{CgroupCollector, HostCollector, SystemFiles};
+    vec![
+        Box::new(HostCollector::new(SystemFiles, interval)),
+        Box::new(CgroupCollector::new(SystemFiles, interval)),
+    ]
 }
 
+/// Collects on the sample grid and evaluates the rules after each tick.
 #[cfg(unix)]
 fn schedule(
     mut scheduler: crate::collector::Scheduler,
     store: &std::sync::Mutex<crate::store::Store>,
+    rules: &crate::rules::Rules,
     clock: &dyn crate::clock::Clock,
 ) {
     loop {
@@ -80,6 +118,24 @@ fn schedule(
                 }
             }
             Err(error) => crate::log(format_args!("store: {error}")),
+        }
+        if let Err(error) = rules.evaluate(store, clock.now().saturating_mul(1000)) {
+            crate::log(format_args!("rules: {error}"));
+        }
+    }
+}
+
+/// Writes the log followers' positions and counts every few seconds.
+#[cfg(unix)]
+fn commit_follow(
+    followers: &crate::follow::Followers,
+    store: &std::sync::Mutex<crate::store::Store>,
+) {
+    let every = std::time::Duration::from_secs(crate::follow::COMMIT_SECS);
+    loop {
+        std::thread::sleep(every);
+        if let Err(error) = followers.commit(store) {
+            crate::log(format_args!("log followers: {error}"));
         }
     }
 }

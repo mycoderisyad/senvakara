@@ -14,14 +14,21 @@
 //! or ERROR, or by CHUNK frames closed by one END. CANCEL stops a stream,
 //! PING is answered by PONG.
 
+mod alerts;
 mod binary;
 mod control;
 mod frame;
 mod handshake;
 mod hub;
+mod logs;
 mod messages;
 mod secret;
+mod units;
 
+pub use alerts::{
+    AlertAckParams, AlertChangeAnswer, AlertMuteParams, HostRule, RuleStateEntry, RuleSummary,
+    RulesGetAnswer, RulesPutAnswer, RulesPutParams, MAX_HOST_RULES, MAX_RULE_SUBJECTS,
+};
 pub use binary::PayloadError;
 pub use control::{
     cancel_frame, decode_nonce, ping_frame, pong_frame, End, EndStatus, ErrorCode, ErrorReply,
@@ -29,12 +36,18 @@ pub use control::{
 pub use frame::{Decoder, Frame, FrameError, Kind};
 pub use handshake::{answer_hello, negotiate, Hello, Mismatch, Older, VersionRange, Welcome};
 pub use hub::*;
+pub use logs::{
+    LogSource, LogsChunk, LogsRecent, LogsRecentParams, LogsSearchParams, SourceState,
+    SourceStatus, SourceTarget, SourcesGetAnswer, SourcesPutAnswer, SourcesPutParams,
+    DEFAULT_SEARCH_LINES, MAX_SEARCH_LINES, MAX_SOURCES, MAX_SOURCE_ID,
+};
 pub use messages::{
     from_payload, to_payload, AgentInfo, Event, EventsPage, EventsSinceParams, Point, Request,
     RequestError, Role, SeriesChunk, SeriesEntry, SeriesList, SeriesReadParams, StoreInfo, Tier,
     TierChoice, MAX_EVENTS_PER_PAGE,
 };
 pub use secret::{SecretHash, WriteAuth, SECRET_LEN};
+pub use units::{from_fixed, series_unit, signal_scale, to_fixed, Derived, SeriesUnit};
 
 /// First bytes of every HELLO, WELCOME and MISMATCH payload. A peer whose
 /// first answer lacks them is not an agent (a forced command, a banner).

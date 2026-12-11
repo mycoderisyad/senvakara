@@ -1,4 +1,8 @@
 //! Answers to the requests of protocol version 1, read from the store.
+//! The rule requests are in `alerts.rs`, the log requests in `logs.rs`.
+
+mod alerts;
+mod logs;
 
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,6 +41,14 @@ pub(super) fn answer<W: Write>(
             events_since(ctx, params).and_then(|page| response(id, &page))
         }
         Request::SeriesRead(params) => return read_series(ctx, id, &params, cancel, out),
+        Request::RulesPut(params) => alerts::put(ctx, params).and_then(|a| response(id, &a)),
+        Request::RulesGet => alerts::get(ctx).and_then(|a| response(id, &a)),
+        Request::AlertAck(params) => alerts::ack(ctx, params).and_then(|a| response(id, &a)),
+        Request::AlertMute(params) => alerts::mute(ctx, params).and_then(|a| response(id, &a)),
+        Request::SourcesPut(params) => logs::put(ctx, params).and_then(|a| response(id, &a)),
+        Request::SourcesGet => logs::get(ctx).and_then(|a| response(id, &a)),
+        Request::LogsRecent(params) => logs::recent(ctx, &params).and_then(|a| response(id, &a)),
+        Request::LogsSearch(params) => return logs::search(ctx, id, &params, cancel, out),
         Request::Hub(request) => {
             let mut send = |frame: &Frame| out.send(frame);
             return crate::hub::answer(ctx.hub.as_deref(), id, request, cancel, &mut send);

@@ -13,10 +13,13 @@
 
 pub mod cli;
 pub mod clock;
+pub mod collect;
 pub mod collector;
 pub mod config;
+pub mod follow;
 pub mod hub;
 pub mod query;
+pub mod rules;
 pub mod run;
 pub mod server;
 pub mod store;

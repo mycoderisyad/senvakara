@@ -5304,11 +5304,20 @@ dependencies = [
 name = "senvakara-agent"
 version = "0.5.0"
 dependencies = [
+ "flate2",
+ "regex",
+ "ring",
  "rusqlite",
+ "rustix 1.1.6",
+ "rustls",
  "senvakara-monitor-core",
  "serde",
  "serde_json",
+ "sha2",
+ "socket2",
  "thiserror 2.0.21",
+ "ureq",
+ "webpki-roots",
 ]
 
 [[package]]

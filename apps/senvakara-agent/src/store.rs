@@ -16,22 +16,30 @@
 //! a mutex between the scheduler and the request threads.
 
 mod events;
+mod follow;
 mod packed;
 mod prune;
 mod read;
 mod rollup;
+mod rules;
 
+pub use follow::SavedSources;
 pub use read::{ReadPage, ReadPlan};
+pub use rules::{StoredRules, MAX_EVENTS};
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension};
-use senvakara_monitor_core::protocol::{SeriesEntry, Tier};
+use senvakara_monitor_core::protocol::{series_unit, SeriesEntry, Tier};
 
 use crate::collector::Sample;
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_init.sql"),
+    include_str!("../migrations/0002_rules.sql"),
+    include_str!("../migrations/0003_follow.sql"),
+];
 
 /// Page size MON-SPIKE-07 chose: 4 KiB pages cost 22 % to 34 % more space,
 /// because a packed roll-up row of a few hundred series fills most of one.
@@ -259,76 +267,9 @@ impl Store {
     }
 
     fn insert_ticks(&mut self, ticks: &[Tick]) -> Result<InsertReport> {
-        let mut report = InsertReport::default();
         let max_series = self.options.max_series as usize;
         let tx = self.conn.transaction()?;
-        let mut moved: Vec<String> = Vec::new();
-        for tick in ticks {
-            let mut row: Vec<(i64, i64)> = Vec::with_capacity(tick.samples.len());
-            for sample in &tick.samples {
-                let known = self.ids.len();
-                let id = match self.ids.get_mut(&sample.name) {
-                    Some(slot) => {
-                        if tick.ts > slot.seen {
-                            slot.seen = tick.ts;
-                            if !slot.dirty {
-                                slot.dirty = true;
-                                moved.push(sample.name.clone());
-                            }
-                        }
-                        slot.id
-                    }
-                    None if !name_is_valid(&sample.name) || known >= max_series => {
-                        report.refused += 1;
-                        continue;
-                    }
-                    None => {
-                        tx.execute(
-                            "INSERT INTO series (name, first_seen, last_seen) VALUES (?1, ?2, ?2)",
-                            params![sample.name, tick.ts],
-                        )?;
-                        let id = tx.last_insert_rowid();
-                        let slot = Slot {
-                            id,
-                            seen: tick.ts,
-                            dirty: false,
-                        };
-                        self.ids.insert(sample.name.clone(), slot);
-                        id
-                    }
-                };
-                row.push((id, sample.value));
-                report.stored += 1;
-            }
-            if row.is_empty() {
-                continue;
-            }
-            let row = sorted_last_wins(row);
-            let added = tx.execute(
-                "INSERT INTO raw (ts, v) VALUES (?1, ?2) ON CONFLICT (ts) DO NOTHING",
-                params![tick.ts, packed::encode_raw(&row)],
-            )?;
-            if added == 0 {
-                let old: Vec<u8> =
-                    tx.query_row("SELECT v FROM raw WHERE ts = ?1", [tick.ts], |r| r.get(0))?;
-                // A damaged old row is replaced by the new values.
-                let mut merged = packed::decode_raw(&old).unwrap_or_default();
-                merged.extend(row);
-                tx.execute(
-                    "UPDATE raw SET v = ?2 WHERE ts = ?1",
-                    params![tick.ts, packed::encode_raw(&sorted_last_wins(merged))],
-                )?;
-            }
-        }
-        {
-            let mut update = tx.prepare("UPDATE series SET last_seen = ?2 WHERE id = ?1")?;
-            for name in moved {
-                if let Some(slot) = self.ids.get_mut(&name) {
-                    update.execute(params![slot.id, slot.seen])?;
-                    slot.dirty = false;
-                }
-            }
-        }
+        let report = write_ticks(&tx, &mut self.ids, max_series, ticks, Merge::LastWins)?;
         tx.commit()?;
         Ok(report)
     }
@@ -378,10 +319,14 @@ impl Store {
             .conn
             .prepare("SELECT name, first_seen, last_seen FROM series ORDER BY name")?;
         let rows = stmt.query_map([], |r| {
+            let name: String = r.get(0)?;
+            let unit = series_unit(&name);
             Ok(SeriesEntry {
-                name: r.get(0)?,
                 first_seen: r.get(1)?,
                 last_seen: r.get(2)?,
+                unit: unit.map(|u| u.unit),
+                scale: unit.map_or(1, |u| u.scale),
+                name,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -414,6 +359,112 @@ impl Store {
             })
             .optional()?
             .ok_or_else(|| StoreError::UnknownSeries(name.to_string()))
+    }
+}
+
+/// How a value meets another of its series at one timestamp.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Merge {
+    /// The later value stays: a measurement.
+    LastWins,
+    /// The values add up: a count of what happened (MON-IMPL-36).
+    Add,
+}
+
+/// Writes the samples of `ticks` inside `tx`, registering new names in
+/// `ids`. The caller commits, and reloads `ids` when the transaction fails.
+fn write_ticks(
+    tx: &rusqlite::Transaction<'_>,
+    ids: &mut HashMap<String, Slot>,
+    max_series: usize,
+    ticks: &[Tick],
+    merge: Merge,
+) -> Result<InsertReport> {
+    let mut report = InsertReport::default();
+    let mut moved: Vec<String> = Vec::new();
+    for tick in ticks {
+        let mut row: Vec<(i64, i64)> = Vec::with_capacity(tick.samples.len());
+        for sample in &tick.samples {
+            let known = ids.len();
+            let id = match ids.get_mut(&sample.name) {
+                Some(slot) => {
+                    if tick.ts > slot.seen {
+                        slot.seen = tick.ts;
+                        if !slot.dirty {
+                            slot.dirty = true;
+                            moved.push(sample.name.clone());
+                        }
+                    }
+                    slot.id
+                }
+                None if !name_is_valid(&sample.name) || known >= max_series => {
+                    report.refused += 1;
+                    continue;
+                }
+                None => {
+                    tx.execute(
+                        "INSERT INTO series (name, first_seen, last_seen) VALUES (?1, ?2, ?2)",
+                        params![sample.name, tick.ts],
+                    )?;
+                    let id = tx.last_insert_rowid();
+                    let slot = Slot {
+                        id,
+                        seen: tick.ts,
+                        dirty: false,
+                    };
+                    ids.insert(sample.name.clone(), slot);
+                    id
+                }
+            };
+            row.push((id, sample.value));
+            report.stored += 1;
+        }
+        if row.is_empty() {
+            continue;
+        }
+        let row = sorted_merged(row, merge);
+        let added = tx.execute(
+            "INSERT INTO raw (ts, v) VALUES (?1, ?2) ON CONFLICT (ts) DO NOTHING",
+            params![tick.ts, packed::encode_raw(&row)],
+        )?;
+        if added == 0 {
+            let old: Vec<u8> =
+                tx.query_row("SELECT v FROM raw WHERE ts = ?1", [tick.ts], |r| r.get(0))?;
+            // A damaged old row is replaced by the new values.
+            let mut merged = packed::decode_raw(&old).unwrap_or_default();
+            merged.extend(row);
+            tx.execute(
+                "UPDATE raw SET v = ?2 WHERE ts = ?1",
+                params![tick.ts, packed::encode_raw(&sorted_merged(merged, merge))],
+            )?;
+        }
+    }
+    let mut update = tx.prepare_cached("UPDATE series SET last_seen = ?2 WHERE id = ?1")?;
+    for name in moved {
+        if let Some(slot) = ids.get_mut(&name) {
+            update.execute(params![slot.id, slot.seen])?;
+            slot.dirty = false;
+        }
+    }
+    Ok(report)
+}
+
+/// Sorts `(id, value)` pairs by id and joins pairs of one id by `merge`.
+fn sorted_merged(entries: Vec<(i64, i64)>, merge: Merge) -> Vec<(i64, i64)> {
+    match merge {
+        Merge::LastWins => sorted_last_wins(entries),
+        Merge::Add => {
+            let mut entries = entries;
+            entries.sort_by_key(|entry| entry.0);
+            let mut out: Vec<(i64, i64)> = Vec::with_capacity(entries.len());
+            for (id, value) in entries {
+                match out.last_mut() {
+                    Some(last) if last.0 == id => last.1 = last.1.saturating_add(value),
+                    _ => out.push((id, value)),
+                }
+            }
+            out
+        }
     }
 }
 

@@ -37,6 +37,10 @@ sha2 = "0.11"
 # Unprivileged ICMP echo (`SOCK_DGRAM`, `IPPROTO_ICMP`) for ping checks,
 # through a safe API; already in the lock. MIT OR Apache-2.0.
 socket2 = "0.6"
+# statvfs for filesystem space without unsafe code or a `df` child
+# (MON-IMPL-35). Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT;
+# already in the workspace lock; the linux_raw backend needs no libc.
+rustix = { version = "1", default-features = false, features = ["fs", "std"] }
 
 [dev-dependencies]
 # Test certificates made at run time (Ed25519) for the TLS checks; the same
