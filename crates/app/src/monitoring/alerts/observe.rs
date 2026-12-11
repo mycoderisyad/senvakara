@@ -42,6 +42,8 @@ pub(crate) struct Round {
     pub details: HashMap<Key, String>,
     /// Hosts read again after a failure: their alerts are summed up.
     pub reconnected: bool,
+    /// Rules a host's agent evaluates: the desktop leaves them alone.
+    pub skip: HashSet<String>,
 }
 
 impl Round {

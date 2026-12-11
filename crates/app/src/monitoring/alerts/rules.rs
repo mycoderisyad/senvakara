@@ -405,13 +405,22 @@ impl App {
     }
 
     /// Mutes one subject (component or host id) of a rule, or unmutes it.
+    /// When a host's agent evaluates the rule, its subjects there are
+    /// muted too (in the background). A whole-rule mute reaches the agent
+    /// with the next push of the rules.
     pub fn monitoring_mute_subject(
-        &self,
+        self: &Arc<Self>,
         rule_id: String,
         subject: String,
         until_ms: Option<i64>,
     ) -> CmdResult<()> {
-        mute_subject(&self.state.db.lock().unwrap(), &rule_id, &subject, until_ms)
+        mute_subject(&self.state.db.lock().unwrap(), &rule_id, &subject, until_ms)?;
+        crate::monitoring::agent::forward(
+            self,
+            &rule_id,
+            crate::monitoring::agent::Forward::Mute { until_ms },
+        );
+        Ok(())
     }
 
     /// Removes a rule; a removed default does not come back by itself.

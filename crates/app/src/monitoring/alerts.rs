@@ -32,6 +32,8 @@ pub use notify::{notifications, AlertNotice, JumpTarget, NoticeKind, Notificatio
 pub use rules::{RemovedDefault, RuleEdit, RuleView};
 pub use settings::AlertSettings;
 
-pub(crate) use engine::{observer, poll_providers, State};
+pub(crate) use engine::{fold_agent, observer, poll_providers, State};
 pub(crate) use observe::{COMPONENT_SIGNALS, HOST_SIGNALS};
 pub(crate) use rules::{parse as parse_rule, seed_quietly};
+#[cfg(test)]
+pub(crate) use {engine::evaluate_round, observe::Round};

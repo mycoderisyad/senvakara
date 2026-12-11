@@ -14,6 +14,7 @@
 //! `App` keeps its fields.
 
 mod access;
+mod agent;
 mod alerts;
 mod api;
 mod background;
@@ -34,6 +35,10 @@ use std::sync::{Arc, OnceLock};
 pub use access::{
     hint_sentence, AccessLogView, AccessSignalsView, AccessView, Rotation, ACCESS_TIMEOUT,
     ACCESS_WINDOW_BYTES, SIGNALS_SPAN_SECS, SIGNALS_WINDOW_BYTES, TOP_ROWS,
+};
+pub use agent::{
+    AgentOptions, AgentRun, AgentState, AgentStatus, HistoryPoint, HistoryScope, HistorySeries,
+    HistoryView,
 };
 pub use alerts::{
     notifications, AlertEvent, AlertNotice, AlertSettings, InboxEventView, InboxView, JumpTarget,
@@ -62,7 +67,7 @@ pub use security::{
 pub use senvakara_monitor_core::cgroup::CgroupVersion;
 pub use senvakara_monitor_core::rules::{Condition, Rule, Severity};
 pub use senvakara_monitor_core::scan::{Proposal, Unseen};
-pub use senvakara_storage::{AppRecord, ComponentRecord};
+pub use senvakara_storage::{AppRecord, ComponentRecord, NamedFileRecord};
 pub use views::{
     AppRef, AppSummary, ComponentPick, ComponentUse, HostSummary, LiveEvent, ProposalView,
     ScanView, UseState, WatchId, WatchScope,
@@ -87,6 +92,8 @@ pub struct Service {
     providers: providers::State,
     alerts: alerts::State,
     background: background::State,
+    /// The host agents (MON-IMPL-40).
+    agent: agent::State,
 }
 
 impl Service {
