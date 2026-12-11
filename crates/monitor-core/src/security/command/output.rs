@@ -59,6 +59,9 @@ pub fn split_combined_output(output: &[u8], nonce: &str) -> CombinedOutput {
             continue;
         };
         let control = String::from_utf8_lossy(control);
+        // A file checked out with CRLF (the fixtures on Windows) or a
+        // stray `\r` must not reach the status or the message.
+        let control = control.trim_end_matches('\r');
         let mut words = control.splitn(3, ' ');
         let (verb, name, rest) = (words.next(), words.next(), words.next().unwrap_or(""));
         let Some(part) = name.and_then(SecurityPart::from_name) else {
