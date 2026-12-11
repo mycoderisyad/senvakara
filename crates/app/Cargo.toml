@@ -14,7 +14,8 @@ senvakara-secrets = { path = "../secrets" }
 senvakara-adapters-ssh = { path = "../adapters-ssh" }
 senvakara-adapters-adb = { path = "../adapters-adb" }
 senvakara-adapters-scrcpy = { path = "../adapters-scrcpy" }
-senvakara-metrics = { path = "../metrics" }
+# Host metrics parsing (procfs::host) and the monitoring model.
+senvakara-monitor-core = { path = "../monitor-core" }
 senvakara-workflow = { path = "../workflow" }
 senvakara-adapters-github = { path = "../adapters-github" }
 # Pinned to 0.38: 0.39+ requires rustc 1.95 (toolchain here: 1.94).

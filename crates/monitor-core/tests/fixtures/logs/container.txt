@@ -1,0 +1,6 @@
+2026-12-11T10:00:00.123456789Z 192.0.2.10 - - "GET /health HTTP/1.1" 200 2
+2026-12-11T10:00:01.000000000Z 2026/12/11 10:00:01 [error] 29#29: *7 upstream timed out (110: Connection timed out) while reading response header from upstream
+2026-12-11T10:00:02.5Z {"level":"info","msg":"request done","status":200}
+2026-12-11T17:00:03.000000000+07:00 WARN: disk almost full
+2026-12-11T10:00:04.000000000Z
+not a timestamped line
