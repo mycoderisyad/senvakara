@@ -10,13 +10,15 @@
 //! log, or put into an [`Error`] or a `Debug` output.
 
 mod api;
+pub mod cloudflare;
 mod error;
 pub mod https;
 mod model;
 mod text;
+mod time;
 pub mod vercel;
 mod wire;
 
 pub use api::RateLimit;
 pub use error::Error;
-pub use model::{DeployState, Deployment, Level, Listed, LogLine, TokenCheck};
+pub use model::{DeployState, Deployment, Level, Listed, LogLine, TokenCheck, Window};

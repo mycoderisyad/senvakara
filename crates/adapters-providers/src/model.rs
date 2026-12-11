@@ -97,6 +97,45 @@ pub struct Deployment {
     pub message: Option<String>,
 }
 
+/// A time window, in milliseconds since 1970: `from` before `to`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    from_ms: i64,
+    to_ms: i64,
+}
+
+impl Window {
+    /// Fails with [`Error::Invalid`](crate::Error::Invalid) unless
+    /// `from_ms` is before `to_ms` and both are after 1970.
+    pub fn new(from_ms: i64, to_ms: i64) -> Result<Window, crate::Error> {
+        if from_ms < 0 || from_ms >= to_ms {
+            return Err(crate::Error::Invalid(
+                "The time window must start before it ends.".into(),
+            ));
+        }
+        Ok(Window { from_ms, to_ms })
+    }
+
+    pub fn from_ms(self) -> i64 {
+        self.from_ms
+    }
+
+    pub fn to_ms(self) -> i64 {
+        self.to_ms
+    }
+
+    /// Fails with [`Error::Invalid`](crate::Error::Invalid) when the window
+    /// is longer than `max_ms`, naming the limit in `what`.
+    pub(crate) fn at_most(self, max_ms: i64, what: &str) -> Result<Window, crate::Error> {
+        if self.to_ms - self.from_ms > max_ms {
+            return Err(crate::Error::Invalid(format!(
+                "The time window is too long: {what}."
+            )));
+        }
+        Ok(self)
+    }
+}
+
 /// Longest log message kept, in characters.
 pub(crate) const LOG_MESSAGE_MAX: usize = 2000;
 
