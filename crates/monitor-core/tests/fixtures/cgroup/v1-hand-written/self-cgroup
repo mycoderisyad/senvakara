@@ -1,0 +1,5 @@
+12:pids:/user.slice/user-1000.slice/session-3.scope
+11:memory:/user.slice/user-1000.slice/session-3.scope
+6:blkio:/user.slice
+4:cpu,cpuacct:/user.slice
+1:name=systemd:/user.slice/user-1000.slice/session-3.scope

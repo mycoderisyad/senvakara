@@ -5350,6 +5350,8 @@ dependencies = [
 name = "senvakara-monitor-core"
 version = "0.5.0"
 dependencies = [
+ "senvakara-core",
+ "senvakara-metrics",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

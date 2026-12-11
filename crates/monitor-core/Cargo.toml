@@ -10,3 +10,10 @@ description = "App monitoring model, parsers, log query, alert rules and error g
 serde.workspace = true
 serde_json = "1"
 thiserror.workspace = true
+# HostId: a component on a host refers to the host by the existing id type.
+senvakara-core = { path = "../core" }
+
+[dev-dependencies]
+# Temporary: the side-by-side test proves the moved host metrics give the
+# values of the crate they replace (ADR-049). Removed with that crate.
+senvakara-metrics = { path = "../metrics" }
