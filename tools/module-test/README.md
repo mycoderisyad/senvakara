@@ -82,6 +82,9 @@ emitted files are the same as on Linux.)
 | `expect_check` | no (`10`) | Exit status of the first `check.sh` on a fresh system. `0` only when a fresh image already has what the module sets up; apply then still runs, to prove it changes nothing. |
 | `needs` | no (`[]`) | Modules applied first in the same container with their own cases; `"docker"` is short for `runtime.docker` (all `app.*` modules). |
 | `notes` | yes | One sentence: what the case covers and why anything is skipped. |
+| `uploads` | no (`{}`) | Files uploaded into the module folder next to the module's own, mode 0600, as the app uploads the agent binary for `monitoring.agent`: file name to `env:VAR` (a file the runner names; the case is skipped while `VAR` is unset) or `fixture:<file>` (in `tools/module-test/fixtures/`). A string setting `@sha256:<name>` or `@version:<name>` becomes that file's SHA-256 or the second word of what `<file> version` prints, the values the app fills in. |
+| `runs` | no (`[]`) | Further runs, each `{name, when, params, replace, expect_check, expect_apply, expect_recheck, unchanged}`: `when` is `before` (the first check) or `after_health`; `params` override the case's; `replace` writes fixtures as root (0755) at absolute paths first; apply and the second check run only with their expected status; `unchanged` compares the idempotence snapshot before and after. Not for guarded modules. |
+| `remove_keeps` | no (`[]`) | Paths that must still exist after `remove.sh` and that its output must name (data it never deletes). |
 
 Unknown keys are an error. `emit-all` also fails on: two cases for one module, a case for a
 module that runs nothing on a host, a `needs` without a case, a secret given under `params`.
@@ -172,6 +175,9 @@ case and every case a module; with `--base <ref>`, a module whose files changed 
 `.github/workflows/modules.yml`:
 
 - `lint` on a pull request that touches `crates/workflow/`, `crates/app/src/wfrun/`, `tools/module-test/` or the workflow file (about a minute: checkout, shellcheck image pull, lint).
+- `agent` builds the Linux agent for x86_64 (cargo-zigbuild, as `release.yml`) when the
+  containers job runs; the containers job downloads it and names it in `MODULE_TEST_AGENT_BIN`
+  for the `monitoring.agent` case.
 - `containers` (matrix of the six systems, in parallel; a module is only tested on the systems its `os` list names) when a pull request touches the catalog,
   the harness, the example or the launch code, and by manual dispatch (optionally with module
   ids). A pull request that changes only some module folders tests only those modules. Each job

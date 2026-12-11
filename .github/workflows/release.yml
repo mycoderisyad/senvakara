@@ -1,6 +1,7 @@
 name: Release
 
-# Builds the Windows release: a portable zip and the NSIS installer.
+# Builds the Windows release: a portable zip and the NSIS installer, with the Linux
+# agent for x86_64 and aarch64 built first in the same run (ADR-044, MON-IMPL-38).
 # - Push a tag `vX.Y.Z` (matching the workspace version) to publish a GitHub Release.
 # - Run it by hand (Actions tab, "Run workflow") to get the files as a build artifact only.
 on:
@@ -17,7 +18,94 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The Linux agent, built with cargo-zigbuild and the Zig pinned in MON-SPIKE-01, the same
+  # commands as tools/build/agent.mjs on a developer PC. The Windows job ships exactly these
+  # files and compiles in their SHA-256; it fails when one is missing or differs.
+  agent:
+    name: agent ${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        arch: [x86_64, aarch64]
+    env:
+      CARGO_TERM_COLOR: never
+      # Version and SHA-256 of the x86_64-linux tarball from
+      # https://ziglang.org/download/index.json (MON-SPIKE-01).
+      ZIG_VERSION: "0.17.1"
+      ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+      CARGO_ZIGBUILD_VERSION: "0.24.1"
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same toolchain as the Windows job. No build cache: a release agent is built from
+      # a clean target folder.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          targets: ${{ matrix.arch }}-unknown-linux-musl
+
+      - name: Install Zig (pinned, SHA-256 checked)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/zig.tar.xz" "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
+          echo "${ZIG_SHA256}  $RUNNER_TEMP/zig.tar.xz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/zig"
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP/zig" --strip-components=1
+          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+
+      - name: Install cargo-zigbuild
+        run: cargo install cargo-zigbuild --version "${CARGO_ZIGBUILD_VERSION}" --locked
+
+      - name: Tool versions
+        run: |
+          rustc --version --verbose
+          zig version
+          cargo install --list | grep -A1 cargo-zigbuild
+
+      # --locked, SOURCE_DATE_EPOCH from the commit, and RUSTFLAGS that remap the checkout,
+      # cargo home and rustup home (set by the script for this build only).
+      - name: Build
+        run: node tools/build/agent.mjs build --target "${{ matrix.arch }}" --out dist-agent
+
+      # The root release profile strips (strip = true); a static binary has no interpreter
+      # and no NEEDED entry.
+      - name: Check the binary is static and stripped
+        run: |
+          set -euo pipefail
+          f="dist-agent/senvakara-agent-${{ matrix.arch }}-linux-musl"
+          file "$f"
+          file "$f" | grep -q ', stripped' || { echo "::error::$f is not stripped"; exit 1; }
+          if readelf -lW "$f" | grep -E 'INTERP|Requesting program interpreter'; then
+            echo "::error::$f has a program interpreter"; exit 1
+          fi
+          if readelf -d "$f" 2>&1 | grep -E '\(NEEDED\)'; then
+            echo "::error::$f needs shared libraries"; exit 1
+          fi
+
+      - name: Run it on the runner
+        if: matrix.arch == 'x86_64'
+        run: ./dist-agent/senvakara-agent-x86_64-linux-musl version
+
+      - name: Size and SHA-256
+        run: |
+          {
+            echo "### senvakara-agent ${{ matrix.arch }}"
+            echo '```'
+            stat -c '%s bytes %n' dist-agent/senvakara-agent-*
+            cat dist-agent/*.sha256
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-${{ matrix.arch }}
+          path: dist-agent/*
+          if-no-files-found: error
+          retention-days: 14
+
   windows:
+    needs: agent
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -56,8 +144,29 @@ jobs:
             exit 1
           }
 
+      # Both agent binaries of this run, checked against the sums their job wrote. Their
+      # SHA-256 goes into $GITHUB_ENV, so the build below compiles them into
+      # crates/app/src/agentbin.rs; a missing file or a wrong sum fails the release here.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: agent-*
+          merge-multiple: true
+          path: target/agent-dist
+      - name: Stage the agent binaries
+        run: node tools/build/agent.mjs stage target/agent-dist target/agent-dist --github-env "$GITHUB_ENV"
+
       - name: Build
         run: cargo build --release --locked -p senvakara
+
+      # The hashes really reached the build: crates/app's release check reads them back and
+      # hashes the staged files (`a_release_build_ships_files_that_match_the_compiled_hashes`).
+      - name: Check the agent hashes compiled in
+        env:
+          SENVAKARA_REQUIRE_AGENT: "1"
+          SENVAKARA_AGENT_DIR: target/agent-dist
+        run: |
+          cargo test --locked -p senvakara-app --lib agentbin
+          node tools/build/agent.mjs verify target/agent-dist
 
       # The embedded Remote Desktop client is a second binary with its own Cargo.lock
       # (ADR-041). It ships next to senvakara.exe; the packager would leave a missing file out
@@ -80,9 +189,18 @@ jobs:
           $v = "${{ steps.version.outputs.version }}"
           New-Item -ItemType Directory -Force dist, portable | Out-Null
           Copy-Item target/release/senvakara.exe, rdp-helper/target/release/senvakara-rdp.exe, LICENSE, apps/senvakara/resources/THIRD_PARTY_NOTICES.md portable/
+          Copy-Item target/agent-dist/senvakara-agent-x86_64-linux-musl, target/agent-dist/senvakara-agent-aarch64-linux-musl portable/
           Compress-Archive -Path portable/* -DestinationPath "dist/senvakara_${v}_x64-portable.zip"
           Copy-Item target/release/bundle/*-setup.exe dist/
+          # The agent binaries and their sums as release assets, so anyone can hash-check
+          # what the desktop installs (MONITORING.md §10).
+          Copy-Item target/agent-dist/senvakara-agent-x86_64-linux-musl, target/agent-dist/senvakara-agent-aarch64-linux-musl dist/
+          Copy-Item target/agent-dist/SHA256SUMS "dist/senvakara-agent_${v}_SHA256SUMS"
           Get-ChildItem dist
+
+      # What ships next to senvakara.exe is what was compiled in.
+      - name: Check the shipped agent binaries
+        run: node tools/build/agent.mjs verify portable
 
       - uses: actions/upload-artifact@v4
         with:

@@ -20,6 +20,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::parse::event_id;
+use crate::sourcemap::{DebugImages, Original};
 
 /// Bytes of each fingerprint entry, and entries kept.
 const MAX_FINGERPRINT_PART: usize = 256;
@@ -89,6 +90,11 @@ pub struct Event {
     pub fingerprint: Vec<String>,
     /// The SDK that sent it.
     pub sdk: Option<Sdk>,
+    /// The `sourcemap` images of `debug_meta`: the debug id of each
+    /// minified file in the frames (MON-IMPL-50). Events stored before
+    /// source maps read back with none.
+    #[serde(default)]
+    pub debug_images: DebugImages,
 }
 
 /// A message, as shown and as its template before parameters.
@@ -151,6 +157,11 @@ pub struct Frame {
     pub post_context: Vec<String>,
     /// Local variables, capped like other free-form trees.
     pub vars: Option<Value>,
+    /// Where a minified frame came from, found through a source map by
+    /// the hub; the fields above stay as the SDK sent them. Never set by
+    /// [`normalize_event`], whatever the payload holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<Box<Original>>,
 }
 
 /// One breadcrumb.
@@ -259,6 +270,7 @@ pub fn normalize_event(payload: &[u8], header_event_id: Option<&str>) -> Result<
         extra: json::tree_map(map.get("extra")),
         fingerprint: fingerprint(map.get("fingerprint")),
         sdk: parts::sdk(map.get("sdk")),
+        debug_images: DebugImages::from_debug_meta(map.get("debug_meta")),
     })
 }
 

@@ -144,6 +144,7 @@ mod tests {
             pre_context: Vec::new(),
             post_context: Vec::new(),
             vars: None,
+            original: None,
         }
     }
 

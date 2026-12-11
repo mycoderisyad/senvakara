@@ -1,0 +1,324 @@
+//! The intake listener: the hub's only TCP listener, on
+//! `127.0.0.1:<intake_port>` behind the operator's TLS reverse proxy. It
+//! serves two path prefixes and nothing else:
+//!
+//! - `/hb/<token>`: heartbeat pings (`hub_uptime`, MON-IMPL-44);
+//! - `/api/<project>/envelope/`: error envelopes from Sentry SDKs
+//!   (`hub_errors`, MON-IMPL-46);
+//! - `/api/0/organizations/<org>/chunk-upload/` and
+//!   `.../artifactbundle/assemble/`: source map uploads of the bundler
+//!   plugins (`hub_errors`, MON-IMPL-50).
+//!
+//! Blocking, no framework: one accept thread hands each connection to a
+//! fixed pool of workers (`intake_workers`, 2) through a bounded queue
+//! (`intake_queue`, 16). When every worker is busy and the queue is full,
+//! the connection goes to one refuser thread (queue of 32) that answers
+//! 503 with `Retry-After: 5`; past that queue too, it is closed unread.
+//! One request per connection, always `Connection: close`.
+//!
+//! Memory: each worker holds an 8 KiB read buffer, at most `max_body + 1`
+//! bytes of body (512 KiB) and the decoded envelope (at most 1 MiB,
+//! `events::limits`), so two workers stay under 4 MiB for events. An
+//! upload request holds up to 8 MiB of chunks, and an assembly the bundle
+//! (32 MiB) and one map at a time (32 MiB) with its parse. The rate
+//! limiters track at most 4,096 addresses and 4,096 keys each.
+
+mod beat;
+mod events;
+mod http;
+mod upload;
+
+use std::io::{BufReader, Read};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::sync::mpsc::{sync_channel, Receiver, TrySendError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use senvakara_monitor_core::envelope::{Answer, Limits, ProjectKey, RateLimiter};
+use senvakara_monitor_core::protocol::Role;
+
+use self::http::{DeadlineReader, HttpError, Request};
+use super::heartbeat::TokenTable;
+use super::{log, Hub};
+
+/// Read buffer of a connection.
+const READ_BUFFER: usize = 8 * 1024;
+const ACCEPT_STACK: usize = 128 * 1024;
+const WORKER_STACK: usize = 512 * 1024;
+/// How long one read or write may wait.
+const IO_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long one whole request may take to arrive.
+const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
+/// Longest gentle close, and most bytes dropped during it.
+const LINGER_TIME: Duration = Duration::from_secs(1);
+const LINGER_BYTES: usize = 1024 * 1024;
+/// Connections waiting for their 503 when the listener is full.
+const BUSY_QUEUE: usize = 32;
+const BUSY_STACK: usize = 64 * 1024;
+/// How long a 503 may take to write, and its gentle close.
+const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
+
+/// The time-outs, shorter in tests.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Timing {
+    pub(crate) io: Duration,
+    pub(crate) deadline: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            io: IO_TIMEOUT,
+            deadline: REQUEST_DEADLINE,
+        }
+    }
+}
+
+/// What the workers share.
+pub(crate) struct Intake {
+    hub: Arc<Hub>,
+    timing: Timing,
+    /// Rate state of `/hb/`.
+    beat_rate: Mutex<RateLimiter>,
+    tokens: Mutex<TokenTable>,
+    /// Rate state of `/api/`: per address and per project key.
+    event_rate: Mutex<RateLimiter>,
+    /// Rate state of source map uploads, per address.
+    upload_rate: Mutex<RateLimiter>,
+    limits: Limits,
+    /// The project keys and the key generation they were read at.
+    keys: Mutex<(Option<u64>, Vec<ProjectKey>)>,
+    /// Monotonic origin of the rate limiters' clock.
+    started: Instant,
+}
+
+impl Intake {
+    fn new(hub: Arc<Hub>, timing: Timing) -> Self {
+        Self {
+            hub,
+            timing,
+            beat_rate: Mutex::new(RateLimiter::new()),
+            tokens: Mutex::new(TokenTable::default()),
+            event_rate: Mutex::new(RateLimiter::new()),
+            upload_rate: Mutex::new(RateLimiter::new()),
+            limits: events::limits(),
+            keys: Mutex::new((None, Vec::new())),
+            started: Instant::now(),
+        }
+    }
+
+    /// The project keys, read again after any key change.
+    fn keys(&self) -> Vec<ProjectKey> {
+        let generation = self.hub.keys_generation();
+        let mut cached = self.keys.lock().unwrap();
+        if cached.0 != Some(generation) {
+            *cached = (Some(generation), self.hub.project_keys());
+        }
+        cached.1.clone()
+    }
+
+    /// Milliseconds since the listener started, for the rate limiters.
+    fn rate_ms(&self) -> u64 {
+        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+}
+
+/// Binds `127.0.0.1:<intake_port>` and starts serving.
+///
+/// Fails when the port cannot be bound or a thread cannot start.
+pub(crate) fn start(hub: &Arc<Hub>) -> std::io::Result<SocketAddr> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, hub.config.intake_port))?;
+    serve(Arc::clone(hub), listener, Timing::default())
+}
+
+/// Serves `listener` with `intake_workers` workers and a queue of
+/// `intake_queue` connections.
+pub(crate) fn serve(
+    hub: Arc<Hub>,
+    listener: TcpListener,
+    timing: Timing,
+) -> std::io::Result<SocketAddr> {
+    let address = listener.local_addr()?;
+    let (workers, queue) = (hub.config.intake_workers, hub.config.intake_queue);
+    let intake = Arc::new(Intake::new(hub, timing));
+    let (sender, receiver) = sync_channel::<TcpStream>(queue);
+    let receiver = Arc::new(Mutex::new(receiver));
+    for number in 0..workers {
+        let intake = Arc::clone(&intake);
+        let receiver = Arc::clone(&receiver);
+        thread::Builder::new()
+            .name(format!("hub-intake-{number}"))
+            .stack_size(WORKER_STACK)
+            .spawn(move || work(&intake, &receiver))?;
+    }
+    let (refuse, refused) = sync_channel::<TcpStream>(BUSY_QUEUE);
+    thread::Builder::new()
+        .name("hub-intake-busy".to_owned())
+        .stack_size(BUSY_STACK)
+        .spawn(move || {
+            for stream in refused {
+                busy(&stream);
+            }
+        })?;
+    thread::Builder::new()
+        .name("hub-intake".to_owned())
+        .stack_size(ACCEPT_STACK)
+        .spawn(move || {
+            for stream in listener.incoming() {
+                let stream = match stream {
+                    Ok(stream) => stream,
+                    Err(error) => {
+                        // Out of descriptors, mostly: wait instead of
+                        // spinning.
+                        log(format_args!("the intake listener cannot accept: {error}"));
+                        thread::sleep(Duration::from_millis(100));
+                        continue;
+                    }
+                };
+                match sender.try_send(stream) {
+                    Ok(()) => {}
+                    Err(TrySendError::Full(stream)) => {
+                        // Past this queue too the connection is dropped.
+                        let _ = refuse.try_send(stream);
+                    }
+                    Err(TrySendError::Disconnected(_)) => return,
+                }
+            }
+        })?;
+    Ok(address)
+}
+
+fn work(intake: &Intake, receiver: &Mutex<Receiver<TcpStream>>) {
+    loop {
+        let next = receiver.lock().unwrap().recv();
+        match next {
+            Ok(stream) => handle(intake, &stream),
+            Err(_) => return,
+        }
+    }
+}
+
+/// Every worker is busy and the queue is full.
+fn busy(stream: &TcpStream) {
+    let mut answer = http::plain(503, "");
+    answer.headers.push(("Retry-After", "5".to_owned()));
+    let _ = stream.set_write_timeout(Some(BUSY_TIMEOUT));
+    let mut out = stream;
+    if http::write_answer(&mut out, &answer, false).is_ok() {
+        linger(stream, BUSY_TIMEOUT);
+    }
+}
+
+/// Reads one request, answers it and closes the connection.
+fn handle(intake: &Intake, stream: &TcpStream) {
+    let Ok(peer) = stream.peer_addr() else {
+        return;
+    };
+    let _ = stream.set_write_timeout(Some(intake.timing.io));
+    let _ = stream.set_nodelay(true);
+    let source = DeadlineReader {
+        stream,
+        io_timeout: intake.timing.io,
+        deadline: Instant::now() + intake.timing.deadline,
+    };
+    let mut reader = BufReader::with_capacity(READ_BUFFER, source);
+    let mut out = stream;
+    let (answer, head_only) = match http::read_head(&mut reader) {
+        Ok(request) => {
+            let client = client_address(peer.ip(), &request, intake.hub.config.trust_forwarded_for);
+            let answer = route(intake, &request, client, &mut reader, &mut out);
+            (answer, request.method == "HEAD")
+        }
+        Err(error) => match error.status() {
+            Some(status) => (Some(http::plain(status, "")), false),
+            None => return,
+        },
+    };
+    if let Some(answer) = answer {
+        if http::write_answer(&mut out, &answer, head_only).is_ok() {
+            linger(stream, LINGER_TIME);
+        }
+    }
+}
+
+/// Closes gently: stops writing, then reads and drops what the client is
+/// still sending (a body that was refused unread) for a bounded time, so
+/// the close is not a reset that could destroy the answer in flight.
+fn linger(stream: &TcpStream, longest: Duration) {
+    let _ = stream.shutdown(Shutdown::Write);
+    let until = Instant::now() + longest;
+    let mut left = LINGER_BYTES;
+    let mut sink = [0u8; 4096];
+    let mut input = stream;
+    while left > 0 {
+        let time = until.saturating_duration_since(Instant::now());
+        if time.is_zero() || input.set_read_timeout(Some(time)).is_err() {
+            return;
+        }
+        match input.read(&mut sink) {
+            Ok(0) | Err(_) => return,
+            Ok(read) => left = left.saturating_sub(read),
+        }
+    }
+}
+
+/// The answer of a path; `None` when the client is gone.
+fn route(
+    intake: &Intake,
+    request: &Request,
+    client: IpAddr,
+    reader: &mut BufReader<DeadlineReader<'_>>,
+    out: &mut &TcpStream,
+) -> Option<Answer> {
+    let hub = &intake.hub;
+    let path = request.path();
+    let found = if path.starts_with("/hb/") && hub.has(Role::HubUptime) {
+        beat::answer(intake, request, client, reader, out)
+    } else if upload::is_upload_path(path) && hub.has(Role::HubErrors) {
+        upload::answer(intake, request, client, reader, out)
+    } else if path.starts_with("/api/") && hub.has(Role::HubErrors) {
+        events::answer(intake, request, client, reader, out)
+    } else {
+        Ok(http::plain(404, ""))
+    };
+    match found {
+        Ok(answer) => Some(answer),
+        Err(error) => error.status().map(|status| http::plain(status, "")),
+    }
+}
+
+/// The client's address: the socket's peer, or with
+/// `intake_trust_forwarded_for` on and a loopback peer (the reverse proxy
+/// on this host), the right-most `X-Forwarded-For` entry. A proxy appends
+/// the address it accepted the connection from to the end of the list;
+/// every entry left of it came from the client and can be forged.
+pub(crate) fn client_address(peer: IpAddr, request: &Request, trust: bool) -> IpAddr {
+    if !trust || !peer.is_loopback() {
+        return peer;
+    }
+    request
+        .headers_named("x-forwarded-for")
+        .last()
+        .and_then(|list| list.rsplit(',').next())
+        .and_then(|entry| entry.trim().parse().ok())
+        .unwrap_or(peer)
+}
+
+/// Sends `100 Continue` when the client waits for it, then reads the
+/// body up to `cap` (keeping one byte more to tell it was too large).
+pub(crate) fn read_body(
+    request: &Request,
+    reader: &mut BufReader<DeadlineReader<'_>>,
+    out: &mut &TcpStream,
+    cap: usize,
+) -> Result<Vec<u8>, HttpError> {
+    let kind = request.body_kind()?;
+    if request.expects_continue()? && kind != http::BodyKind::Empty {
+        http::write_continue(out).map_err(|_| HttpError::Gone)?;
+    }
+    http::read_body(reader, kind, cap)
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

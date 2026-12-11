@@ -56,7 +56,7 @@ fn disk_rule() -> Rule {
         id: RuleId::new("disk"),
         name: "Disk nearly full".into(),
         description: "Check the disk.".into(),
-        signal: SignalName::new("host.disk_used_percent"),
+        signal: SignalName::new("disk.used_percent"),
         condition: Condition::Above { value: 90.0 },
         hold_secs: 300,
         severity: Severity::Warning,

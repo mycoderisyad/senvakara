@@ -93,6 +93,7 @@ fn the_documented_debug_meta_image_matches_a_frame_by_abs_path() {
         pre_context: Vec::new(),
         post_context: Vec::new(),
         vars: None,
+        original: None,
     };
     assert_eq!(
         images.for_frame(&frame),

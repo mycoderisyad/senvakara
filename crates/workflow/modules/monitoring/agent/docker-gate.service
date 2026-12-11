@@ -1,0 +1,46 @@
+# Installed by Senvakara (monitoring.agent) as senvakara-docker-gate@.service. Change it there.
+# One gate connection: the request comes on the socket (stdin), only an allowed GET goes on
+# to Docker. The gate user is in the docker group for this service only, not in /etc/group.
+[Unit]
+Description=Senvakara read-only Docker gate (one connection)
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/senvakara-agent docker-gate
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+User=senvakara-gate
+Group=senvakara-gate
+SupplementaryGroups=docker
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+PrivateNetwork=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=
+KeyringMode=private
+RemoveIPC=yes
+UMask=0077
+IPAddressDeny=any

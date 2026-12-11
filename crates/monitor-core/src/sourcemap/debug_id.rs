@@ -13,6 +13,7 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::envelope::Frame;
@@ -77,6 +78,21 @@ impl fmt::Display for DebugId {
     }
 }
 
+/// Written as the hyphenated lowercase UUID.
+impl Serialize for DebugId {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// Read with [`DebugId::parse`]; anything else is an error.
+impl<'de> Deserialize<'de> for DebugId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text).ok_or_else(|| serde::de::Error::custom("a debug id is a UUID"))
+    }
+}
+
 fn hex(digit: u8) -> Option<u8> {
     match digit {
         b'0'..=b'9' => Some(digit - b'0'),
@@ -118,7 +134,7 @@ pub fn debug_id_from_minified(text: &[u8]) -> Option<DebugId> {
 }
 
 /// One `sourcemap` image of an event's `debug_meta`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DebugImage {
     /// Path or URL of the minified file, as in the frames.
     pub code_file: String,
@@ -126,10 +142,25 @@ pub struct DebugImage {
     pub debug_id: DebugId,
 }
 
-/// The `sourcemap` images of one event, at most [`MAX_IMAGES`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// The `sourcemap` images of one event, at most [`MAX_IMAGES`]. Stored
+/// with the event as a plain list; a stored list is capped again when it
+/// is read back.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Vec<DebugImage>", into = "Vec<DebugImage>")]
 pub struct DebugImages {
     images: Vec<DebugImage>,
+}
+
+impl From<Vec<DebugImage>> for DebugImages {
+    fn from(images: Vec<DebugImage>) -> Self {
+        Self::new(images)
+    }
+}
+
+impl From<DebugImages> for Vec<DebugImage> {
+    fn from(images: DebugImages) -> Self {
+        images.images
+    }
 }
 
 impl DebugImages {
@@ -245,6 +276,27 @@ mod tests {
         ] {
             assert_eq!(DebugId::parse(text), None, "{text:?}");
         }
+    }
+
+    #[test]
+    fn images_are_stored_as_a_list_and_capped_when_read_back() {
+        let image = DebugImage {
+            code_file: "app:///_next/a.js".to_owned(),
+            debug_id: DebugId::parse("85314830-023f-4cf1-a267-535f4e37bb17").unwrap(),
+        };
+        let images = DebugImages::new(vec![image.clone()]);
+        let json = serde_json::to_value(&images).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!([{"code_file": "app:///_next/a.js",
+                                "debug_id": "85314830-023f-4cf1-a267-535f4e37bb17"}])
+        );
+        assert_eq!(serde_json::from_value::<DebugImages>(json).unwrap(), images);
+        let many = serde_json::to_value(vec![image; MAX_IMAGES + 5]).unwrap();
+        let read: DebugImages = serde_json::from_value(many).unwrap();
+        assert_eq!(read.images().len(), MAX_IMAGES);
+        let bad = serde_json::json!([{"code_file": "a.js", "debug_id": "nope"}]);
+        assert!(serde_json::from_value::<DebugImages>(bad).is_err());
     }
 
     #[test]

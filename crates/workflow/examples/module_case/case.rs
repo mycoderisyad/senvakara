@@ -75,6 +75,15 @@ pub(crate) struct Case {
     #[serde(default)]
     pub(crate) needs: Vec<String>,
     pub(crate) notes: String,
+    /// Files uploaded next to the module's own (see `runs.rs`).
+    #[serde(default)]
+    pub(crate) uploads: BTreeMap<String, String>,
+    /// Further check and apply runs with other settings (see `runs.rs`).
+    #[serde(default)]
+    pub(crate) runs: Vec<crate::runs::ExtraRun>,
+    /// Paths remove.sh must leave and name (see `runs.rs`).
+    #[serde(default)]
+    pub(crate) remove_keeps: Vec<String>,
 }
 
 fn needs_apply() -> u32 {
@@ -192,12 +201,20 @@ pub(crate) fn read_case(path: &Path, catalog: &Catalog) -> Result<Case, String> 
             ));
         }
     }
+    // cases/<category>/<id>.json -> tools/module-test/fixtures
+    let fixtures = path
+        .parent()
+        .and_then(Path::parent)
+        .and_then(Path::parent)
+        .map(|p| p.join("fixtures"))
+        .unwrap_or_default();
+    crate::runs::check(&case, module, &fixtures).map_err(|e| format!("{shown}: {e}"))?;
     Ok(case)
 }
 
 /// The node's settings as the graph holds them: secrets become references.
-fn node_params(case: &Case) -> BTreeMap<String, Value> {
-    let mut params = case.params.clone();
+fn node_params(case: &Case, given: &BTreeMap<String, Value>) -> BTreeMap<String, Value> {
+    let mut params = given.clone();
     for name in case.secrets.keys() {
         params.insert(name.clone(), Value::String(secret_ref(name)));
     }
@@ -215,7 +232,17 @@ pub(crate) fn checked_node(
     module: &Module,
     catalog: &Catalog,
 ) -> Result<CheckedNode, String> {
-    let params = node_params(case);
+    checked_node_with(case, &case.params, module, catalog)
+}
+
+/// [`checked_node`] with other settings than the case's own.
+pub(crate) fn checked_node_with(
+    case: &Case,
+    settings: &BTreeMap<String, Value>,
+    module: &Module,
+    catalog: &Catalog,
+) -> Result<CheckedNode, String> {
+    let params = node_params(case, settings);
     let given: BTreeMap<String, Value> = params.clone();
     check_params(&module.manifest.params, &given).map_err(|e| format!("settings: {e}"))?;
     let node = |id: &str, module: &str, params, binding, scripts| Node {

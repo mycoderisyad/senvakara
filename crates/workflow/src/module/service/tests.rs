@@ -81,9 +81,6 @@ fn only_bundled_installing_modules_carry_a_service() {
     m.user_scripts = true;
     assert!(check(&m).is_err());
     m.user_scripts = false;
-    m.category = crate::module::Category::Monitoring;
-    assert!(check(&m).is_err());
-    m.category = crate::module::Category::Networking;
     m.executor = Executor::Adb;
     assert!(check(&m).is_err());
 }

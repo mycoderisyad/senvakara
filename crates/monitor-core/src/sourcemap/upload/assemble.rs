@@ -1,8 +1,8 @@
 //! `POST .../artifactbundle/assemble/`: the request, the states and the pure
 //! step that decides the answer.
 //!
-//! Documented (Sentry API reference, "Assemble an Artifact Bundle"): the
-//! request fields `projects`, `checksum` (SHA-1 of the whole bundle),
+//! Documented (Sentry API reference, "Assemble an Artifact Bundle", read on
+//! 2026-12-11): the request fields `projects` (ids or slugs), `checksum` (SHA-1 of the whole bundle),
 //! `chunks` (SHA-1 of each chunk, in order; empty to poll), `version` and
 //! `dist` (which requires `version`); missing chunks are uploaded and the
 //! request sent again; resending is safe; polling ends at `ok` or `error`.
@@ -45,7 +45,8 @@ pub struct AssembleRequest {
     pub checksum: String,
     /// SHA-1 of each chunk, in bundle order; empty when the client polls.
     pub chunks: Vec<String>,
-    /// Project slugs, at least one.
+    /// Project ids or slugs, at least one. The hub checks their shape
+    /// only: its upload token decides the project.
     pub projects: Vec<String>,
     /// The release the bundle belongs to, if any.
     pub version: Option<String>,

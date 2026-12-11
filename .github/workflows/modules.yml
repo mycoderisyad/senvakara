@@ -11,6 +11,9 @@ on:
       - "crates/app/src/wfrun/**"
       - "tools/module-test/**"
       - ".github/workflows/modules.yml"
+      # The agent that monitoring.agent installs (MON-IMPL-39).
+      - "apps/senvakara-agent/**"
+      - "crates/monitor-core/**"
   workflow_dispatch:
     inputs:
       modules:
@@ -63,10 +66,11 @@ jobs:
           if printf '%s\n' "$changed" | grep -v '^tools/module-test/cases/' | grep -qE '^(tools/module-test/|crates/workflow/examples/module_case/|crates/workflow/modules/README\.md$|\.github/workflows/modules\.yml$|crates/app/src/wfrun/(remote|secrets|guard)\.rs$|crates/workflow/src/(params|session|secrets|health|source)\.rs$)'; then
             echo "run=true" >>"$GITHUB_OUTPUT"
             echo "modules=" >>"$GITHUB_OUTPUT"
-          elif printf '%s\n' "$changed" | grep -qE '^(crates/workflow/modules/|tools/module-test/cases/)'; then
+          elif printf '%s\n' "$changed" | grep -qE '^(crates/workflow/modules/|tools/module-test/cases/|apps/senvakara-agent/|crates/monitor-core/)'; then
             ids=$(printf '%s\n' "$changed" | awk -F/ '
               /^crates\/workflow\/modules\/[^\/]+\/[^\/]+\// { print $4 "." $5 }
-              /^tools\/module-test\/cases\/[^\/]+\/[^\/]+\.json$/ { sub(/\.json$/, "", $5); print $4 "." $5 }' \
+              /^tools\/module-test\/cases\/[^\/]+\/[^\/]+\.json$/ { sub(/\.json$/, "", $5); print $4 "." $5 }
+              /^(apps\/senvakara-agent|crates\/monitor-core)\// { print "monitoring.agent" }' \
               | sort -u | tr '\n' ' ')
             echo "run=true" >>"$GITHUB_OUTPUT"
             echo "modules=$ids" >>"$GITHUB_OUTPUT"
@@ -74,9 +78,51 @@ jobs:
             echo "run=false" >>"$GITHUB_OUTPUT"
           fi
 
-  containers:
+  # The Linux agent for the monitoring.agent case, built as release.yml builds it
+  # (x86_64 only: the runners and the test containers are x86_64).
+  agent:
     needs: lint
-    if: needs.lint.outputs.run == 'true'
+    if: needs.lint.outputs.run == 'true' && (needs.lint.outputs.modules == '' || contains(needs.lint.outputs.modules, 'monitoring.agent'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Keep in step with release.yml (MON-SPIKE-01).
+      ZIG_VERSION: "0.17.1"
+      ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+      CARGO_ZIGBUILD_VERSION: "0.24.1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: module-test-agent
+      - name: Install Zig (pinned, SHA-256 checked)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/zig.tar.xz" "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
+          echo "${ZIG_SHA256}  $RUNNER_TEMP/zig.tar.xz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/zig"
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP/zig" --strip-components=1
+          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+      - name: Install cargo-zigbuild
+        run: cargo install cargo-zigbuild --version "${CARGO_ZIGBUILD_VERSION}" --locked
+      - name: Build the agent
+        run: node tools/build/agent.mjs build --target x86_64 --out target/agent-dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: module-test-agent
+          path: target/agent-dist/*
+          if-no-files-found: error
+          retention-days: 3
+
+  containers:
+    needs: [lint, agent]
+    # Runs when the agent job is skipped (no monitoring.agent in scope) or failed:
+    # then the monitoring.agent case is skipped, and the agent job shows the failure.
+    if: ${{ !cancelled() && needs.lint.result == 'success' && needs.lint.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     # The whole catalog on one system takes about an hour (README "Cost").
     timeout-minutes: 150
@@ -107,6 +153,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: module-case
+      - uses: actions/download-artifact@v4
+        if: needs.agent.result == 'success'
+        with:
+          name: module-test-agent
+          path: target/agent-dist
+      - name: Name the agent for the monitoring.agent case
+        if: needs.agent.result == 'success'
+        run: echo "MODULE_TEST_AGENT_BIN=$PWD/target/agent-dist/senvakara-agent-x86_64-linux-musl" >>"$GITHUB_ENV"
       - name: Emit the scripts the app would upload
         run: cargo run -q -p senvakara-workflow --example module_case -- emit-all tools/module-test/cases target/module-test/scripts
       - name: Run the module tests on ${{ matrix.system }}

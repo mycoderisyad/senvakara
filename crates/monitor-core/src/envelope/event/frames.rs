@@ -101,6 +101,7 @@ fn frame(map: &Map<String, Value>) -> Frame {
         pre_context: lines("pre_context", true),
         post_context: lines("post_context", false),
         vars: map.get("vars").map(tree),
+        original: None,
     }
 }
 

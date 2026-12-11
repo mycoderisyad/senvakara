@@ -1,5 +1,8 @@
 //! Symbolication: the original file, line, column and source lines of each
-//! minified JavaScript frame of an event, found through its debug id.
+//! minified JavaScript frame of an event, found through its debug id, or,
+//! for a frame no `debug_meta` image names, through the event's release and
+//! the frame's file (Sentry developer documentation, "Symbolicator", the
+//! artifact lookup by debug id or else by file URL, release and dist).
 //!
 //! Nothing is replaced: every frame keeps its raw location, so an event
 //! whose map is missing, broken or does not cover a position still shows
@@ -13,16 +16,30 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::{DebugId, DebugImages, SourceMap, SourceMapError, MAX_CONTEXT_LINE};
+use serde::{Deserialize, Serialize};
+
+use super::{DebugId, DebugImages, SourceMap, SourceMapError, MAX_CONTEXT_LINE, MAX_IMAGES};
 use crate::envelope::{Event, Frame};
 
-/// Where the caller keeps maps by debug id, for example the hub's store.
-/// A closure `FnMut(&DebugId) -> Result<Option<Arc<SourceMap>>,
-/// SourceMapError>` is one.
+/// Where the caller keeps maps, for example the hub's store. A closure
+/// `FnMut(&DebugId) -> Result<Option<Arc<SourceMap>>, SourceMapError>` is
+/// one that finds maps by debug id only.
 pub trait MapStore {
     /// The map stored for `id`: `Ok(None)` when there is none, `Err` when
     /// what is stored does not parse. Called at most once per id and event.
     fn source_map(&mut self, id: &DebugId) -> Result<Option<Arc<SourceMap>>, SourceMapError>;
+
+    /// The map for a frame no image names, by the frame's `abs_path` (else
+    /// its `filename`) within the release of the event being symbolicated,
+    /// which the store knows. Called at most once per path and event, for
+    /// at most [`MAX_IMAGES`] paths. None by default.
+    fn source_map_for_file(
+        &mut self,
+        path: &str,
+    ) -> Result<Option<Arc<SourceMap>>, SourceMapError> {
+        let _ = path;
+        Ok(None)
+    }
 }
 
 impl<F> MapStore for F
@@ -39,8 +56,9 @@ where
 pub enum Outcome {
     /// The original location was found.
     Symbolicated,
-    /// No `debug_meta` image names the frame's file (also every frame of a
-    /// platform other than JavaScript).
+    /// No `debug_meta` image names the frame's file and no map was found
+    /// for it by release and file (also every frame of a platform other
+    /// than JavaScript).
     NoDebugId,
     /// The id is known but no map is stored for it.
     MapMissing,
@@ -52,8 +70,8 @@ pub enum Outcome {
 }
 
 /// The original location of a frame. Line and column count from 1, as in
-/// Sentry frames.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Sentry frames. Stored on the frame as [`Frame::original`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Original {
     /// The source file with `sourceRoot` applied, cut to 1024 bytes; `None`
     /// when the map's entry is `null`.
@@ -109,6 +127,7 @@ impl SymbolicatedFrame {
             pre_context: original.pre_context.clone(),
             post_context: original.post_context.clone(),
             vars: self.raw.vars.clone(),
+            original: None,
         }
     }
 }
@@ -149,17 +168,31 @@ impl SymbolicatedEvent {
         }
         out
     }
+
+    /// Writes the original location of every symbolicated frame into
+    /// `event` (the one this was made from) as [`Frame::original`], for
+    /// storing; the raw fields stay as they are.
+    pub fn apply_to(&self, event: &mut Event) {
+        let lists = event
+            .exceptions
+            .iter_mut()
+            .map(|exception| &mut exception.frames)
+            .zip(&self.exceptions)
+            .chain([(&mut event.stacktrace, &self.stacktrace)]);
+        for (frames, symbolicated) in lists {
+            for (frame, done) in frames.iter_mut().zip(symbolicated) {
+                frame.original = done.original.clone().map(Box::new);
+            }
+        }
+    }
 }
 
 /// Symbolicates every frame of `event`: each exception's trace and the
-/// event's own. `images` are the event's `debug_meta` images
-/// ([`DebugImages::from_payload`]). Never fails: a frame that cannot be
-/// symbolicated keeps its raw location and says why.
-pub fn symbolicate_event(
-    event: &Event,
-    images: &DebugImages,
-    store: &mut impl MapStore,
-) -> SymbolicatedEvent {
+/// event's own, through its `debug_meta` images ([`Event::debug_images`]).
+/// Never fails: a frame that cannot be symbolicated keeps its raw location
+/// and says why.
+pub fn symbolicate_event(event: &Event, store: &mut impl MapStore) -> SymbolicatedEvent {
+    let images = &event.debug_images;
     let mut cache = Cache::new(store);
     SymbolicatedEvent {
         exceptions: event
@@ -182,11 +215,13 @@ pub fn symbolicate_frames(
 
 type Fetched = Result<Option<Arc<SourceMap>>, SourceMapError>;
 
-/// Maps fetched for one event, so each id is asked for once. At most one
-/// entry per image, so at most `MAX_IMAGES` calls to the store.
+/// Maps fetched for one event, so each id and each path is asked for once:
+/// at most one entry per image, and at most `MAX_IMAGES` paths, so at most
+/// twice `MAX_IMAGES` calls to the store.
 struct Cache<'a, S: MapStore> {
     store: &'a mut S,
     maps: HashMap<DebugId, Fetched>,
+    files: HashMap<String, Fetched>,
 }
 
 impl<'a, S: MapStore> Cache<'a, S> {
@@ -194,6 +229,7 @@ impl<'a, S: MapStore> Cache<'a, S> {
         Self {
             store,
             maps: HashMap::new(),
+            files: HashMap::new(),
         }
     }
 
@@ -203,6 +239,18 @@ impl<'a, S: MapStore> Cache<'a, S> {
         }
         let fetched = self.store.source_map(&id);
         self.maps.insert(id, fetched.clone());
+        fetched
+    }
+
+    fn by_file(&mut self, path: &str) -> Fetched {
+        if let Some(found) = self.files.get(path) {
+            return found.clone();
+        }
+        if self.files.len() >= MAX_IMAGES {
+            return Ok(None);
+        }
+        let fetched = self.store.source_map_for_file(path);
+        self.files.insert(path.to_owned(), fetched.clone());
         fetched
     }
 }
@@ -227,7 +275,19 @@ fn frame<S: MapStore>(
         original,
     };
     let Some(id) = images.for_frame(raw) else {
-        return done(None, Outcome::NoDebugId, None);
+        // No debug id: the release and the frame's file, when the store
+        // knows a map for them. Without one the frame stays unnamed.
+        let Some(path) = raw.abs_path.as_deref().or(raw.filename.as_deref()) else {
+            return done(None, Outcome::NoDebugId, None);
+        };
+        return match cache.by_file(path) {
+            Ok(Some(map)) => match original(raw, &map) {
+                Some(original) => done(None, Outcome::Symbolicated, Some(original)),
+                None => done(None, Outcome::PositionNotFound, None),
+            },
+            Ok(None) => done(None, Outcome::NoDebugId, None),
+            Err(error) => done(None, Outcome::MapMalformed(error), None),
+        };
     };
     let map = match cache.get(id) {
         Ok(Some(map)) => map,
