@@ -5343,9 +5343,12 @@ dependencies = [
 name = "senvakara-monitor-core"
 version = "0.5.0"
 dependencies = [
+ "flate2",
+ "regex",
  "senvakara-core",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
 ]
 
