@@ -1,0 +1,521 @@
+// The Alerts tab of an app (MON-IMPL-29, MON-IMPL-30): its inbox, open entries first, and its
+// rules. An entry or a rule opens in place to show its actions; Rust words every row, checks
+// every edit and decides where "Jump to cause" leads (`src/monitoring/alerts.rs`).
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { Button, CheckBox, GroupTitle, Hint, Notice, Segmented, Select, StatusMark, TextField } from "../../components/widgets.slint";
+import { Monitoring, MonAlert, MonRule } from "model.slint";
+
+// The severity and the state of an entry or a rule, each a word; the shape goes with the state.
+component MarkColumn inherits VerticalLayout {
+    in property <string> tone;
+    in property <string> state;
+    in property <string> severity;
+
+    width: Theme.alert-mark-column;
+    alignment: center;
+    spacing: 2px;
+
+    HorizontalLayout {
+        alignment: start;
+
+        StatusMark {
+            tone: root.tone;
+            text: root.state;
+        }
+    }
+
+    Text {
+        text: root.severity;
+        color: Theme.text-muted;
+        font-size: Theme.text-small;
+        overflow: elide;
+    }
+}
+
+// How long to mute, and the button that does it.
+component MuteControl inherits HorizontalLayout {
+    in property <string> subject;
+    in property <bool> muted;
+    callback mute(choice: int);
+    callback unmute();
+
+    private property <int> choice;
+
+    spacing: Theme.space-2;
+
+    if !root.muted: Select {
+        width: Theme.alert-mute-width;
+        label: "Mute for";
+        model: Monitoring.mute-choices;
+        index: root.choice;
+        picked(index) => {
+            root.choice = index;
+        }
+    }
+
+    VerticalLayout {
+        alignment: end;
+
+        Button {
+            text: root.muted ? "Unmute" : "Mute";
+            accessible-label: (root.muted ? "Unmute " : "Mute ") + root.subject;
+            clicked => {
+                if (root.muted) {
+                    root.unmute();
+                } else {
+                    root.mute(root.choice);
+                }
+            }
+        }
+    }
+}
+
+component AlertCard inherits Rectangle {
+    in property <MonAlert> item;
+    in property <bool> expanded;
+
+    height: body.preferred-height;
+    border-radius: Theme.radius-card;
+    background: Theme.surface;
+    accessible-role: list-item;
+    accessible-label: root.item.title + ", " + root.item.severity + ", " + root.item.state + (root.item.unseen ? ", new" : "") + ". " + root.item.times + ". " + root.item.detail;
+
+    body := VerticalLayout {
+        padding: Theme.space-3;
+        spacing: Theme.space-3;
+
+        HorizontalLayout {
+            spacing: Theme.space-3;
+
+            MarkColumn {
+                tone: root.item.tone;
+                state: root.item.state;
+                severity: root.item.severity;
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: 2px;
+
+                Text {
+                    text: root.item.title + (root.item.unseen ? "  ·  New" : "");
+                    color: Theme.text;
+                    font-size: Theme.text-body;
+                    font-weight: Theme.weight-medium;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.item.times;
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.item.detail;
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                Button {
+                    text: root.expanded ? "Hide" : "Details";
+                    kind: "ghost";
+                    accessible-label: (root.expanded ? "Hide the details of " : "Show the details of ") + root.item.title;
+                    clicked => {
+                        Monitoring.alert-toggle(root.item.id);
+                    }
+                }
+            }
+        }
+
+        if root.expanded: VerticalLayout {
+            spacing: Theme.space-3;
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.space-2;
+
+                VerticalLayout {
+                    alignment: end;
+
+                    Button {
+                        text: "Acknowledge";
+                        accessible-label: "Acknowledge " + root.item.title;
+                        enabled: root.item.open && !root.item.acknowledged;
+                        reason: root.item.open ? "This alert is already acknowledged." : "This alert has resolved.";
+                        clicked => {
+                            Monitoring.alert-acknowledge(root.item.id);
+                        }
+                    }
+                }
+
+                MuteControl {
+                    subject: root.item.title;
+                    muted: root.item.muted;
+                    mute(choice) => {
+                        Monitoring.alert-mute(root.item.id, choice);
+                    }
+                    unmute => {
+                        Monitoring.alert-unmute(root.item.id);
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: end;
+
+                    Button {
+                        text: "Jump to cause";
+                        kind: "primary";
+                        accessible-label: "Jump to the cause of " + root.item.title;
+                        enabled: root.item.jump != "";
+                        reason: "This alert does not say where its cause is.";
+                        clicked => {
+                            Monitoring.alert-jump(root.item.id);
+                        }
+                    }
+                }
+            }
+
+            if root.item.jump != "": Hint {
+                text: root.item.jump;
+                ink: Theme.text-faint;
+            }
+
+            VerticalLayout {
+                spacing: Theme.space-1;
+                accessible-role: list;
+                accessible-label: "History of " + root.item.title;
+
+                GroupTitle {
+                    text: "History";
+                }
+
+                for event in Monitoring.alert-events: HorizontalLayout {
+                    spacing: Theme.space-3;
+                    accessible-role: list-item;
+                    accessible-label: event.time + ": " + event.text;
+
+                    Text {
+                        width: Theme.deploy-when-column;
+                        text: event.time;
+                        color: Theme.text-muted;
+                        font-size: Theme.text-small;
+                        overflow: elide;
+                    }
+
+                    Hint {
+                        horizontal-stretch: 1;
+                        text: event.text;
+                        ink: Theme.text;
+                    }
+                }
+
+                if Monitoring.alert-events-note != "": Hint {
+                    text: Monitoring.alert-events-note;
+                    ink: Theme.text-faint;
+                }
+            }
+        }
+    }
+}
+
+component RuleCard inherits Rectangle {
+    in property <MonRule> item;
+    in property <bool> expanded;
+
+    height: body.preferred-height;
+    border-radius: Theme.radius-card;
+    background: Theme.surface;
+    accessible-role: list-item;
+    accessible-label: root.item.name + ", " + root.item.severity + ", " + root.item.state + ". " + root.item.condition + ". " + root.item.description;
+
+    body := VerticalLayout {
+        padding: Theme.space-3;
+        spacing: Theme.space-3;
+
+        HorizontalLayout {
+            spacing: Theme.space-3;
+
+            MarkColumn {
+                tone: root.item.tone;
+                state: root.item.state;
+                severity: root.item.severity;
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: 2px;
+
+                Text {
+                    text: root.item.name;
+                    color: Theme.text;
+                    font-size: Theme.text-body;
+                    font-weight: Theme.weight-medium;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.item.condition;
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                CheckBox {
+                    text: "On";
+                    checked: root.item.enabled;
+                    accessible-label: "Rule " + root.item.name + " is on";
+                    toggled(on) => {
+                        Monitoring.rule-enable(root.item.id, on);
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                Button {
+                    text: root.expanded ? "Hide" : "Edit";
+                    kind: "ghost";
+                    accessible-label: (root.expanded ? "Hide the editor of " : "Edit rule ") + root.item.name;
+                    clicked => {
+                        Monitoring.rule-toggle(root.item.id);
+                    }
+                }
+            }
+        }
+
+        if root.expanded: VerticalLayout {
+            spacing: Theme.space-3;
+
+            Hint {
+                text: root.item.description;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.space-2;
+
+                if root.item.threshold-label != "": TextField {
+                    width: Theme.alert-field-width;
+                    label: root.item.threshold-label;
+                    mono: true;
+                    text <=> Monitoring.rule-threshold;
+                    accepted => {
+                        Monitoring.rule-save(root.item.id, Monitoring.rule-threshold, Monitoring.rule-hold);
+                    }
+                }
+
+                TextField {
+                    width: Theme.alert-field-width;
+                    label: "Hold before it fires";
+                    placeholder: "0, 90s, 5m, 2h";
+                    mono: true;
+                    text <=> Monitoring.rule-hold;
+                    accepted => {
+                        Monitoring.rule-save(root.item.id, Monitoring.rule-threshold, Monitoring.rule-hold);
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: end;
+
+                    Button {
+                        text: "Save";
+                        kind: "primary";
+                        accessible-label: "Save rule " + root.item.name;
+                        clicked => {
+                            Monitoring.rule-save(root.item.id, Monitoring.rule-threshold, Monitoring.rule-hold);
+                        }
+                    }
+                }
+            }
+
+            if root.item.threshold-label == "": Hint {
+                text: "This rule fires on a state or a change, so it has no threshold to edit.";
+                ink: Theme.text-faint;
+            }
+
+            if Monitoring.rule-problem != "": Notice {
+                kind: "danger";
+                text: Monitoring.rule-problem;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.space-2;
+
+                MuteControl {
+                    subject: "rule " + root.item.name;
+                    muted: root.item.muted;
+                    mute(choice) => {
+                        Monitoring.rule-mute(root.item.id, choice);
+                    }
+                    unmute => {
+                        Monitoring.rule-unmute(root.item.id);
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: end;
+
+                    Button {
+                        text: "Reset to default";
+                        accessible-label: "Reset rule " + root.item.name + " to its default";
+                        enabled: root.item.is-default;
+                        reason: "This rule did not come with a component, so it has no default.";
+                        clicked => {
+                            Monitoring.rule-reset(root.item.id);
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: end;
+
+                    Button {
+                        text: "Remove";
+                        kind: "danger";
+                        accessible-label: "Remove rule " + root.item.name;
+                        clicked => {
+                            Monitoring.rule-remove(root.item.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component AlertsTab inherits ScrollView {
+    VerticalLayout {
+        alignment: start;
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        padding-top: Theme.space-4;
+        padding-bottom: Theme.space-6;
+        spacing: Theme.space-3;
+
+        HorizontalLayout {
+            spacing: Theme.space-3;
+
+            Segmented {
+                width: 2 * Theme.monitoring-tab-width;
+                items: [{ id: "inbox", label: "Inbox" }, { id: "rules", label: "Rules" }];
+                current: Monitoring.alert-view;
+                accessible-role: tab-list;
+                accessible-label: "Inbox or rules";
+                picked(id) => {
+                    Monitoring.alert-view-picked(id);
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            Button {
+                text: Monitoring.alert-checking ? "Checking..." : "Check now";
+                accessible-label: "Check the provider rules now";
+                enabled: !Monitoring.alert-checking;
+                reason: "The providers are being asked.";
+                clicked => {
+                    Monitoring.alert-check();
+                }
+            }
+        }
+
+        Hint {
+            text: "Rules of a host are checked with every read of the host. Rules of a provider are checked when you press Check now.";
+            ink: Theme.text-faint;
+        }
+
+        if Monitoring.alert-status != "": Notice {
+            kind: "danger";
+            text: Monitoring.alert-status;
+        }
+
+        if Monitoring.alert-notice != "": Notice {
+            kind: "info";
+            text: Monitoring.alert-notice;
+        }
+
+        if Monitoring.alert-view == "inbox": VerticalLayout {
+            spacing: Theme.space-2;
+            accessible-role: list;
+            accessible-label: "Alert inbox";
+
+            for item in Monitoring.alerts: AlertCard {
+                item: item;
+                expanded: Monitoring.alert-open == item.id;
+            }
+
+            if Monitoring.alerts.length == 0 && Monitoring.alert-status == "": Hint {
+                text: "No alert has fired for this app. Its rules are checked while Monitoring reads the app.";
+                ink: Theme.text-faint;
+            }
+        }
+
+        if Monitoring.alert-view == "rules": VerticalLayout {
+            spacing: Theme.space-2;
+            accessible-role: list;
+            accessible-label: "Alert rules";
+
+            for item in Monitoring.rules: RuleCard {
+                item: item;
+                expanded: Monitoring.rule-open == item.id;
+            }
+
+            if Monitoring.rules.length == 0 && Monitoring.alert-status == "": Hint {
+                text: "This app has no rule. A component brings its default rules when it is added.";
+                ink: Theme.text-faint;
+            }
+        }
+
+        if Monitoring.alert-view == "rules" && Monitoring.removed-rules.length > 0: VerticalLayout {
+            spacing: Theme.space-2;
+            accessible-role: list;
+            accessible-label: "Removed default rules";
+
+            GroupTitle {
+                text: "Removed default rules";
+            }
+
+            for item in Monitoring.removed-rules: HorizontalLayout {
+                spacing: Theme.space-3;
+                accessible-role: list-item;
+                accessible-label: item.name + ", " + item.subject;
+
+                Hint {
+                    horizontal-stretch: 1;
+                    text: item.name + "  ·  " + item.subject;
+                    ink: Theme.text;
+                }
+
+                Button {
+                    text: "Restore";
+                    accessible-label: "Restore rule " + item.name + " of " + item.subject;
+                    clicked => {
+                        Monitoring.rule-restore(item.id);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -66,7 +66,7 @@ pub use senvakara_monitor_core::cgroup::CgroupVersion;
 pub use senvakara_monitor_core::logline::{
     Labels, Level, LogLine, Position, SourceKind, Timestamp,
 };
-pub use senvakara_monitor_core::rules::{Condition, Rule, Severity};
+pub use senvakara_monitor_core::rules::{Condition, Rule, Severity, TransitionKind, Value};
 pub use senvakara_monitor_core::scan::{Proposal, Unseen};
 pub use senvakara_monitor_core::security::{
     AddressScope, Detail, EventKind, Listener, ListenerProcess, PendingUpdates, Protocol,
