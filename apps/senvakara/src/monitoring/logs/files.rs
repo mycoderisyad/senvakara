@@ -44,6 +44,11 @@ fn path_problem(path: &str, component_id: &str, existing: &[NamedFile]) -> Optio
 }
 
 impl App {
+    /// Every log file named in this session, for a read that takes them along.
+    pub(in crate::monitoring) fn monitoring_named_files(&self) -> Vec<NamedFile> {
+        self.mon.logs.named.borrow().clone()
+    }
+
     /// The named files of this app's components, in the order they were named.
     fn monitoring_logs_files(&self) -> Vec<(NamedFile, String)> {
         let logs = &self.mon.logs;

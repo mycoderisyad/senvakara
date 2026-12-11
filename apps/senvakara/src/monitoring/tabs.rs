@@ -9,16 +9,20 @@ use senvakara_app::monitoring::ComponentRecord;
 
 use super::wording::has_resource_use;
 
+/// The kind of a component whose access log the Access tab counts.
+pub(super) const SITE_KIND: &str = "web_server_site";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Tab {
     #[default]
     Overview,
     Metrics,
     Logs,
+    Access,
 }
 
 /// Every tab that is built, in the order of the strip.
-const ALL: [Tab; 3] = [Tab::Overview, Tab::Metrics, Tab::Logs];
+const ALL: [Tab; 4] = [Tab::Overview, Tab::Metrics, Tab::Logs, Tab::Access];
 
 impl Tab {
     /// The id the view switches on (`Monitoring.tab`).
@@ -27,6 +31,7 @@ impl Tab {
             Tab::Overview => "overview",
             Tab::Metrics => "metrics",
             Tab::Logs => "logs",
+            Tab::Access => "access",
         }
     }
 
@@ -35,6 +40,7 @@ impl Tab {
             Tab::Overview => "Overview",
             Tab::Metrics => "Metrics",
             Tab::Logs => "Logs",
+            Tab::Access => "Access",
         }
     }
 
@@ -55,6 +61,10 @@ impl Tab {
             Tab::Logs => components
                 .iter()
                 .any(|component| component.host_id.is_some()),
+            // Requests are counted from the access log of a web server site on a host.
+            Tab::Access => components
+                .iter()
+                .any(|component| component.host_id.is_some() && component.kind == SITE_KIND),
         }
     }
 }
@@ -103,8 +113,20 @@ mod tests {
     fn a_site_or_a_hosted_component_brings_no_metrics_tab() {
         let site = component("web_server_site", Some("h1"));
         let hosted = component("provider_deployment", None);
-        assert_eq!(available(&[&site, &hosted]), [Tab::Overview, Tab::Logs]);
+        assert_eq!(
+            available(&[&site, &hosted]),
+            [Tab::Overview, Tab::Logs, Tab::Access]
+        );
         assert_eq!(available(&[&hosted]), [Tab::Overview]);
+    }
+
+    #[test]
+    fn access_needs_a_web_server_site_on_a_host() {
+        let unit = component("service.systemd", Some("h1"));
+        let detached = component("web_server_site", None);
+        assert!(!available(&[&unit, &detached]).contains(&Tab::Access));
+        let site = component("web_server_site", Some("h1"));
+        assert!(available(&[&unit, &site]).contains(&Tab::Access));
     }
 
     #[test]

@@ -104,5 +104,6 @@ impl App {
             .monitoring_logs_file_add(component, &path));
         wire!(on_log_file_remove, |app, index| app
             .monitoring_logs_file_remove(index));
+        wire!(on_access_read, |app| app.monitoring_access_read());
     }
 }

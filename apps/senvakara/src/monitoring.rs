@@ -18,6 +18,7 @@
 #[allow(dead_code, unused_imports)]
 pub(crate) mod chart;
 
+mod access;
 mod apps;
 mod hosts;
 mod live;
@@ -121,6 +122,7 @@ pub(crate) struct State {
     scan: scan::Flow,
     charts: metrics::Charts,
     logs: logs::Logs,
+    access: access::Access,
     /// Moves the charts with the clock; runs only while the Metrics tab is on screen.
     clock: slint::Timer,
     app_model: Rc<VecModel<MonApp>>,

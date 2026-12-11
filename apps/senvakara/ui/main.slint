@@ -30,6 +30,7 @@ import { ChipItem, ChipRow } from "components/widgets.slint";
 import { Jobs, JobItem } from "components/jobs.slint";
 import { TimeSeriesChart, ChartView, ChartTick, ChartSeries } from "components/monitoring/chart.slint";
 import { StatTile, StatView } from "components/monitoring/stat.slint";
+import { MonBar, MonBarList } from "components/monitoring/bar-list.slint";
 import { StateBar, StateBarView, StateSpan } from "components/monitoring/state-bar.slint";
 import { TimeRangeControl, TimeRangeView, RangeChoice } from "components/monitoring/time-range.slint";
 import { Inventory, HostItem, HostGroup, DeviceItem, Action, KeyValue, Meter, PathItem, VpnHint } from "data.slint";
@@ -45,7 +46,7 @@ export { WfLayers, WfLayer }
 // charts of the Monitoring section (MON-IMPL-16): the view models Rust fills. The components
 // (TimeSeriesChart, StatTile, StateBar, TimeRangeControl) are imported above so they are
 // compiled; the screens of the section import them where they place them.
-export { ChartView, ChartTick, ChartSeries, StatView, StateBarView, StateSpan, TimeRangeView, RangeChoice }
+export { ChartView, ChartTick, ChartSeries, StatView, MonBar, MonBarList, StateBarView, StateSpan, TimeRangeView, RangeChoice }
 // the Monitoring section (MON-IMPL-15, MON-IMPL-21)
 export { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile }
 // the questions of the embedded Remote Desktop client (ADR-041)

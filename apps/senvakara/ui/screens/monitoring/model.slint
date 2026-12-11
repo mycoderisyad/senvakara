@@ -3,6 +3,7 @@
 // and forward what the user did. Text that came from a host is plain text, cut in Rust.
 
 import { Meter } from "../../data.slint";
+import { MonBarList } from "../../components/monitoring/bar-list.slint";
 import { ChartView } from "../../components/monitoring/chart.slint";
 import { StatView } from "../../components/monitoring/stat.slint";
 import { TimeRangeView } from "../../components/monitoring/time-range.slint";
@@ -274,6 +275,26 @@ export global Monitoring {
     // `component` counts from the first component (the list without "All components").
     callback log-file-add(component: int, path: string);
     callback log-file-remove(index: int);
+
+    // The Access tab (MON-IMPL-19): what the app's web server sites answered over a time
+    // range of its own, counted from their access logs.
+    in property <TimeRangeView> access-range;
+    // Requests by status class, then the response time.
+    in property <[ChartView]> access-charts;
+    in property <[StatView]> access-totals;
+    // The status classes, the codes, the busiest paths, the clients.
+    in property <[MonBarList]> access-lists;
+    // What was read of each access log, and why one could not be read.
+    in property <[MonLogSource]> access-logs;
+    // Sentences under the tiles: the response times, what a read left out.
+    in property <[string]> access-notes;
+    // How to log response times, when the log format has none; "" otherwise.
+    in property <string> access-hint;
+    // What the read covers, that it is under way, or why it failed.
+    in property <string> access-status;
+    in property <bool> access-failed;
+    in property <bool> access-reading;
+    callback access-read();
 
     // The dialog over the page: "" | "name" | "scan".
     in property <string> dialog;

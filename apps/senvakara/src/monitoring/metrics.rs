@@ -353,6 +353,7 @@ impl App {
         // The group may call back into the section (its range changed), so no borrow is held.
         let group = match self.mon.tab.get() {
             Tab::Logs => self.monitoring_logs_group(),
+            Tab::Access => self.monitoring_access_group(),
             _ => self
                 .mon
                 .charts
