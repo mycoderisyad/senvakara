@@ -145,6 +145,19 @@ Fill cost follows the pixels the line covers: a noisy CPU series costs 3-4 times
 
 img-par redraws every chart in full on worker threads each frame, so its UI-thread time is the steady cost of composing the screen without a redraw spike; img-shift is cheaper on ordinary frames but redraws all charts on the UI thread when the view leaves the drawn range.
 
+**Rerun on a quiet machine** (`results/run4-screen-quiet.md`, same binary, after the other spikes' builds had ended; one run, by the orchestrator). img-shift, total per frame, median / p95, and the slowest single frame by UI-thread CPU time:
+
+| Screen | img-shift | slowest frame |
+|---|---|---|
+| 6 x 900x260, 8 series x 11,520, @1.0 | 7.9 / 8.8 | 99 |
+| 8 x 900x260, 8 series x 11,520, @1.0 | 8.4 / 11.8 | 99 |
+| 4 x 1600x420, 8 series x 11,520, @1.0 | 8.9 / 11.8 | 15 |
+| 6 x 900x260, 8 series x 11,520, @1.5 | 17.1 / 24.6 | 300 |
+| 8 x 900x260, 8 series x 11,520, @1.5 | 18.0 / 20.9 | 166 |
+| 4 x 1600x420, 8 series x 11,520, @1.5 | 21.7 / 23.4 | 27 |
+
+Medians and p95 are at the low end of the loaded runs, so the load did inflate those. The slow single frames stayed (57 to 300 ms on the 900x260 screens), so they are not noise: they are the frames in which img-shift redraws every chart on the UI thread because the view left the drawn range. They break the proposed "no frame over 50 ms" rule, which is why the decision moves full redraws off the UI thread. img-par in this run was slower than before (8 charts @1.0: 41.1 / 70.9; 6 charts @1.0: 24.4 / 28.7), against 16.1 / 21.1 and 9.0-9.4 / 10.5-11.4 under load: its cost depends on how the worker threads are scheduled and was not stable across runs. The variant that combines the two (shift on ordinary frames, off-thread redraw when the range is left) is not built and is the first thing MON-IMPL-16 has to measure.
+
 ### One chart of eight changes, hover, idle (8 x 900x260, 8 series x 11,520, three runs)
 
 | Action | @1.0 | Window repainted | @1.5 |
