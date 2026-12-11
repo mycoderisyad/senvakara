@@ -53,8 +53,15 @@ icons = ["ui/icons/app.ico"]
 out-dir = "../../target/release/bundle"
 # The embedded Remote Desktop helper (ADR-041) is built in its own workspace and installed next
 # to senvakara.exe. Build it first (`node tools/build/rdp-helper.mjs --release`): a path that
-# matches no file is left out without an error.
-resources = ["resources/THIRD_PARTY_NOTICES.md", "../../rdp-helper/target/release/senvakara-rdp.exe"]
+# matches no file is left out without an error. The Linux agent binaries (MON-IMPL-38) come
+# from release.yml's agent job, staged by `node tools/build/agent.mjs stage`; release.yml
+# checks they are present and match the hashes compiled into the app.
+resources = [
+  "resources/THIRD_PARTY_NOTICES.md",
+  "../../rdp-helper/target/release/senvakara-rdp.exe",
+  "../../target/agent-dist/senvakara-agent-x86_64-linux-musl",
+  "../../target/agent-dist/senvakara-agent-aarch64-linux-musl",
+]
 
 [package.metadata.packager.nsis]
 installer-mode = "currentUser"

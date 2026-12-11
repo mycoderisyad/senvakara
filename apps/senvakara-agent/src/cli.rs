@@ -5,6 +5,7 @@
 //! senvakara-agent query [--socket PATH]         relay stdin/stdout (Linux)
 //! senvakara-agent check-config [--config PATH]  check the configuration
 //! senvakara-agent version                       print the versions
+//! senvakara-agent docker-gate [--docker PATH]   one gate connection (Linux)
 //! ```
 //!
 //! Exit codes: 0 done, 1 failed (the message says why), 2 wrong use or not
@@ -18,8 +19,8 @@ use senvakara_monitor_core::protocol::SUPPORTED;
 
 use crate::config::{Config, DEFAULT_CONFIG_PATH, DEFAULT_SOCKET_PATH};
 
-const USAGE: &str = "usage: senvakara-agent <run|query|check-config|version> \
-                     [--config PATH] [--socket PATH]";
+const USAGE: &str = "usage: senvakara-agent <run|query|check-config|version|docker-gate> \
+                     [--config PATH] [--socket PATH] [--docker PATH]";
 
 /// Runs the subcommand named in `args` (the first item is the program).
 pub fn main<I: IntoIterator<Item = OsString>>(args: I) -> ExitCode {
@@ -49,6 +50,10 @@ pub fn main<I: IntoIterator<Item = OsString>>(args: I) -> ExitCode {
         },
         Some("query") => match option(&rest, "--socket", DEFAULT_SOCKET_PATH) {
             Ok(socket) => crate::query::relay(&socket),
+            Err(problem) => usage(&problem),
+        },
+        Some("docker-gate") => match option(&rest, "--docker", crate::gate::DOCKER_SOCKET) {
+            Ok(docker) => crate::gate::main(&docker),
             Err(problem) => usage(&problem),
         },
         Some("help" | "--help" | "-h") => {
