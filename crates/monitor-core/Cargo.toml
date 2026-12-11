@@ -25,3 +25,6 @@ flate2 = "1.1"
 # other crates of the workspace use. Also the fingerprints of security
 # snapshots (authorised keys, listeners, accounts).
 sha2 = "0.11"
+# MIT OR Apache-2.0. SHA-1 names the chunks and bundles of the source map
+# upload contract (the bundler plugins hash with it); already in the lock.
+sha1 = "0.11"
