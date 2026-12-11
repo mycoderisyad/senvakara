@@ -5,6 +5,7 @@
 //! the fallback when no agent answers, history and the setup workflow.
 
 mod app;
+mod hostile;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

@@ -48,17 +48,17 @@ impl Dialer for Dialler {
     }
 }
 
-struct World {
-    app: Arc<App>,
-    host: String,
+pub(super) struct World {
+    pub(super) app: Arc<App>,
+    pub(super) host: String,
     unit: String,
-    fake: Arc<Fake>,
+    pub(super) fake: Arc<Fake>,
     vault: Arc<FakeVault>,
     dialler: Arc<Dialler>,
 }
 
 /// An app with nginx on one host, a saved write secret the fake accepts.
-fn world() -> World {
+pub(super) fn world() -> World {
     let app = app_in(&temp_dir());
     let host = host(&app);
     let shop = app.monitoring_add_app("Shop".into()).unwrap().id;
