@@ -19,6 +19,7 @@ mod collect;
 mod live;
 mod logs;
 mod scheduler;
+mod security;
 mod views;
 
 #[cfg(test)]
@@ -37,6 +38,10 @@ pub use logs::{
     TAIL_STOP_BOUND,
 };
 pub use scheduler::{Budget, MIN_INTERVAL};
+pub use security::{
+    CertView, EventCount, HostSecurityView, PartView, SecurityScope, SecurityView, SummaryView,
+    CERT_NOT_BUILT,
+};
 pub use senvakara_monitor_core::cgroup::CgroupVersion;
 pub use senvakara_monitor_core::scan::{Proposal, Unseen};
 pub use senvakara_storage::{AppRecord, ComponentRecord};
@@ -57,6 +62,9 @@ pub struct Service {
     logs: logs::State,
     /// Access signals kept for one interval (MON-IMPL-19).
     access: access::State,
+    /// Previous security snapshots per host, this session only
+    /// (MON-IMPL-20).
+    security: security::State,
 }
 
 impl Service {
