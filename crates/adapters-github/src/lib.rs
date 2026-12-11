@@ -7,7 +7,8 @@
 //! the user in to a GitHub App through the device flow, lists the App's
 //! installations and repositories the user reaches, reads repository
 //! metadata and the newest commit and GitHub Actions run of a branch, and
-//! registers a read-only deploy key. It has no async runtime, no storage
+//! registers a read-only deploy key. It also lists a repository's open
+//! Dependabot, code scanning and secret scanning alerts. It has no async runtime, no storage
 //! and no timer: the caller waits between sign-in polls. Blocking:
 //! the caller runs each call off the UI thread (for example in
 //! `spawn_blocking`) and passes the token, read from the OS credential store,
@@ -20,6 +21,7 @@
 //! only after [`RepoName::parse`] and [`check_branch`] accept them.
 
 mod account;
+mod alerts;
 mod cache;
 mod client;
 mod endpoint;
@@ -30,6 +32,7 @@ mod secret;
 mod signin;
 mod wire;
 
+pub use alerts::{Alerts, CodeScanningAlert, DependabotAlert, SecretScanningAlert};
 pub use client::Client;
 pub use expiry::{expires_at, needs_refresh, REFRESH_MARGIN_SECS};
 pub use names::{check_branch, RepoName};

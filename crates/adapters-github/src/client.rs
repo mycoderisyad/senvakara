@@ -4,6 +4,7 @@
 //! are here; the account calls and the sign-in calls are in the children.
 
 mod account;
+mod alerts;
 mod signin;
 mod transport;
 
