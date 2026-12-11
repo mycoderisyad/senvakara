@@ -1,0 +1,5 @@
+192.0.2.10 - - [11/Dec/2026:10:00:01 +0000] "GET / HTTP/1.1" 200 612 "-" "curl/8.5.0" rt=0.004 urt="0.003" host="shop.example.com"
+192.0.2.10 - - [11/Dec/2026:10:00:02 +0000] "GET /api/cart HTTP/1.1" 200 88 "-" "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0" rt=0.120 urt="0.010, 0.100 : 0.005" host="shop.example.com"
+192.0.2.10 - - [11/Dec/2026:10:00:03 +0000] "GET /static/app.css HTTP/1.1" 200 2048 "https://shop.example.com/" "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0" rt=0.000 urt="-" host="shop.example.com"
+198.51.100.7 - - [11/Dec/2026:10:01:10 +0000] "POST /api/checkout HTTP/1.1" 504 167 "-" "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0" rt=60.001 urt="60.000" host="shop.example.com"
+192.0.2.10 - - [11/Dec/2026:10:01:30 +0000] "GET /api/cart HTTP/1.1" 200 88 "-" "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0" rt=0.080 urt="0.078" host="shop.example.com" "198.51.100.20" pipe=p

@@ -1,0 +1,17 @@
+192.0.2.10 - - [11/Dec/2026:09:59:59 +0000] "GET / HTTP/1.1" 200 10 "-" "-"
+192.0.2.10 - - [11/Dec/2026:10:00:05 +0000] "GET /users/123 HTTP/1.1" 200 512 "https://example.com/start?token=secret" "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"
+192.0.2.10 - - [11/Dec/2026:10:00:20 +0000] "GET /users/456?tab=posts HTTP/1.1" 200 1024 "-" "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"
+2001:db8::7 - alice [11/Dec/2026:10:00:40 +0000] "POST /api/orders HTTP/2.0" 201 64 "-" "curl/8.5.0"
+198.51.100.4 - - [11/Dec/2026:10:01:02 +0000] "\x16\x03\x01\x02\x00\x01\x00\x01\xFC\x03\x03" 400 150 "-" "-"
+198.51.100.4 - - [11/Dec/2026:10:01:03 +0000] "-" 400 0 "-" "-"
+192.0.2.10 - - [11/Dec/2026:17:01:30 +0700] "GET /ws HTTP/1.1" 101 0 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+this is not an access log line
+
+203.0.113.9 - - [11/Dec/2026:10:02:00 +0000] "GET /search?q=x HTTP/1.1" 499 0 "-" "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+203.0.113.9 - - [11/Dec/2026:10:02:10 +0000] "GET /api/orders/9f8e7d6c5b4a39281706f5e4d3c2b1a0 HTTP/1.1" 500 32 "-" "python-requests/2.31.0"
+2001:db8::7 - - [11/Dec/2026:10:02:30 +0000] "GET /api/orders HTTP/1.1" 502 157 "-" "Mozilla/5.0 \x22quoted\x22 agent"
+192.0.2.10 - - [11/Dec/2026:10:03:59 +0000] "GET /users/123 HTTP/1.1" 304 0 "https://example.com/" "Mozilla/5.0 \"old escape\" agent"
+GET / HTTP/1.1
+192.0.2.11 - - [11/Dec/2026:10:04:10 +0000] "GET /users/550e8400-e29b-41d4-a716-446655440000/avatar.png HTTP/1.1" 404 153 "-" "Wget/1.21.4"
+192.0.2.12 - - [11/Dec/2026:10:04:30 +0000] "HEAD / HTTP/1.0" 200 0
+192.0.2.10 - - [11/Dec/2026:10:05:00 +0000] "GET / HTTP/1.1" 200 10 "-" "-"
