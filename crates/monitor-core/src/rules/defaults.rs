@@ -27,8 +27,9 @@ pub enum DefaultCondition {
 pub struct DefaultRule {
     /// Stable name of the row, kept in [`Origin::Default`].
     pub key: &'static str,
-    /// The component kind it belongs to (one of [`kinds`]).
-    pub kind: &'static str,
+    /// The kinds it belongs to: stored names of component kinds, or
+    /// [`kinds::HOST`] (see [`kinds`]).
+    pub kinds: &'static [&'static str],
     pub name: &'static str,
     pub description: &'static str,
     pub signal: &'static str,
@@ -85,7 +86,7 @@ impl DefaultRule {
 pub fn default_rules(kind: &KindKey, scope: &Scope) -> Vec<Rule> {
     DEFAULT_RULES
         .iter()
-        .filter(|row| row.kind == kind.as_str())
+        .filter(|row| row.kinds.contains(&kind.as_str()))
         .map(|row| row.rule(scope.clone()))
         .collect()
 }
@@ -94,12 +95,14 @@ pub fn default_rules(kind: &KindKey, scope: &Scope) -> Vec<Rule> {
 pub const DEFAULT_RULES: &[DefaultRule] = &[
     DefaultRule {
         key: "disk_nearly_full",
-        kind: kinds::HOST,
+        kinds: &[kinds::HOST],
         name: "Disk nearly full",
         description: "A disk of this host is more than 90 % full. Check large \
             logs, old Docker images and backups, and free space before writes \
             start to fail.",
-        signal: "host.disk_used_percent",
+        // Used share of a filesystem; no model signal yet (the model has
+        // `disk.used` and `disk.total`).
+        signal: "disk.used_percent",
         // 10 % of a 25 GB VPS disk is 2.5 GB: room for a day of noisy logs
         // or a few image pulls, so there is still time to act.
         condition: DefaultCondition::Above(90.0),
@@ -113,13 +116,14 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "memory_pressure",
-        kind: kinds::HOST,
+        kinds: &[kinds::HOST],
         name: "Memory pressure",
         description: "Processes on this host keep waiting for memory. Check \
             which service uses the most memory and whether swap is filling, \
             then give the host more memory or limit the service.",
-        // Kernel pressure stall information, memory "some" avg60, in percent.
-        signal: "host.memory_pressure_percent",
+        // Kernel pressure stall information, memory "some", in percent:
+        // the model's `Signal::MemoryPressure` of the host.
+        signal: "pressure.memory",
         // A fifth of the time stalled on memory is felt by users; a busy
         // small VPS stays under 10.
         condition: DefaultCondition::Above(20.0),
@@ -131,7 +135,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "ssh_login_burst",
-        kind: kinds::HOST,
+        kinds: &[kinds::HOST],
         name: "Burst of failed SSH sign-ins",
         description: "Many SSH sign-ins to this host failed in the last five \
             minutes. Check the Security tab for the source addresses and make \
@@ -148,7 +152,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "new_listening_port",
-        kind: kinds::HOST,
+        kinds: &[kinds::HOST],
         name: "New listening port",
         description: "The ports this host listens on changed. Check in the \
             Security tab which program opened the port and whether it should \
@@ -164,7 +168,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "account_or_key_change",
-        kind: kinds::HOST,
+        kinds: &[kinds::HOST],
         name: "Account or key change",
         description: "A user account or an authorised SSH key on this host was \
             added, removed or changed. Check the Security tab and confirm the \
@@ -180,7 +184,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "service_down",
-        kind: kinds::SERVICE,
+        kinds: kinds::SERVICES,
         name: "Service down",
         description: "This service is not running. Check its last log lines in \
             the Logs tab, then start it again or fix what stopped it.",
@@ -198,7 +202,8 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "restart_loop",
-        kind: kinds::SERVICE,
+        // A bare process has no restart counter to read.
+        kinds: &[kinds::CONTAINER, kinds::COMPOSE, kinds::SYSTEMD],
         name: "Container restart loop",
         description: "This service restarted more than three times in 15 \
             minutes, so it is probably crashing on start. Check its logs \
@@ -214,7 +219,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "endpoint_down",
-        kind: kinds::WEB_ENDPOINT,
+        kinds: &[kinds::WEB_ENDPOINT],
         name: "Endpoint down",
         description: "This address does not answer as expected. Check the \
             incident on the Overview tab for the error, then the service \
@@ -231,7 +236,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "certificate_expiring",
-        kind: kinds::WEB_ENDPOINT,
+        kinds: &[kinds::WEB_ENDPOINT],
         name: "Certificate expiring",
         description: "The TLS certificate of this address expires in less \
             than 14 days. Check that automatic renewal (certbot, Caddy or the \
@@ -248,7 +253,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "server_errors",
-        kind: kinds::WEB_SERVER_SITE,
+        kinds: &[kinds::WEB_SERVER_SITE],
         name: "Server errors",
         description: "More than 5 % of the requests to this site ended in a \
             server error. Check the Access tab for the failing paths and the \
@@ -265,7 +270,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "failed_deploy",
-        kind: kinds::PROVIDER_DEPLOYMENT,
+        kinds: &[kinds::PROVIDER_DEPLOYMENT],
         name: "Failed deploy",
         description: "The latest deployment of this project failed. Check its \
             build log in the Deploys tab and deploy again once it is fixed.",
@@ -280,7 +285,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "database_unhealthy",
-        kind: kinds::MANAGED_DATABASE,
+        kinds: &[kinds::MANAGED_DATABASE],
         name: "Database unhealthy",
         description: "A service of this database reports itself unhealthy. \
             Check the provider's status page and the database logs in the \
@@ -296,7 +301,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "failed_ci_run",
-        kind: kinds::REPOSITORY,
+        kinds: &[kinds::REPOSITORY],
         name: "Failed CI run",
         description: "The latest CI run on this repository failed. Open the run \
             in the Deploys tab to see which job and step failed.",
@@ -310,7 +315,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "critical_dependency_alert",
-        kind: kinds::REPOSITORY,
+        kinds: &[kinds::REPOSITORY],
         name: "Critical dependency alert",
         description: "This repository has an open dependency alert of critical \
             severity. Check the Security tab for the package and the version \
@@ -326,7 +331,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "error_spike",
-        kind: kinds::ERROR_PROJECT,
+        kinds: &[kinds::ERROR_PROJECT],
         name: "Error spike",
         description: "This app reported more than 50 errors in five minutes. \
             Check the Errors tab for the issue that grew and the release it \
@@ -343,7 +348,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "new_issue",
-        kind: kinds::ERROR_PROJECT,
+        kinds: &[kinds::ERROR_PROJECT],
         name: "New issue",
         description: "This app reported an error that was not seen before. Open \
             the issue in the Errors tab to read its stack trace and decide \
@@ -358,7 +363,7 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
     },
     DefaultRule {
         key: "regression",
-        kind: kinds::ERROR_PROJECT,
+        kinds: &[kinds::ERROR_PROJECT],
         name: "Regression",
         description: "An error that was marked as resolved happened again. \
             Check the Errors tab for the release that brought it back.",
@@ -375,31 +380,48 @@ pub const DEFAULT_RULES: &[DefaultRule] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{ComponentKind, Signal};
     use crate::rules::SubjectId;
     use std::collections::BTreeSet;
 
     #[test]
     fn every_kind_of_component_gets_rules_without_input() {
-        for kind in [
-            kinds::HOST,
-            kinds::SERVICE,
-            kinds::WEB_ENDPOINT,
-            kinds::WEB_SERVER_SITE,
-            kinds::PROVIDER_DEPLOYMENT,
-            kinds::MANAGED_DATABASE,
-            kinds::REPOSITORY,
-            kinds::ERROR_PROJECT,
-        ] {
+        let keys = ComponentKind::all()
+            .map(KindKey::from)
+            .chain([KindKey::new(kinds::HOST)]);
+        for kind in keys {
             let scope = Scope::Component {
                 component: SubjectId::new("c1"),
             };
-            let rules = default_rules(&KindKey::new(kind), &scope);
+            let rules = default_rules(&kind, &scope);
             assert!(!rules.is_empty(), "{kind} has no default rule");
             for rule in rules {
                 assert!(rule.enabled);
                 assert_eq!(rule.scope, scope);
             }
         }
+    }
+
+    #[test]
+    fn every_rule_kind_is_a_component_kind_or_the_host() {
+        for row in DEFAULT_RULES {
+            for kind in row.kinds {
+                let known = *kind == kinds::HOST || ComponentKind::parse(kind).is_some();
+                assert!(known, "{}: {kind}", row.key);
+            }
+        }
+    }
+
+    #[test]
+    fn a_rule_signal_with_a_model_name_is_the_model_signal() {
+        let memory = DEFAULT_RULES
+            .iter()
+            .find(|row| row.key == "memory_pressure")
+            .unwrap();
+        assert_eq!(
+            SignalName::new(memory.signal),
+            SignalName::from(Signal::MemoryPressure)
+        );
     }
 
     #[test]
@@ -415,7 +437,7 @@ mod tests {
 
     #[test]
     fn the_rules_of_two_components_have_different_ids() {
-        let kind = KindKey::new(kinds::SERVICE);
+        let kind = KindKey::new(kinds::CONTAINER);
         let first = default_rules(
             &kind,
             &Scope::Component {
