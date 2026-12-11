@@ -1,0 +1,25 @@
+{
+  "method": "POST",
+  "target": "/api/1/envelope/?sentry_version=7&sentry_key=aabbccddeeff00112233445566778899&sentry_client=sentry.javascript.nextjs%2F11.26.0",
+  "http_version": "1.1",
+  "headers": {
+    "host": "127.0.0.1:8767",
+    "connection": "keep-alive",
+    "sec-ch-ua-platform": "\"Windows\"",
+    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+    "sec-ch-ua": "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Microsoft Edge\";v=\"158\"",
+    "content-type": "text/plain;charset=UTF-8",
+    "sec-ch-ua-mobile": "?0",
+    "accept": "*/*",
+    "origin": "http://127.0.0.1:3055",
+    "sec-fetch-site": "same-site",
+    "sec-fetch-mode": "cors",
+    "sec-fetch-dest": "empty",
+    "referer": "http://127.0.0.1:3055/",
+    "accept-encoding": "gzip, deflate, br, zstd",
+    "accept-language": "en-US,en;q=0.9"
+  },
+  "note": "body is the decompressed envelope in nextjs-browser.envelope; original Content-Encoding is in headers",
+  "raw_size": 3027,
+  "decompressed_size_before_scrub": 3027
+}

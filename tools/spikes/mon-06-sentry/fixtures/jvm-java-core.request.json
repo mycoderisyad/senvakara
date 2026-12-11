@@ -1,0 +1,17 @@
+{
+  "method": "POST",
+  "target": "/api/1/envelope/",
+  "http_version": "1.1",
+  "headers": {
+    "user-agent": "sentry.java/8.68.0",
+    "x-sentry-auth": "Sentry sentry_version=7,sentry_client=sentry.java/8.68.0,sentry_key=00112233445566778899aabbccddeeff",
+    "content-encoding": "gzip",
+    "content-type": "application/x-sentry-envelope",
+    "accept": "application/json",
+    "connection": "close",
+    "host": "127.0.0.1:8768"
+  },
+  "note": "body is the decompressed envelope in jvm-java-core.envelope; original Content-Encoding is in headers",
+  "raw_size": 719,
+  "decompressed_size_before_scrub": 1613
+}

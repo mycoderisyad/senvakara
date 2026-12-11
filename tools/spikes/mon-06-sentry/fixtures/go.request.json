@@ -1,0 +1,15 @@
+{
+  "method": "POST",
+  "target": "/api/1/envelope/",
+  "http_version": "1.1",
+  "headers": {
+    "host": "127.0.0.1:8765",
+    "user-agent": "sentry.go/0.50.1",
+    "content-type": "application/x-sentry-envelope",
+    "x-sentry-auth": "Sentry sentry_version=7, sentry_client=sentry.go/0.50.1, sentry_key=0123456789abcdef0123456789abcdef",
+    "accept-encoding": "gzip"
+  },
+  "note": "body is the decompressed envelope in go.envelope; original Content-Encoding is in headers",
+  "raw_size": 1823,
+  "decompressed_size_before_scrub": 1823
+}
