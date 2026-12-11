@@ -13,6 +13,7 @@
 
 pub mod cli;
 pub mod clock;
+pub mod collect;
 pub mod collector;
 pub mod config;
 pub mod query;

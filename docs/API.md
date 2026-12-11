@@ -161,7 +161,7 @@ u32 LE  id        request id; 0 = the connection itself
 | Method | Params | Answer |
 |---|---|---|
 | `agent.info` | none | `RESPONSE` `{"version", "protocol": {"min", "max"}, "roles": [...], "uptime_secs", "sample_interval_secs", "store": {"bytes", "cap_bytes", "series"}}` |
-| `series.list` | none | `RESPONSE` `{"series": [{"name", "first_seen", "last_seen"}]}`, sorted by name |
+| `series.list` | none | `RESPONSE` `{"series": [{"name", "first_seen", "last_seen", "unit", "scale"}]}`, sorted by name (12.8) |
 | `series.read` | `{"name", "from", "to", "tier": "auto" \| "raw" \| "1m" \| "15m"}` (`tier` defaults to `auto`) | `CHUNK`s `{"tier", "step_secs", "points": [[ts, min, max, mean, count], ...]}`, then `END` |
 | `events.since` | `{"cursor": 0, "limit": 500}` (both optional; `limit` at most 500) | `RESPONSE` `{"events": [{"seq", "ts", "kind", "body"}], "next_cursor"}` |
 
@@ -196,3 +196,11 @@ Every method of version 1 is read-only. Write methods (configuration and rule up
 
 - The desktop sends `PING` (id 0, any nonce) when it has received nothing for 15 s, and drops the channel after 10 s more without any frame.
 - The agent closes a connection that sent no frame for 60 s; the desktop must therefore send at least a `PING` every 60 s, also while a stream is running. The agent gives up a stream whose write has been blocked for 30 s.
+
+### 12.8 Series names, units and scales (MON-IMPL-35)
+
+- A series name is `<subject>/<signal>` (`senvakara_monitor_core::model::SeriesKey`): subjects `host`, `disk:<device>`, `net:<interface>`, `unit:<unit>`, `container:<12 hex digits>`. Units that live for one login or one command (`session-*.scope`, `run-*`, `systemd-coredump@*`), loop and RAM devices, `lo` and `veth*` get no series.
+- The store keeps integers. A point's `min`, `max` and `mean` divided by the series' `scale` give the measurement in its `unit`: `percent` and `load` have scale 100 (hundredths), `seconds` 1 except `access.slowest_ms` (1000, milliseconds), `bytes`, `bytes_per_sec` and `count` 1. `series.list` gives both per series; `protocol::series_unit` is the one table. `unit` is absent and `scale` 1 for a name the table does not know.
+- Host collector, every sample interval: the host card's series as the agentless source computes them (`cpu.percent`, `cpu.count` (the `cpuN` lines of `/proc/stat`), `memory.used`, `memory.limit`, `swap.used`, `swap.total`, `disk.used` and `disk.total` of `/`, `net.rx_rate` and `net.tx_rate` over every interface but `lo`, `uptime`, `load.1m`); per disk `disk.read_rate`, `disk.write_rate`, `disk.busy`; per interface `net.rx_rate`, `net.tx_rate`; `pressure.cpu`, `pressure.memory`, `pressure.io` as the share of the interval some task stalled (from the `total` field); per block-device filesystem `disk:<device>/disk.used` and `disk.total` (from `statvfs`, used = total minus free, as `df`). Rates need two ticks; none is given across a host restart.
+- Cgroup collector, every sample interval, for `system.slice/*.service`, `system.slice/docker-<id>.scope` and `docker/<id>`: `memory.used`, `memory.no_cache`, `memory.limit` (when not `max`), `pids`, `memory.max_events` and `memory.oom_kills` (the kernel's running counts), and from the second tick `cpu.percent` (100 is one core), `disk.read_rate`, `disk.write_rate`, `pressure.*` (`cgroup::usage_rates`).
+- A host whose cgroups are v1 or hybrid gets one event, once per store: kind `collector.unsupported`, body `{"collector": "cgroups", "layout": "v1" | "hybrid" | "unknown", "message"}`, and no unit or container series.

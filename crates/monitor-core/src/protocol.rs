@@ -20,6 +20,7 @@ mod frame;
 mod handshake;
 mod messages;
 mod secret;
+mod units;
 
 pub use binary::PayloadError;
 pub use control::{
@@ -33,6 +34,7 @@ pub use messages::{
     TierChoice, MAX_EVENTS_PER_PAGE,
 };
 pub use secret::{SecretHash, WriteAuth, SECRET_LEN};
+pub use units::{from_fixed, series_unit, signal_scale, to_fixed, Derived, SeriesUnit};
 
 /// First bytes of every HELLO, WELCOME and MISMATCH payload. A peer whose
 /// first answer lacks them is not an agent (a forced command, a banner).

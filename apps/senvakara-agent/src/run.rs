@@ -39,7 +39,10 @@ pub fn run(config: &Config) -> Result<(), String> {
     ));
     let listener = server::bind(&config.socket_path)
         .map_err(|error| format!("cannot listen on {}: {error}", config.socket_path.display()))?;
-    let scheduler = Scheduler::new(collectors(), config.sample_interval_secs);
+    let scheduler = Scheduler::new(
+        collectors(config.sample_interval_secs),
+        config.sample_interval_secs,
+    );
     thread::Builder::new()
         .name("scheduler".into())
         .spawn(move || schedule(scheduler, &store, clock.as_ref()))
@@ -58,11 +61,15 @@ pub fn run(_config: &Config) -> Result<(), String> {
     Err(crate::UNIX_ONLY.to_string())
 }
 
-/// The collectors of this build. None exist yet: host, cgroup and journal
-/// collectors are the next tasks of phase 5 (MONITORING.md §5.1).
+/// The collectors of this build (MON-IMPL-35): the host and the units and
+/// containers of the cgroup tree, every sample interval.
 #[cfg(unix)]
-fn collectors() -> Vec<Box<dyn crate::collector::Collector>> {
-    Vec::new()
+fn collectors(interval: u32) -> Vec<Box<dyn crate::collector::Collector>> {
+    use crate::collect::{CgroupCollector, HostCollector, SystemFiles};
+    vec![
+        Box::new(HostCollector::new(SystemFiles, interval)),
+        Box::new(CgroupCollector::new(SystemFiles, interval)),
+    ]
 }
 
 #[cfg(unix)]

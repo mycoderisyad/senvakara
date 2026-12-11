@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 
 use super::binary::PayloadError;
 use super::{ErrorCode, Frame, Kind, VersionRange};
+use crate::model::Unit;
 
 /// Most events one `events.since` answer carries.
 pub const MAX_EVENTS_PER_PAGE: u32 = 500;
@@ -188,6 +189,17 @@ pub struct SeriesEntry {
     /// Unix seconds of the first and the latest sample.
     pub first_seen: i64,
     pub last_seen: i64,
+    /// The unit of the values, from [`super::series_unit`]; absent for a
+    /// name no table knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<Unit>,
+    /// Stored values are the measurement times this (MON-IMPL-35).
+    #[serde(default = "one")]
+    pub scale: u32,
+}
+
+fn one() -> u32 {
+    1
 }
 
 /// A tier of the agent's store (`MONITORING.md` §5.1).

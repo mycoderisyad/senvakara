@@ -20,6 +20,33 @@ impl Store {
         Ok(self.conn.last_insert_rowid() as u64)
     }
 
+    /// Records an event unless one with `key` was recorded before in this
+    /// store; returns its sequence number, or `None` when it was not new.
+    /// For what a collector says once, such as an unsupported layout.
+    pub fn append_event_once(
+        &mut self,
+        key: &str,
+        ts: i64,
+        kind: &str,
+        body: &Value,
+    ) -> Result<Option<u64>> {
+        let tx = self.conn.transaction()?;
+        let added = tx.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO NOTHING",
+            params![format!("once:{key}"), ts],
+        )?;
+        if added == 0 {
+            return Ok(None);
+        }
+        tx.execute(
+            "INSERT INTO events (ts, kind, body) VALUES (?1, ?2, ?3)",
+            params![ts, kind, body.to_string()],
+        )?;
+        let seq = tx.last_insert_rowid() as u64;
+        tx.commit()?;
+        Ok(Some(seq))
+    }
+
     /// Events after `cursor`, oldest first, at most `limit` (capped at
     /// [`MAX_EVENTS_PER_PAGE`]). A body that is not JSON (it never should
     /// be) comes back as a JSON string.

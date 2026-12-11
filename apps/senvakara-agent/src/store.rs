@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension};
-use senvakara_monitor_core::protocol::{SeriesEntry, Tier};
+use senvakara_monitor_core::protocol::{series_unit, SeriesEntry, Tier};
 
 use crate::collector::Sample;
 
@@ -378,10 +378,14 @@ impl Store {
             .conn
             .prepare("SELECT name, first_seen, last_seen FROM series ORDER BY name")?;
         let rows = stmt.query_map([], |r| {
+            let name: String = r.get(0)?;
+            let unit = series_unit(&name);
             Ok(SeriesEntry {
-                name: r.get(0)?,
                 first_seen: r.get(1)?,
                 last_seen: r.get(2)?,
+                unit: unit.map(|u| u.unit),
+                scale: unit.map_or(1, |u| u.scale),
+                name,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
