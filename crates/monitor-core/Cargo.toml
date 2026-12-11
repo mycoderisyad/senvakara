@@ -10,3 +10,8 @@ description = "App monitoring model, parsers, log query, alert rules and error g
 serde.workspace = true
 serde_json = "1"
 thiserror.workspace = true
+# The `/regex/` term of the log filter language (MON-IMPL-17). MIT OR
+# Apache-2.0, already in the lock. Only the features the language needs
+# (case folding, `\w`/`\d`/`\s`), so the agent binary does not carry every
+# Unicode table; other crates of the workspace may still turn more on.
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
