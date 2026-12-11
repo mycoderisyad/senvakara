@@ -20,6 +20,8 @@ regex = { version = "1", default-features = false, features = ["std", "perf", "u
 # MIT OR Apache-2.0. Inflates gzip and deflate bodies of error intake
 # (ADR-047) with the pure-Rust backend, already in the workspace lock.
 flate2 = "1.1"
-# MIT OR Apache-2.0. The stable issue hash of error grouping; the version
-# the other crates of the workspace use.
+# MIT OR Apache-2.0. The stable issue hash of error grouping and the hash
+# of the agent's per-host write secret (protocol::secret); the version the
+# other crates of the workspace use. Also the fingerprints of security
+# snapshots (authorised keys, listeners, accounts).
 sha2 = "0.11"
