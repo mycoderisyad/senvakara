@@ -11,8 +11,9 @@ pub enum LogScope {
     Component { component_id: String },
 }
 
-/// A log file the user named for a component (MON-IMPL-17). Not stored
-/// yet: the desktop passes it with each call.
+/// A log file the user named for a component (MON-IMPL-17), passed with a
+/// call. The files stored with `App::monitoring_add_named_file` are read
+/// as well.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedFile {
     pub component_id: String,
