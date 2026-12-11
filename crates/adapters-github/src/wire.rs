@@ -12,8 +12,9 @@ pub(crate) const MAX_BODY_BYTES: usize = 1024 * 1024;
 /// Items asked for per page of a list (GitHub's maximum).
 pub(crate) const PER_PAGE: usize = 100;
 /// The response headers the client looks at; the rest are dropped.
-pub(crate) const WANTED_HEADERS: [&str; 4] = [
+pub(crate) const WANTED_HEADERS: [&str; 5] = [
     "etag",
+    "link",
     "retry-after",
     "x-ratelimit-remaining",
     "x-ratelimit-reset",
@@ -66,7 +67,7 @@ pub(crate) fn get(path: String) -> Request {
     }
 }
 
-fn repo_path(repo: &RepoName) -> String {
+pub(crate) fn repo_path(repo: &RepoName) -> String {
     // Encoding is a no-op for a parsed RepoName; it stays as a second guard.
     format!("/repos/{}/{}", encode(repo.owner()), encode(repo.name()))
 }
