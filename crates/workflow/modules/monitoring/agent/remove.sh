@@ -1,4 +1,5 @@
-# Stops and removes the agent, its Docker gate, units, configuration and service accounts.
+# Stops and removes the agent, its Docker gate, units, configuration (a hub's too) and
+# service accounts.
 # The collected data stays in /var/lib/senvakara-agent; the last line says how to delete it.
 export LC_ALL=C
 data=/var/lib/senvakara-agent
@@ -7,6 +8,9 @@ systemctl disable --now senvakara-docker-gate.socket 2>/dev/null || true
 systemctl stop 'senvakara-docker-gate@*.service' 2>/dev/null || true
 systemctl disable --now senvakara-agent 2>/dev/null || true
 rm -f "$units/senvakara-agent.service" "$units/senvakara-docker-gate.socket" "$units/senvakara-docker-gate@.service"
+# A hub (monitoring.hub) runs on this agent only: its drop-in and settings go too.
+rm -f "$units/senvakara-agent.service.d/senvakara-hub.conf" /etc/senvakara/hub.json
+rmdir "$units/senvakara-agent.service.d" 2>/dev/null || true
 systemctl daemon-reload
 rm -f /usr/local/bin/senvakara-agent /usr/local/bin/.senvakara-agent.new /etc/senvakara/agent.json
 rm -f /etc/senvakara/.agent.json.*

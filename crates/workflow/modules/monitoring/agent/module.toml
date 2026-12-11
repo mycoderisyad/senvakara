@@ -2,7 +2,7 @@ id = "monitoring.agent"
 name = "Monitoring agent"
 category = "monitoring"
 summary = "Installs the Senvakara monitoring agent that ships with this app as a sandboxed systemd service running as its own user. It samples the host, its services and containers into a capped store on the host and answers only on a local socket; it opens no port and downloads nothing. Senvakara checks the SHA-256 of the agent before it is uploaded and the host checks it again before installing. Remove leaves the collected data in place and says where."
-version = 1
+version = 2
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04", "fedora>=41", "rocky>=9", "almalinux>=9", "rhel>=9"]
 needs = ["root", "install"]
