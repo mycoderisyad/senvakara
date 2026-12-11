@@ -34,6 +34,7 @@ pub mod keychain;
 pub mod logging;
 pub mod mirror;
 pub mod monitor;
+pub mod monitoring;
 pub mod paths;
 pub mod posture;
 pub mod rdp;

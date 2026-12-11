@@ -1,0 +1,162 @@
+@@SCAN 1
+@@UID 0
+@@MOUNTS
+cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec,relatime,nsdelegate,memory_recursiveprot 0 0
+@@CGROUPS
+/sys/fs/cgroup/system.slice/containerd.service/
+/sys/fs/cgroup/system.slice/cron.service/
+/sys/fs/cgroup/system.slice/dbus.service/
+/sys/fs/cgroup/system.slice/dev-disk-by\x2duuid-00000000\x2d0000\x2d4000\x2d8000\x2d000000000001.swap/
+/sys/fs/cgroup/system.slice/docker-3bf94d1a479f9000f37dcaee6db7eba55ddb626c107d4c3020467793193f0cc7.scope/
+/sys/fs/cgroup/system.slice/docker-2079f54cf47e6b70a4257fae2ec7c107ac07f3e4c90870adf2c646360975eb17.scope/
+/sys/fs/cgroup/system.slice/docker.service/
+/sys/fs/cgroup/system.slice/docker.socket/
+/sys/fs/cgroup/system.slice/fail2ban.service/
+/sys/fs/cgroup/system.slice/fwupd.service/
+/sys/fs/cgroup/system.slice/haveged.service/
+/sys/fs/cgroup/system.slice/lxd-installer.socket/
+/sys/fs/cgroup/system.slice/nginx.service/
+/sys/fs/cgroup/system.slice/polkit.service/
+/sys/fs/cgroup/system.slice/rsyslog.service/
+/sys/fs/cgroup/system.slice/billing.service/
+/sys/fs/cgroup/system.slice/snapd.socket/
+/sys/fs/cgroup/system.slice/ssh.service/
+/sys/fs/cgroup/system.slice/ssh.socket/
+/sys/fs/cgroup/system.slice/system-getty.slice/
+/sys/fs/cgroup/system.slice/system-modprobe.slice/
+/sys/fs/cgroup/system.slice/system-backup.slice/
+/sys/fs/cgroup/system.slice/system-serial\x2dgetty.slice/
+/sys/fs/cgroup/system.slice/systemd-journald.service/
+/sys/fs/cgroup/system.slice/systemd-logind.service/
+/sys/fs/cgroup/system.slice/systemd-networkd.service/
+/sys/fs/cgroup/system.slice/systemd-resolved.service/
+/sys/fs/cgroup/system.slice/systemd-timesyncd.service/
+/sys/fs/cgroup/system.slice/systemd-udevd.service/
+/sys/fs/cgroup/system.slice/udisks2.service/
+/sys/fs/cgroup/system.slice/unattended-upgrades.service/
+/sys/fs/cgroup/system.slice/upower.service/
+@@UNITS
+containerd.service          loaded active running containerd container runtime
+cron.service                loaded active running Regular background program processing daemon
+dbus.service                loaded active running D-Bus System Message Bus
+docker.service              loaded active running Docker Application Container Engine
+fail2ban.service            loaded active running Fail2Ban Service
+fwupd.service               loaded active running Firmware update daemon
+getty@tty1.service          loaded active running Getty on tty1
+haveged.service             loaded active running Entropy Daemon based on the HAVEGE algorithm
+nginx.service               loaded active running A high performance web server and a reverse proxy server
+polkit.service              loaded active running Authorization Manager
+rsyslog.service             loaded active running System Logging Service
+billing.service     loaded active running Billing worker
+serial-getty@ttyS0.service  loaded active running Serial Getty on ttyS0
+ssh.service                 loaded active running OpenBSD Secure Shell server
+systemd-journald.service    loaded active running Journal Service
+systemd-logind.service      loaded active running User Login Management
+systemd-networkd.service    loaded active running Network Configuration
+systemd-resolved.service    loaded active running Network Name Resolution
+systemd-timesyncd.service   loaded active running Network Time Synchronization
+systemd-udevd.service       loaded active running Rule-based Manager for Device Events and Files
+udisks2.service             loaded active running Disk Manager
+unattended-upgrades.service loaded active running Unattended Upgrades Shutdown
+upower.service              loaded active running Daemon for power management
+user@0.service              loaded active running User Manager for UID 0
+@@UNITFILES
+Id=containerd.service
+FragmentPath=/usr/lib/systemd/system/containerd.service
+
+Id=cron.service
+FragmentPath=/usr/lib/systemd/system/cron.service
+
+Id=dbus.service
+FragmentPath=/usr/lib/systemd/system/dbus.service
+
+Id=docker.service
+FragmentPath=/usr/lib/systemd/system/docker.service
+
+Id=fail2ban.service
+FragmentPath=/usr/lib/systemd/system/fail2ban.service
+
+Id=fwupd.service
+FragmentPath=/usr/lib/systemd/system/fwupd.service
+
+Id=getty@tty1.service
+FragmentPath=/usr/lib/systemd/system/getty@.service
+
+Id=haveged.service
+FragmentPath=/usr/lib/systemd/system/haveged.service
+
+Id=nginx.service
+FragmentPath=/usr/lib/systemd/system/nginx.service
+
+Id=polkit.service
+FragmentPath=/usr/lib/systemd/system/polkit.service
+
+Id=rsyslog.service
+FragmentPath=/usr/lib/systemd/system/rsyslog.service
+
+Id=billing.service
+FragmentPath=/etc/systemd/system/billing.service
+
+Id=serial-getty@ttyS0.service
+FragmentPath=/usr/lib/systemd/system/serial-getty@.service
+
+Id=ssh.service
+FragmentPath=/usr/lib/systemd/system/ssh.service
+
+Id=systemd-journald.service
+FragmentPath=/usr/lib/systemd/system/systemd-journald.service
+
+Id=systemd-logind.service
+FragmentPath=/usr/lib/systemd/system/systemd-logind.service
+
+Id=systemd-networkd.service
+FragmentPath=/usr/lib/systemd/system/systemd-networkd.service
+
+Id=systemd-resolved.service
+FragmentPath=/usr/lib/systemd/system/systemd-resolved.service
+
+Id=systemd-timesyncd.service
+FragmentPath=/usr/lib/systemd/system/systemd-timesyncd.service
+
+Id=systemd-udevd.service
+FragmentPath=/usr/lib/systemd/system/systemd-udevd.service
+
+Id=udisks2.service
+FragmentPath=/usr/lib/systemd/system/udisks2.service
+
+Id=unattended-upgrades.service
+FragmentPath=/usr/lib/systemd/system/unattended-upgrades.service
+
+Id=upower.service
+FragmentPath=/usr/lib/systemd/system/upower.service
+
+Id=user@0.service
+FragmentPath=/usr/lib/systemd/system/user@.service
+@@DOCKER
+2079f54cf47e6b70a4257fae2ec7c107ac07f3e4c90870adf2c646360975eb17|blog-web-1|nginx:alpine|running|blog|web
+3bf94d1a479f9000f37dcaee6db7eba55ddb626c107d4c3020467793193f0cc7|blog-cache-1|redis:alpine|running|blog|cache
+@@EXIT 0
+@@LISTEN
+udp UNCONN 0      0         127.0.0.54:53   0.0.0.0:* users:(("systemd-resolve",pid=427,fd=16))              
+udp UNCONN 0      0      127.0.0.53%lo:53   0.0.0.0:* users:(("systemd-resolve",pid=427,fd=14))              
+tcp LISTEN 0      4096       127.0.0.1:8081 0.0.0.0:* users:(("docker-proxy",pid=8907,fd=8))                 
+tcp LISTEN 0      511          0.0.0.0:80   0.0.0.0:* users:(("nginx",pid=7113,fd=5),("nginx",pid=7110,fd=5))
+tcp LISTEN 0      4096         0.0.0.0:22   0.0.0.0:* users:(("sshd",pid=837,fd=3),("systemd",pid=1,fd=229)) 
+tcp LISTEN 0      4096   127.0.0.53%lo:53   0.0.0.0:* users:(("systemd-resolve",pid=427,fd=15))              
+tcp LISTEN 0      4096      127.0.0.54:53   0.0.0.0:* users:(("systemd-resolve",pid=427,fd=17))              
+tcp LISTEN 0      511             [::]:80      [::]:* users:(("nginx",pid=7113,fd=6),("nginx",pid=7110,fd=6))
+tcp LISTEN 0      4096            [::]:22      [::]:* users:(("sshd",pid=837,fd=4),("systemd",pid=1,fd=231)) 
+@@PIDS
+1 0::/init.scope
+427 0::/system.slice/systemd-resolved.service
+837 0::/system.slice/ssh.service
+7110 0::/system.slice/nginx.service
+7113 0::/system.slice/nginx.service
+8907 0::/system.slice/docker.service
+@@NGINX
+@@FILE /etc/nginx/nginx.conf
+@@FILE /etc/nginx/sites-enabled/default
+	server_name _;
+@@CADDY
+@@ABSENT
+@@END
