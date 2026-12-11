@@ -82,6 +82,11 @@ pub enum CommandError {
 /// left out, and the caller should say so. The range is widened to whole
 /// seconds (journalctl's `@` form takes integers); [`super::search`] cuts
 /// it back exactly.
+///
+/// With `after_cursor` the start of the range is not sent: journalctl 255
+/// refuses `--since` together with `--after-cursor` ("Please specify only
+/// one of --since=, --cursor=, and --after-cursor=", seen on Ubuntu 24.04),
+/// so the cursor alone is the start and the search cuts the range.
 pub fn journal_command(
     selector: &JournalSelector,
     range: TimeRange,
@@ -94,10 +99,12 @@ pub fn journal_command(
         "--quiet".to_string(),
         "--output=json".to_string(),
         format!("--output-fields={JOURNAL_FIELDS}"),
-        format!("--since=@{}", range.start.unix_secs_floor()),
-        format!("--until=@{}", range.end.unix_secs_ceil()),
-        format!("--lines={cap}"),
     ];
+    if after_cursor.is_none() {
+        args.push(format!("--since=@{}", range.start.unix_secs_floor()));
+    }
+    args.push(format!("--until=@{}", range.end.unix_secs_ceil()));
+    args.push(format!("--lines={cap}"));
     if let Some(cursor) = after_cursor {
         if !valid_cursor(cursor) {
             return Err(CommandError::BadCursor);

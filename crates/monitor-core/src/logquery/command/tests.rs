@@ -200,6 +200,18 @@ fn a_journal_resume_carries_the_cursor_and_identifiers_repeat() {
 }
 
 #[test]
+fn a_journal_resume_leaves_out_since_which_journalctl_refuses_with_a_cursor() {
+    // journalctl 255 on Ubuntu 24.04 answered "Please specify only one of
+    // --since=, --cursor=, and --after-cursor=" with both.
+    let unit = JournalSelector::Unit("ssh.service".into());
+    let command = journal_command(&unit, range(), 10, Some("s=6f1c;i=1a2b")).unwrap();
+    assert!(!command.args.iter().any(|a| a.starts_with("--since")));
+    assert!(command.args.contains(&"--until=@1796986801".to_string()));
+    let fresh = journal_command(&unit, range(), 10, None).unwrap();
+    assert!(fresh.args.contains(&"--since=@1796983200".to_string()));
+}
+
+#[test]
 fn a_journald_driver_container_is_a_field_match() {
     let container = JournalSelector::Container("app-cache-1".into());
     let command = journal_command(&container, range(), 10, None).unwrap();
