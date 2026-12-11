@@ -1,5 +1,7 @@
 # MON-SPIKE-05 — Time-series chart under the Slint software renderer
 
+> The throw-away code of this spike (`tools/spikes/mon-NN-*`) was removed from the tree on 2026-12-11 to keep the repository clean. Paths below that point into it are in git history at commit `5bbeb79`. The Sentry envelope fixtures moved to `tools/test-fixtures/sentry-envelopes/`.
+
 Date: 2026-12-11. Slint `=1.19.0` (sources read from the cargo registry), Rust 1.100.0 (MSVC), release build (`opt-level 3`, `lto = false`, `codegen-units 16`, as `own-canvas`). Machine: the owner's PC, 12th Gen Intel Core i5-12450H (8 cores, 12 logical processors, 4 performance + 4 efficiency cores), Windows 11 Pro 10.0.26300.
 
 Question (TASKS.md MON-SPIKE-05): "a chart with several series over a day of samples pans and updates at the frame-rate gate of TESTING.md, or the limit (points, series) is recorded with the down-sampling that keeps it." It decides the design and limits of the chart component of MON-IMPL-16.
