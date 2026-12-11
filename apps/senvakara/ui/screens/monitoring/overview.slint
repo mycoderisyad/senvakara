@@ -1,0 +1,208 @@
+// The Overview tab of an app: the app's totals as stat tiles with a sparkline of the live
+// window, then every component with its state and numbers. A value that is missing says so, and
+// the sentence under the row says why and what to do.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { Button, EmptyState, GroupTitle, Hint, StatusMark, ToolButton } from "../../components/widgets.slint";
+import { StatTile } from "../../components/monitoring/stat.slint";
+import { ValueCell } from "../../components/monitoring/table.slint";
+import { Monitoring, MonComponent } from "model.slint";
+
+// The label over one column of the component rows.
+component ColumnLabel inherits Text {
+    color: Theme.text-muted;
+    font-size: Theme.text-small;
+    font-weight: Theme.weight-medium;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component ComponentRow inherits Rectangle {
+    in property <MonComponent> item;
+    callback removed();
+
+    height: lines.preferred-height;
+    border-radius: Theme.radius;
+    background: Theme.surface;
+    accessible-role: list-item;
+    accessible-label: root.item.name + ", " + root.item.kind + " on " + root.item.host + ", " + root.item.status + (root.item.approximate ? ", approximate" : "") + (root.item.note == "" ? "" : ". " + root.item.note);
+
+    lines := VerticalLayout {
+        padding-top: Theme.space-2;
+        padding-bottom: Theme.space-2;
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-1;
+
+        HorizontalLayout {
+            height: Theme.monitoring-row;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: Theme.monitoring-name-column;
+                alignment: center;
+                padding-left: Theme.space-2;
+                padding-right: Theme.space-2;
+                spacing: 2px;
+
+                Text {
+                    text: root.item.name;
+                    color: Theme.text;
+                    font-size: Theme.text-body;
+                    font-weight: Theme.weight-medium;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.item.kind + "  ·  " + root.item.host + (root.item.approximate ? "  ·  approximate" : "");
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+            }
+
+            HorizontalLayout {
+                width: Theme.monitoring-status-column;
+                padding-left: Theme.space-2;
+                StatusMark {
+                    alignment: start;
+                    tone: root.item.tone;
+                    text: root.item.status;
+                }
+            }
+
+            ValueCell {
+                width: Theme.monitoring-value-column;
+                text: root.item.cpu.text;
+                reason: root.item.cpu.reason;
+                missing: root.item.cpu.missing;
+            }
+
+            ValueCell {
+                width: Theme.monitoring-value-column;
+                text: root.item.memory.text;
+                reason: root.item.memory.reason;
+                missing: root.item.memory.missing;
+            }
+
+            ValueCell {
+                width: Theme.monitoring-value-column;
+                text: root.item.pids.text;
+                reason: root.item.pids.reason;
+                missing: root.item.pids.missing;
+            }
+
+            ValueCell {
+                width: Theme.monitoring-value-column;
+                text: root.item.restarts.text;
+                reason: root.item.restarts.reason;
+                missing: root.item.restarts.missing;
+            }
+
+            VerticalLayout {
+                width: Theme.monitoring-action-column;
+                alignment: center;
+                Button {
+                    text: "Remove";
+                    kind: "ghost";
+                    accessible-label: "Remove " + root.item.name;
+                    clicked => {
+                        root.removed();
+                    }
+                }
+            }
+        }
+
+        if root.item.note != "": HorizontalLayout {
+            padding-left: Theme.space-2;
+            padding-right: Theme.space-2;
+            padding-bottom: Theme.space-1;
+            Hint {
+                text: root.item.note;
+            }
+        }
+    }
+}
+
+export component OverviewTab inherits ScrollView {
+    VerticalLayout {
+        alignment: start;
+        // Narrower than its columns the tab scrolls sideways instead of cutting them.
+        min-width: Theme.monitoring-name-column + Theme.monitoring-status-column + 4 * Theme.monitoring-value-column + Theme.monitoring-action-column + 2 * Theme.space-6;
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        padding-top: Theme.space-4;
+        padding-bottom: Theme.space-6;
+        spacing: Theme.space-3;
+
+        if Monitoring.components.length > 0: HorizontalLayout {
+            spacing: Theme.space-3;
+            for stat in Monitoring.totals: StatTile {
+                view: stat;
+            }
+        }
+
+        if Monitoring.totals-note != "" && Monitoring.components.length > 0: Hint {
+            text: Monitoring.totals-note;
+        }
+
+        HorizontalLayout {
+            spacing: Theme.space-3;
+
+            GroupTitle {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: "Components";
+            }
+
+            ToolButton {
+                icon: @image-url("../../icons/plus.svg");
+                text: "Add components";
+                filled: true;
+                clicked => {
+                    Monitoring.add-components();
+                }
+            }
+        }
+
+        if Monitoring.components.length == 0: EmptyState {
+            icon: @image-url("../../icons/server.svg");
+            title: "This app has no components yet";
+            body: "Use Add components to scan a host and tick what belongs to this app. Nothing is added until you confirm.";
+        }
+
+        if Monitoring.components.length > 0: HorizontalLayout {
+            padding-left: Theme.space-2;
+            padding-right: Theme.space-2;
+
+            ColumnLabel {
+                horizontal-stretch: 1;
+                min-width: Theme.monitoring-name-column;
+                text: "  Component";
+            }
+
+            ColumnLabel {
+                width: Theme.monitoring-status-column;
+                text: "  State";
+            }
+
+            for label in ["CPU", "Memory", "Processes", "Restarts"]: ColumnLabel {
+                width: Theme.monitoring-value-column;
+                text: "  " + label;
+            }
+
+            // The room of the Remove button, so the labels stand over their columns.
+            Rectangle {
+                width: Theme.monitoring-action-column;
+            }
+        }
+
+        for item in Monitoring.components: ComponentRow {
+            item: item;
+            removed => {
+                Monitoring.remove-component(item.id);
+            }
+        }
+    }
+}

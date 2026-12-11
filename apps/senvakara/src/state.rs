@@ -7,8 +7,8 @@ use std::sync::Arc;
 use slint::VecModel;
 
 use crate::{
-    device, files, hostform, inventory, jobs, keychain, launcher, palette, platform, rdp, settings,
-    wireless, workflows, workspace, MainWindow, Pane, Pending, TabInfo,
+    device, files, hostform, inventory, jobs, keychain, launcher, monitoring, palette, platform,
+    rdp, settings, wireless, workflows, workspace, MainWindow, Pane, Pending, TabInfo,
 };
 
 thread_local! {
@@ -46,6 +46,7 @@ pub(crate) struct App {
     pub(crate) wifi: wireless::State,
     pub(crate) ws: workspace::State,
     pub(crate) wf: workflows::State,
+    pub(crate) mon: monitoring::State,
     pub(crate) settings: settings::State,
     pub(crate) palette: palette::State,
     pub(crate) launcher: launcher::State,

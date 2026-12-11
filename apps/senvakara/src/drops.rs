@@ -50,6 +50,7 @@ impl App {
                 slint::Timer::single_shot(std::time::Duration::ZERO, || {
                     if let Some(app) = crate::app() {
                         app.workflows_watch_sync();
+                        app.monitoring_sync();
                     }
                 });
             },

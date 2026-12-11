@@ -1,0 +1,142 @@
+// All apps: one sortable table, a row per app (MONITORING.md section 3). Rust sorts the rows
+// and words every cell; a column whose source is not there yet says "Not available" and why.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { EmptyState, StatusMark } from "../../components/widgets.slint";
+import { SortHeader, ValueCell } from "../../components/monitoring/table.slint";
+import { Monitoring, MonAppRow } from "model.slint";
+
+component AppRow inherits Rectangle {
+    in property <MonAppRow> app;
+    callback opened();
+
+    height: Theme.monitoring-row;
+    border-radius: Theme.radius;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+    background: touch.has-hover || focus.has-focus ? Theme.surface-hover : transparent;
+    accessible-role: list-item;
+    accessible-label: root.app.name + ", " + root.app.status + (root.app.note == "" ? "" : ". " + root.app.note);
+    accessible-action-default => {
+        root.opened();
+    }
+    animate background { duration: Theme.quick; }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.opened();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.opened();
+        }
+    }
+
+    HorizontalLayout {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: Theme.monitoring-name-column;
+            alignment: center;
+            padding-left: Theme.space-2;
+            padding-right: Theme.space-2;
+            spacing: 2px;
+
+            Text {
+                text: root.app.name;
+                color: Theme.text;
+                font-size: Theme.text-body;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+
+            if root.app.note != "": Text {
+                text: root.app.note;
+                color: Theme.text-faint;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+        }
+
+        HorizontalLayout {
+            width: Theme.monitoring-status-column;
+            padding-left: Theme.space-2;
+            StatusMark {
+                alignment: start;
+                tone: root.app.tone;
+                text: root.app.status;
+            }
+        }
+
+        for cell in root.app.cells: ValueCell {
+            width: Theme.monitoring-value-column;
+            text: cell.text;
+            reason: cell.reason;
+            missing: cell.missing;
+        }
+    }
+}
+
+export component AllAppsPage inherits VerticalLayout {
+    padding-left: Theme.space-6;
+    padding-right: Theme.space-6;
+    padding-top: Theme.space-5;
+    padding-bottom: Theme.space-5;
+    spacing: Theme.space-3;
+
+    if Monitoring.rows.length == 0: VerticalLayout {
+        alignment: start;
+        EmptyState {
+            icon: @image-url("../../icons/own/pulse.svg");
+            title: "No apps yet";
+            body: "Add an app, then scan a host to pick what runs there.";
+        }
+    }
+
+    if Monitoring.rows.length > 0: ScrollView {
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            alignment: start;
+            // Narrower than this the table scrolls sideways instead of cutting its columns.
+            min-width: Theme.monitoring-name-column + Theme.monitoring-status-column + (Monitoring.columns.length - 2) * Theme.monitoring-value-column;
+            spacing: Theme.space-1;
+
+            // Raised: the tip of a header opens over the first rows.
+            HorizontalLayout {
+                z: 1;
+                for column in Monitoring.columns: SortHeader {
+                    private property <length> fixed: column.id == "status" ? Theme.monitoring-status-column : Theme.monitoring-value-column;
+                    horizontal-stretch: column.id == "name" ? 1 : 0;
+                    min-width: column.id == "name" ? Theme.monitoring-name-column : self.fixed;
+                    max-width: column.id == "name" ? 100000px : self.fixed;
+                    label: column.label;
+                    tip: column.tip;
+                    sort: column.sort;
+                    clicked => {
+                        Monitoring.sort-by(column.id);
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.hairline;
+            }
+
+            for entry in Monitoring.rows: AppRow {
+                app: entry;
+                opened => {
+                    Monitoring.open-app(entry.id);
+                }
+            }
+        }
+    }
+}

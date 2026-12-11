@@ -1,0 +1,138 @@
+// Hosts: every SSH host with its own metrics and the components on it, grouped by app, because
+// several apps can share one machine. A host that is skipped or failed says why and what to do.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { Button, Card, EmptyState, GroupTitle, Hint, MeterRow, Notice, StatusMark } from "../../components/widgets.slint";
+import { Monitoring, MonHost, MonHostLine } from "model.slint";
+
+component HostLine inherits HorizontalLayout {
+    in property <MonHostLine> line;
+
+    spacing: Theme.space-3;
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 2px;
+
+        Text {
+            text: root.line.name + "  ·  " + root.line.kind;
+            color: Theme.text;
+            font-size: Theme.text-body;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.line.detail;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+    }
+
+    VerticalLayout {
+        alignment: start;
+        StatusMark {
+            whole: true;
+            tone: root.line.tone;
+            text: root.line.status;
+        }
+    }
+}
+
+component HostCard inherits Card {
+    in property <MonHost> host;
+
+    accessible-role: groupbox;
+    accessible-label: root.host.name + ", " + root.host.status;
+
+    HorizontalLayout {
+        spacing: Theme.space-3;
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.host.name;
+            color: Theme.text;
+            font-size: Theme.text-body + 2px;
+            font-weight: Theme.weight-strong;
+            overflow: elide;
+        }
+
+        StatusMark {
+            whole: true;
+            tone: root.host.tone;
+            text: root.host.status;
+        }
+    }
+
+    if root.host.note != "": Notice {
+        kind: root.host.status == "Failed" ? "danger" : "warning";
+        text: root.host.note;
+    }
+
+    for meter in root.host.meters: MeterRow {
+        meter: meter;
+    }
+
+    if root.host.facts != "": Hint {
+        text: root.host.facts;
+    }
+
+    if root.host.apps.length == 0: Hint {
+        text: "No component of an app runs here yet. Open an app and use Add components to scan this host.";
+        ink: Theme.text-faint;
+    }
+
+    for app in root.host.apps: VerticalLayout {
+        spacing: Theme.space-2;
+
+        Rectangle {
+            height: 1px;
+            background: Theme.hairline;
+        }
+
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            GroupTitle {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: app.name;
+                overflow: elide;
+            }
+
+            Button {
+                text: "Open app";
+                kind: "ghost";
+                clicked => {
+                    Monitoring.open-app(app.id);
+                }
+            }
+        }
+
+        for line in app.lines: HostLine {
+            line: line;
+        }
+    }
+}
+
+export component HostsPage inherits ScrollView {
+    VerticalLayout {
+        alignment: start;
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        padding-top: Theme.space-5;
+        padding-bottom: Theme.space-6;
+        spacing: Theme.space-4;
+
+        if Monitoring.hosts.length == 0: EmptyState {
+            icon: @image-url("../../icons/server.svg");
+            title: "No SSH hosts yet";
+            body: "Monitoring reads the hosts Senvakara knows. Add one under Hosts with New host, then come back.";
+        }
+
+        for host in Monitoring.hosts: HostCard {
+            host: host;
+        }
+    }
+}

@@ -134,6 +134,22 @@ export global Theme {
     out property <length> range-field-width: 176px;
     out property <length> range-select-width: 112px;
 
+    // The Monitoring section (MON-IMPL-15, MON-IMPL-21): the app list beside the page, the
+    // columns and the two-line rows of its tables, its tabs, the scan dialog and the cell a
+    // chart with its legend takes in the Metrics grid.
+    out property <length> monitoring-list-width: 232px;
+    out property <length> monitoring-name-column: 168px;
+    out property <length> monitoring-status-column: 104px;
+    out property <length> monitoring-value-column: 112px;
+    out property <length> monitoring-action-column: 96px;
+    out property <length> monitoring-row: 52px;
+    out property <length> monitoring-tab-width: 112px;
+    out property <length> monitoring-scan-width: 640px;
+    out property <length> monitoring-scan-list: 300px;
+    // The narrowest Monitoring page: the app list beside the time-range control of the Metrics
+    // tab. The window's minimum width is this plus the sidebar while that page is open.
+    out property <length> monitoring-room: 1040px;
+
     pure public function chart-hue(index: int) -> color {
         return chart-series[Math.mod(Math.max(index, 0), 8)];
     }

@@ -106,6 +106,10 @@ pub enum Pending {
     // node actions
     /// Run this action on this node of the open workflow (ADR-038).
     NodeAction(String, senvakara_app::workflow::NodeAction),
+    /// Id of an app of Monitoring: delete it and its components.
+    DeleteMonitoringApp(String),
+    /// Id of a component of Monitoring: take it out of its app.
+    RemoveMonitoringComponent(String),
 }
 
 impl App {
@@ -265,6 +269,10 @@ impl App {
             Pending::GithubSignOut => self.workflows_account_sign_out(),
             // node actions
             Pending::NodeAction(node, action) => self.workflows_action_confirmed(node, action),
+            Pending::DeleteMonitoringApp(id) => self.monitoring_delete_app_confirmed(id),
+            Pending::RemoveMonitoringComponent(id) => {
+                self.monitoring_remove_component_confirmed(id);
+            }
         }
     }
 }

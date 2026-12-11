@@ -1,0 +1,186 @@
+// The list on the left of the Monitoring section: "All apps" and "Hosts", then every app with
+// its status mark and, once alerts exist, the count of its open alerts. One click opens a row;
+// with the keyboard, Up and Down move and Enter opens.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { Icon } from "../../components/controls.slint";
+import { GroupTitle, StatusMark } from "../../components/widgets.slint";
+import { Monitoring } from "model.slint";
+
+component ListRow inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    // "" for a row that has no state of its own (All apps, Hosts).
+    in property <string> tone;
+    in property <string> status;
+    in property <int> alerts;
+    in property <bool> active;
+    // The keyboard is on this row.
+    in property <bool> current;
+    callback clicked();
+
+    height: Theme.row;
+    border-radius: Theme.radius;
+    border-width: root.current ? 1px : 0px;
+    border-color: Theme.accent;
+    background: root.active ? Theme.surface-selected : touch.has-hover ? Theme.surface-hover : transparent;
+    accessible-role: list-item;
+    accessible-label: root.text + (root.status == "" ? "" : ", " + root.status) + (root.alerts > 0 ? ", " + root.alerts + " open alerts" : "");
+    accessible-item-selectable: true;
+    accessible-item-selected: root.active;
+    accessible-action-default => {
+        root.clicked();
+    }
+    animate background { duration: Theme.quick; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-3;
+        padding-right: Theme.space-3;
+        spacing: Theme.space-2;
+
+        if root.tone == "": VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                tint: root.active ? Theme.text : Theme.text-muted;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            vertical-alignment: center;
+            text: root.text;
+            color: root.active || touch.has-hover ? Theme.text : Theme.text-muted;
+            font-size: Theme.text-body;
+            font-weight: Theme.weight-medium;
+            overflow: elide;
+        }
+
+        // Drawn only when there is something to count.
+        if root.alerts > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: Theme.space-5;
+                width: Math.max(Theme.space-5, count.preferred-width + Theme.space-3);
+                border-radius: Theme.space-5 / 2;
+                background: Theme.danger.with-alpha(0.16);
+                count := Text {
+                    text: root.alerts;
+                    color: Theme.danger;
+                    font-size: Theme.text-small;
+                    font-weight: Theme.weight-medium;
+                }
+            }
+        }
+
+        if root.tone != "": StatusMark {
+            whole: true;
+            tone: root.tone;
+            text: root.status;
+        }
+    }
+}
+
+export component AppList inherits Rectangle {
+    width: Theme.monitoring-list-width;
+    background: Theme.ground;
+
+    // One stop for Tab: the arrow keys move inside the list.
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) {
+                Monitoring.list-step(-1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                Monitoring.list-step(1);
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == " ") {
+                Monitoring.list-activate();
+                return accept;
+            }
+            return reject;
+        }
+
+        ScrollView {
+            VerticalLayout {
+                alignment: start;
+                padding: Theme.space-3;
+                spacing: Theme.space-1;
+                accessible-role: list;
+                accessible-label: "Apps";
+
+                ListRow {
+                    text: "All apps";
+                    icon: @image-url("../../icons/list.svg");
+                    active: Monitoring.page == "all";
+                    current: focus.has-focus && Monitoring.cursor == 0;
+                    clicked => {
+                        focus.focus();
+                        Monitoring.open-all();
+                    }
+                }
+
+                ListRow {
+                    text: "Hosts";
+                    icon: @image-url("../../icons/server.svg");
+                    active: Monitoring.page == "hosts";
+                    current: focus.has-focus && Monitoring.cursor == 1;
+                    clicked => {
+                        focus.focus();
+                        Monitoring.open-hosts();
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: Theme.space-3;
+                    padding-top: Theme.space-3;
+                    padding-bottom: Theme.space-1;
+                    GroupTitle {
+                        text: "Apps";
+                    }
+                }
+
+                for app[index] in Monitoring.apps: ListRow {
+                    text: app.name;
+                    tone: app.tone;
+                    status: app.status;
+                    alerts: app.alerts;
+                    active: Monitoring.page == "app" && Monitoring.current == app.id;
+                    current: focus.has-focus && Monitoring.cursor == index + 2;
+                    clicked => {
+                        focus.focus();
+                        Monitoring.open-app(app.id);
+                    }
+                }
+
+                if Monitoring.apps.length == 0: HorizontalLayout {
+                    padding-left: Theme.space-3;
+                    padding-right: Theme.space-3;
+                    Text {
+                        text: "No apps yet.";
+                        color: Theme.text-faint;
+                        font-size: Theme.text-small;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.hairline;
+    }
+}

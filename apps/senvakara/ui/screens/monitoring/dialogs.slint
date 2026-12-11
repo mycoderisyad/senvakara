@@ -1,0 +1,205 @@
+// The two dialogs of the Monitoring section, opened and closed by Rust through
+// `Monitoring.dialog`: the name of an app (add or rename) and the scan flow of "Add components".
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { DialogFrame } from "../../components/dialogs.slint";
+import { Button, CheckBox, GroupTitle, Hint, Notice, Select, TextField } from "../../components/widgets.slint";
+import { Monitoring, MonProposal } from "model.slint";
+
+export component MonNameDialog inherits DialogFrame {
+    title: Monitoring.name-title;
+    panel-width: 440px;
+    take-focus: false;
+    dismissed => {
+        Monitoring.dialog-close();
+    }
+
+    TextField {
+        label: "App name";
+        placeholder: "Shop, Blog, API";
+        text <=> Monitoring.name-text;
+        accepted => {
+            Monitoring.name-apply(self.text);
+        }
+        init => {
+            self.focus-input();
+        }
+    }
+
+    if Monitoring.name-problem != "": Notice {
+        kind: "danger";
+        text: Monitoring.name-problem;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-2;
+
+        Button {
+            text: "Cancel";
+            clicked => {
+                Monitoring.dialog-close();
+            }
+        }
+
+        Button {
+            text: Monitoring.name-action;
+            kind: "primary";
+            clicked => {
+                Monitoring.name-apply(Monitoring.name-text);
+            }
+        }
+    }
+}
+
+// One proposal: its tick, why the scan proposes it, and the apps that already have it.
+component ProposalRow inherits VerticalLayout {
+    in property <MonProposal> item;
+    callback toggled(ticked: bool);
+
+    spacing: 2px;
+
+    CheckBox {
+        text: root.item.name;
+        checked: root.item.ticked;
+        enabled: root.item.enabled;
+        reason: root.item.already;
+        toggled(on) => {
+            root.toggled(on);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-6 + Theme.space-1;
+        Hint {
+            text: root.item.already == "" ? root.item.detail : root.item.already + ". " + root.item.detail;
+            ink: Theme.text-faint;
+        }
+    }
+}
+
+export component MonScanDialog inherits DialogFrame {
+    title: "Add components to " + Monitoring.app-name;
+    panel-width: Theme.monitoring-scan-width;
+    dismissed => {
+        Monitoring.dialog-close();
+    }
+
+    Hint {
+        text: "Pick a host and scan it. The scan only reads the host; nothing is added until you confirm.";
+    }
+
+    if Monitoring.scan-hosts.length == 0: Notice {
+        kind: "info";
+        text: "No SSH host is saved yet. Add one under Hosts with New host, then scan it here.";
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        Select {
+            label: "Host to scan";
+            model: Monitoring.scan-hosts;
+            index: Monitoring.scan-host;
+            enabled: Monitoring.scan-state != "busy";
+            picked(index) => {
+                Monitoring.scan-pick-host(index);
+            }
+        }
+
+        Button {
+            text: Monitoring.scan-state == "done" ? "Scan again" : "Scan host";
+            accessible-label: "Scan host";
+            enabled: Monitoring.scan-hosts.length > 0 && Monitoring.scan-state != "busy";
+            reason: Monitoring.scan-hosts.length == 0 ? "There is no SSH host to scan." : "A scan is running.";
+            clicked => {
+                Monitoring.scan-run();
+            }
+        }
+    }
+
+    if Monitoring.scan-error != "": Notice {
+        kind: "danger";
+        text: Monitoring.scan-error;
+    }
+
+    if Monitoring.scan-state == "busy": Hint {
+        text: "Scanning the host. This reads what runs there and changes nothing.";
+    }
+
+    if Monitoring.scan-state == "done": ScrollView {
+        height: Theme.monitoring-scan-list;
+
+        VerticalLayout {
+            alignment: start;
+            padding-right: Theme.space-3;
+            spacing: Theme.space-3;
+
+            for notice in Monitoring.scan-notices: Notice {
+                text: notice;
+            }
+
+            if Monitoring.scan-groups.length == 0: Hint {
+                text: "The scan found nothing to add on this host. Start the service or container there, then scan again.";
+            }
+
+            for group in Monitoring.scan-groups: VerticalLayout {
+                spacing: Theme.space-1;
+
+                GroupTitle {
+                    text: group.title;
+                }
+
+                for item in group.items: ProposalRow {
+                    item: item;
+                    toggled(ticked) => {
+                        Monitoring.scan-toggle(item.index, ticked);
+                    }
+                }
+            }
+
+            if Monitoring.scan-unseen.length > 0: VerticalLayout {
+                spacing: Theme.space-1;
+
+                GroupTitle {
+                    text: "What the scan could not see";
+                }
+
+                for sentence in Monitoring.scan-unseen: Hint {
+                    text: sentence;
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: Monitoring.scan-state != "done" ? "" : Monitoring.scan-picked == 0 ? "Tick what belongs to this app." : Monitoring.scan-picked == 1 ? "1 ticked" : Monitoring.scan-picked + " ticked";
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+
+        Button {
+            text: "Cancel";
+            clicked => {
+                Monitoring.dialog-close();
+            }
+        }
+
+        Button {
+            text: "Add to app";
+            kind: "primary";
+            enabled: Monitoring.scan-state == "done" && Monitoring.scan-picked > 0 && !Monitoring.scan-adding;
+            reason: Monitoring.scan-adding ? "The components are being added." : "Scan a host and tick at least one proposal first.";
+            clicked => {
+                Monitoring.scan-confirm();
+            }
+        }
+    }
+}

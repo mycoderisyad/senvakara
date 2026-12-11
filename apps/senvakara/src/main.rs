@@ -77,6 +77,7 @@ fn main() -> anyhow::Result<()> {
         wifi: wireless::State::default(),
         ws: workspace::State::default(),
         wf: workflows::State::default(),
+        mon: monitoring::State::default(),
         settings: settings::State::default(),
         palette: palette::State::default(),
         launcher: launcher::State::default(),
@@ -110,6 +111,7 @@ fn main() -> anyhow::Result<()> {
     app.init_files(&ui);
     app.init_workspaces(&ui);
     app.init_workflows(&ui);
+    app.init_monitoring(&ui);
     app.init_run(&ui);
     app.init_settings(&ui);
     app.init_palette(&ui);
@@ -163,6 +165,9 @@ fn main() -> anyhow::Result<()> {
     }
 
     ui.run()?;
+
+    // Monitoring reads no host once the window is gone (AGENTS rule 8).
+    app.monitoring_exit();
 
     // A workflow edited in the last half second is still waiting for its save timer.
     app.workflows_flush_on_exit();

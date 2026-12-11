@@ -37,7 +37,7 @@ pub(crate) use self::range::{PRESETS, REFRESH_CHOICES};
 pub(crate) use self::raster::Rgba;
 pub(crate) use self::stat::stat_view;
 pub(crate) use self::statebar::{state_bar_view, Interval, State};
-pub(crate) use self::units::Unit;
+pub(crate) use self::units::{format_value, Unit};
 
 use slint::{ComponentHandle, Model};
 

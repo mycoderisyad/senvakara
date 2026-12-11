@@ -1,0 +1,195 @@
+// The view model of the Monitoring section (MON-IMPL-15; MONITORING.md section 3).
+// Rust decides every word, number, order and state (`src/monitoring`); the views only draw these
+// and forward what the user did. Text that came from a host is plain text, cut in Rust.
+
+import { Meter } from "../../data.slint";
+import { StatView } from "../../components/monitoring/stat.slint";
+
+// One app in the list on the left.
+export struct MonApp {
+    id: string,
+    name: string,
+    // "live" | "idle" | "attention", always with `status` as its word.
+    tone: string,
+    // "Fine" | "Problem" | "No data"
+    status: string,
+    // Open alerts; 0 until alerts exist, and then not drawn.
+    alerts: int,
+}
+
+// One column of the All apps table.
+export struct MonColumn {
+    id: string,
+    label: string,
+    // What the number is, for the header's tip and its accessible description.
+    tip: string,
+    // "" | "ascending" | "descending"
+    sort: string,
+}
+
+// One value of a row. A value that is missing says "Not available" and why.
+export struct MonCell {
+    text: string,
+    reason: string,
+    missing: bool,
+}
+
+export struct MonAppRow {
+    id: string,
+    name: string,
+    // Why the app has no or only part of its numbers ("" when it has them all).
+    note: string,
+    tone: string,
+    status: string,
+    // One per column after Name and Status, in the order of `Monitoring.columns`.
+    cells: [MonCell],
+}
+
+// One component of the open app.
+export struct MonComponent {
+    id: string,
+    name: string,
+    // "Docker container", "systemd service", ...
+    kind: string,
+    host: string,
+    tone: string,
+    // "Running" | "Gone" | "Not supported" | "No access" | "Not measured" | "Waiting"
+    status: string,
+    cpu: MonCell,
+    memory: MonCell,
+    pids: MonCell,
+    restarts: MonCell,
+    // A bare process: its numbers are a sum over a process tree.
+    approximate: bool,
+    // The sentence under the row: why a value is missing and what to do; "" when all is read.
+    note: string,
+}
+
+// A component as the Hosts view lists it under its app.
+export struct MonHostLine {
+    name: string,
+    kind: string,
+    // "CPU 12.0 %, memory 1.5 GiB", or why there is nothing.
+    detail: string,
+    tone: string,
+    status: string,
+}
+
+export struct MonHostApp {
+    id: string,
+    name: string,
+    lines: [MonHostLine],
+}
+
+export struct MonHost {
+    id: string,
+    name: string,
+    tone: string,
+    // "Read" | "Skipped" | "Failed" | "Waiting"
+    status: string,
+    // Why the host is skipped or failed and what to do; "" when it is read.
+    note: string,
+    meters: [Meter],
+    // "Load 0.42  ·  Up 3d 2h"
+    facts: string,
+    apps: [MonHostApp],
+}
+
+// One proposal of a scan.
+export struct MonProposal {
+    // Its place in the scan, handed back when it is ticked.
+    index: int,
+    name: string,
+    // Why the scan proposes it, and what to know before adding it.
+    detail: string,
+    // "Already in Shop, Blog" or "".
+    already: string,
+    ticked: bool,
+    // False for one the open app already has.
+    enabled: bool,
+}
+
+export struct MonProposalGroup {
+    title: string,
+    items: [MonProposal],
+}
+
+export global Monitoring {
+    // The list on the left.
+    in property <[MonApp]> apps;
+    // What the right-hand side shows: "all" | "hosts" | "app".
+    in property <string> page: "all";
+    // The open app's id ("" on the other pages).
+    in property <string> current;
+    // The row the keyboard is on: 0 All apps, 1 Hosts, then the apps.
+    in property <int> cursor;
+    // "3 apps on 2 hosts  ·  read every 5 s"
+    in property <string> summary;
+    // A failure of the last action, as a sentence; "" when there is none.
+    in property <string> error;
+
+    callback open-all();
+    callback open-hosts();
+    callback open-app(id: string);
+    // Up (-1) and Down (1) in the list, then Enter.
+    callback list-step(delta: int);
+    callback list-activate();
+
+    // All apps.
+    in property <[MonColumn]> columns;
+    in property <[MonAppRow]> rows;
+    callback sort-by(column: string);
+
+    // Hosts.
+    in property <[MonHost]> hosts;
+
+    // The open app.
+    in property <string> app-name;
+    in property <string> app-tone;
+    in property <string> app-status;
+    // The tabs this app has, in order; a tab is listed only when its feature is built and the
+    // app has a source for it.
+    in property <[{id: string, label: string}]> tabs;
+    in property <string> tab: "overview";
+    callback pick-tab(id: string);
+    callback add-app();
+    callback rename-app();
+    callback delete-app();
+
+    // Overview.
+    in property <[StatView]> totals;
+    // Why the totals are partial ("1 of 2 components measured"); "" when they are whole.
+    in property <string> totals-note;
+    in property <[MonComponent]> components;
+    callback add-components();
+    callback remove-component(id: string);
+
+    // The dialog over the page: "" | "name" | "scan".
+    in property <string> dialog;
+    callback dialog-close();
+
+    // Add or rename an app.
+    in property <string> name-title;
+    in property <string> name-action;
+    in-out property <string> name-text;
+    in property <string> name-problem;
+    callback name-apply(text: string);
+
+    // The scan flow of "Add components".
+    in property <[string]> scan-hosts;
+    in property <int> scan-host: -1;
+    // "pick" | "busy" | "done"
+    in property <string> scan-state: "pick";
+    in property <string> scan-error;
+    // Sentences above the proposals: cgroup v1, a cut scan.
+    in property <[string]> scan-notices;
+    in property <[MonProposalGroup]> scan-groups;
+    // What the scan could not see, as sentences.
+    in property <[string]> scan-unseen;
+    in property <int> scan-picked;
+    in property <bool> scan-adding;
+    callback scan-pick-host(index: int);
+    callback scan-run();
+    callback scan-toggle(index: int, ticked: bool);
+    callback scan-confirm();
+}
