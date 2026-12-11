@@ -1,6 +1,8 @@
 //! The intake listener: the hub's only TCP listener, on
-//! `127.0.0.1:<intake_port>` behind the operator's TLS reverse proxy. It
-//! serves two path prefixes and nothing else:
+//! `<intake_bind>:<intake_port>` (loopback by default) behind the
+//! operator's TLS reverse proxy or tunnel. On a bind that is not loopback
+//! only loopback and the trusted proxies may connect; anyone else is closed
+//! unread. It serves two path prefixes and nothing else:
 //!
 //! - `/hb/<token>`: heartbeat pings (`hub_uptime`, MON-IMPL-44);
 //! - `/api/<project>/envelope/`: error envelopes from Sentry SDKs
@@ -29,7 +31,7 @@ mod http;
 mod upload;
 
 use std::io::{BufReader, Read};
-use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::mpsc::{sync_channel, Receiver, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -40,7 +42,7 @@ use senvakara_monitor_core::protocol::Role;
 
 use self::http::{DeadlineReader, HttpError, Request};
 use super::heartbeat::TokenTable;
-use super::{log, Hub};
+use super::{log, Hub, HubConfig};
 
 /// Read buffer of a connection.
 const READ_BUFFER: usize = 8 * 1024;
@@ -124,11 +126,12 @@ impl Intake {
     }
 }
 
-/// Binds `127.0.0.1:<intake_port>` and starts serving.
+/// Binds `<intake_bind>:<intake_port>` and starts serving.
 ///
 /// Fails when the port cannot be bound or a thread cannot start.
 pub(crate) fn start(hub: &Arc<Hub>) -> std::io::Result<SocketAddr> {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, hub.config.intake_port))?;
+    let config = &hub.config;
+    let listener = TcpListener::bind((config.intake_bind, config.intake_port))?;
     serve(Arc::clone(hub), listener, Timing::default())
 }
 
@@ -141,6 +144,7 @@ pub(crate) fn serve(
 ) -> std::io::Result<SocketAddr> {
     let address = listener.local_addr()?;
     let (workers, queue) = (hub.config.intake_workers, hub.config.intake_queue);
+    let config = hub.config.clone();
     let intake = Arc::new(Intake::new(hub, timing));
     let (sender, receiver) = sync_channel::<TcpStream>(queue);
     let receiver = Arc::new(Mutex::new(receiver));
@@ -176,6 +180,13 @@ pub(crate) fn serve(
                         continue;
                     }
                 };
+                // Not the proxy: closed unread, as a firewall would.
+                let accepted = stream
+                    .peer_addr()
+                    .is_ok_and(|peer| config.accepts_peer(peer.ip()));
+                if !accepted {
+                    continue;
+                }
                 match sender.try_send(stream) {
                     Ok(()) => {}
                     Err(TrySendError::Full(stream)) => {
@@ -226,7 +237,7 @@ fn handle(intake: &Intake, stream: &TcpStream) {
     let mut out = stream;
     let (answer, head_only) = match http::read_head(&mut reader) {
         Ok(request) => {
-            let client = client_address(peer.ip(), &request, intake.hub.config.trust_forwarded_for);
+            let client = client_address(peer.ip(), &request, &intake.hub.config);
             let answer = route(intake, &request, client, &mut reader, &mut out);
             (answer, request.method == "HEAD")
         }
@@ -289,20 +300,32 @@ fn route(
 }
 
 /// The client's address: the socket's peer, or with
-/// `intake_trust_forwarded_for` on and a loopback peer (the reverse proxy
-/// on this host), the right-most `X-Forwarded-For` entry. A proxy appends
-/// the address it accepted the connection from to the end of the list;
-/// every entry left of it came from the client and can be forged.
-pub(crate) fn client_address(peer: IpAddr, request: &Request, trust: bool) -> IpAddr {
-    if !trust || !peer.is_loopback() {
+/// `intake_trust_forwarded_for` on and a peer among the trusted proxies,
+/// the right-most `X-Forwarded-For` entry that is not itself a trusted
+/// proxy. A proxy appends the address it accepted the connection from to
+/// the end of the list; every entry left of the first proxy's came from
+/// the client and can be forged, so it is never read. An entry that is not
+/// an address leaves the peer.
+pub(crate) fn client_address(peer: IpAddr, request: &Request, config: &HubConfig) -> IpAddr {
+    if !config.trust_forwarded_for || !config.is_proxy(peer) {
         return peer;
     }
-    request
+    let entries: Vec<&str> = request
         .headers_named("x-forwarded-for")
-        .last()
-        .and_then(|list| list.rsplit(',').next())
-        .and_then(|entry| entry.trim().parse().ok())
-        .unwrap_or(peer)
+        .flat_map(|list| list.split(','))
+        .map(str::trim)
+        .collect();
+    let mut client = peer;
+    for entry in entries.iter().rev() {
+        let Ok(address) = entry.parse::<IpAddr>() else {
+            return peer;
+        };
+        client = address.to_canonical();
+        if !config.is_proxy(client) {
+            return client;
+        }
+    }
+    client
 }
 
 /// Sends `100 Continue` when the client waits for it, then reads the

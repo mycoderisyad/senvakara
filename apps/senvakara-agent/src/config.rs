@@ -21,9 +21,19 @@
 //!   "data_dir": "/var/lib/senvakara-agent",
 //!   "secret_sha256": "<64 hex characters>",
 //!   "max_connections": 8,
-//!   "max_series": 2000
+//!   "max_series": 2000,
+//!   "docker_gate_socket": "/run/senvakara-gate/docker.sock"
 //! }
 //! ```
+//!
+//! **Hub file** (`--hub-config`, MON-IMPL-47): the `monitoring.hub` module
+//! keeps the hub's settings in a file of its own (`/etc/senvakara/hub.json`)
+//! so the agent module, which owns this file, and the hub module never
+//! rewrite each other's text. It may hold `roles` (hub roles only; they are
+//! added to this file's) and the keys of [`crate::hub::HubConfig`], nothing
+//! else: an unknown key there is refused, so a module that writes a key
+//! this agent does not know finds out before it restarts the agent. The
+//! same permission rule applies to it.
 
 use std::path::{Path, PathBuf};
 
@@ -53,6 +63,9 @@ pub struct Config {
     pub max_series: u32,
     /// Settings of the hub roles (`hub_*`, `intake_*`, `errors_*` keys).
     pub hub: crate::hub::HubConfig,
+    /// The read-only Docker gate's socket (`docker_gate_socket`); when it
+    /// is not there, containers are read without it.
+    pub docker_gate: PathBuf,
 }
 
 /// Why a configuration was refused; `key` is the JSON key at fault, or the
@@ -77,36 +90,31 @@ impl Config {
     /// Fails when the file cannot be read, is writable by group or others
     /// (on Unix), or holds a bad value.
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
-        let file = path.display().to_string();
-        let text = std::fs::read_to_string(path)
-            .map_err(|error| refuse(&file, format!("cannot be read ({error})")))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(path)
-                .map_err(|error| refuse(&file, format!("cannot be read ({error})")))?
-                .permissions()
-                .mode();
-            if mode & 0o022 != 0 {
-                return Err(refuse(
-                    &file,
-                    format!(
-                        "other users can change this file (mode {:o}); make it 0640",
-                        mode & 0o777
-                    ),
-                ));
-            }
-        }
-        Self::parse(&text)
+        Self::load_with_hub(path, None)
+    }
+
+    /// Reads and checks the file at `path` and, when given, the hub file at
+    /// `hub` (see the module docs).
+    ///
+    /// Fails when either file cannot be read, is writable by group or
+    /// others (on Unix), or holds a bad value.
+    pub fn load_with_hub(path: &Path, hub: Option<&Path>) -> Result<Self, ConfigError> {
+        let text = read_private(path)?;
+        let hub_text = hub.map(read_private).transpose()?;
+        Self::parse_with_hub(&text, hub_text.as_deref())
     }
 
     /// Checks a configuration given as JSON text.
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
-        let value: Value = serde_json::from_str(text)
-            .map_err(|error| refuse("(file)", format!("is not valid JSON ({error})")))?;
-        let Value::Object(map) = value else {
-            return Err(refuse("(file)", "must hold one JSON object"));
-        };
+        Self::parse_with_hub(text, None)
+    }
+
+    /// Checks a configuration and, when given, a hub file, as JSON text.
+    pub fn parse_with_hub(text: &str, hub: Option<&str>) -> Result<Self, ConfigError> {
+        let mut map = object(text, "(file)")?;
+        if let Some(hub) = hub {
+            merge_hub(&mut map, object(hub, HUB_FILE)?)?;
+        }
         let sample_interval_secs = integer(&map, "sample_interval_secs", 15, 5, 60)?;
         if 60 % sample_interval_secs != 0 {
             return Err(refuse(
@@ -124,6 +132,7 @@ impl Config {
             max_connections: integer(&map, "max_connections", 8, 1, 64)? as usize,
             max_series: integer(&map, "max_series", 2_000, 100, 100_000)? as u32,
             hub: crate::hub::HubConfig::parse(&map)?,
+            docker_gate: absolute_path(&map, "docker_gate_socket", crate::gate::SOCKET_PATH)?,
         })
     }
 
@@ -131,6 +140,88 @@ impl Config {
     pub fn store_path(&self) -> PathBuf {
         self.data_dir.join("metrics.db")
     }
+}
+
+/// How errors in the hub file name it.
+const HUB_FILE: &str = "(hub file)";
+
+/// The text of a configuration file that only root may change.
+fn read_private(path: &Path) -> Result<String, ConfigError> {
+    let file = path.display().to_string();
+    let text = std::fs::read_to_string(path)
+        .map_err(|error| refuse(&file, format!("cannot be read ({error})")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path)
+            .map_err(|error| refuse(&file, format!("cannot be read ({error})")))?
+            .permissions()
+            .mode();
+        if mode & 0o022 != 0 {
+            return Err(refuse(
+                &file,
+                format!(
+                    "other users can change this file (mode {:o}); make it 0640",
+                    mode & 0o777
+                ),
+            ));
+        }
+    }
+    Ok(text)
+}
+
+fn object(text: &str, name: &str) -> Result<Map<String, Value>, ConfigError> {
+    let value: Value = serde_json::from_str(text)
+        .map_err(|error| refuse(name, format!("is not valid JSON ({error})")))?;
+    match value {
+        Value::Object(map) => Ok(map),
+        _ => Err(refuse(name, "must hold one JSON object")),
+    }
+}
+
+/// Adds the hub file's roles to the main file's and its hub keys over the
+/// main file's.
+fn merge_hub(map: &mut Map<String, Value>, hub: Map<String, Value>) -> Result<(), ConfigError> {
+    let mut roles = match map.get("roles") {
+        Some(_) => self::roles(map)?,
+        None => vec![Role::Collector],
+    };
+    for (key, value) in hub {
+        if key == "roles" {
+            let names = value.as_array().filter(|items| !items.is_empty());
+            let Some(names) = names else {
+                return Err(refuse(
+                    HUB_FILE,
+                    "roles must be a non-empty list of hub roles",
+                ));
+            };
+            for name in names {
+                let role = name
+                    .as_str()
+                    .and_then(Role::from_name)
+                    .filter(|role| *role != Role::Collector)
+                    .ok_or_else(|| {
+                        refuse(
+                            HUB_FILE,
+                            format!("roles: {name} is not hub_uptime or hub_errors"),
+                        )
+                    })?;
+                if !roles.contains(&role) {
+                    roles.push(role);
+                }
+            }
+        } else if crate::hub::CONFIG_KEYS.contains(&key.as_str()) {
+            map.insert(key, value);
+        } else {
+            return Err(refuse(
+                HUB_FILE,
+                format!("{key} is not a hub setting this agent knows; update the agent"),
+            ));
+        }
+    }
+    let names = roles.iter().map(|role| Value::from(role.name())).collect();
+    map.insert("roles".to_owned(), Value::Array(names));
+    Ok(())
 }
 
 fn integer(
