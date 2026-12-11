@@ -1,0 +1,366 @@
+// A time-series chart (MON-IMPL-16). Rust draws the plot into `view.image` and decides every
+// number and label (`src/monitoring/chart`); this file places them and forwards the pointer and
+// the keyboard. Keys while the plot has the focus: Left and Right pan, Plus and Minus zoom,
+// Escape cancels a drag.
+
+import { Theme } from "../../theme.slint";
+
+// A label on an axis: where its middle is, from the plot's left or top edge.
+export struct ChartTick {
+    pos: length,
+    label: string,
+}
+
+// A series in the legend, or one line of the hover read-out (`value` is set there).
+export struct ChartSeries {
+    label: string,
+    hue: color,
+    shown: bool,
+    value: string,
+}
+
+export struct ChartView {
+    // The chart's number in its group; callbacks of the screen pass it back to Rust.
+    id: int,
+    title: string,
+    // The plot image and where it lies in the plot: Rust draws it wider than the plot and
+    // moves it while the view pans, or stretches it until a new one is drawn.
+    image: image,
+    image-x: length,
+    image-width: length,
+    y-ticks: [ChartTick],
+    x-ticks: [ChartTick],
+    series: [ChartSeries],
+    // Why the plot shows nothing ("" when it has data).
+    empty: string,
+    // The hover read-out: the line's place, the moment and one line per visible series.
+    hover: bool,
+    hover-x: length,
+    hover-time: string,
+    readout: [ChartSeries],
+    // What a screen reader says for the plot.
+    summary: string,
+}
+
+// One series in the legend: a switch that shows or hides it. Hidden is a hollow swatch and
+// faint text, not only a missing colour.
+component LegendEntry inherits Rectangle {
+    in property <ChartSeries> entry;
+    callback toggled();
+
+    height: Theme.control-small;
+    min-width: Theme.chart-swatch + Theme.space-4;
+    horizontal-stretch: 1;
+    preferred-width: row.preferred-width;
+    max-width: row.preferred-width;
+    border-radius: Theme.radius-small;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+    background: touch.has-hover ? Theme.surface-hover : transparent;
+    accessible-role: checkbox;
+    accessible-label: root.entry.label;
+    accessible-checkable: true;
+    accessible-checked: root.entry.shown;
+    accessible-action-default => {
+        root.toggled();
+    }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.toggled();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.toggled();
+        }
+    }
+
+    row := HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-2;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: Theme.chart-swatch;
+                height: Theme.chart-swatch;
+                border-radius: 2px;
+                border-width: 2px;
+                border-color: root.entry.shown ? root.entry.hue : Theme.text-faint;
+                background: root.entry.shown ? root.entry.hue : transparent;
+            }
+        }
+
+        Text {
+            text: root.entry.label;
+            color: root.entry.shown ? Theme.text-muted : Theme.text-faint;
+            font-size: Theme.text-small;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// The box beside the hover line: the moment, then each visible series with its value.
+component Readout inherits Rectangle {
+    in property <string> time;
+    in property <[ChartSeries]> rows;
+
+    width: lines.preferred-width;
+    height: lines.preferred-height;
+    border-radius: Theme.radius-small;
+    border-width: 1px;
+    border-color: Theme.hairline-strong;
+    background: Theme.surface;
+
+    lines := VerticalLayout {
+        padding: Theme.space-2;
+        spacing: 2px;
+
+        Text {
+            text: root.time;
+            color: Theme.text;
+            font-size: Theme.text-small;
+            font-weight: Theme.weight-medium;
+        }
+
+        for row in root.rows: HorizontalLayout {
+            spacing: Theme.space-2;
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: Theme.chart-swatch;
+                    height: Theme.chart-swatch;
+                    border-radius: 2px;
+                    background: row.hue;
+                }
+            }
+
+            Text {
+                text: row.label;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+                text: row.value;
+                color: Theme.text;
+                font-size: Theme.text-small;
+                font-weight: Theme.weight-medium;
+            }
+        }
+    }
+}
+
+export component TimeSeriesChart inherits Rectangle {
+    in property <ChartView> view;
+    // The plot was laid out: Rust draws its image at this size.
+    callback resized(width: length, height: length);
+    // The pointer is over the plot, `x` from its left edge; then it left.
+    callback hovered(x: length);
+    callback hover-ended();
+    // A drag over the plot ended: zoom to the stretch between the two x positions.
+    callback zoomed(from-x: length, to-x: length);
+    callback series-toggled(index: int);
+    // Left (-1) and Right (1); Minus (-1) and Plus (1).
+    callback panned(direction: int);
+    callback zoom-stepped(direction: int);
+
+    // A drag that Escape has not cancelled.
+    private property <bool> dragging;
+    private property <length> drag-from: Math.clamp(touch.pressed-x, 0px, plot.width);
+    private property <length> drag-to: Math.clamp(touch.mouse-x, 0px, plot.width);
+
+    min-width: Theme.chart-min-width;
+    min-height: Theme.chart-height;
+    border-radius: Theme.radius-card;
+    background: Theme.surface;
+
+    VerticalLayout {
+        padding: Theme.space-4;
+        spacing: Theme.space-2;
+
+        Text {
+            text: root.view.title;
+            color: Theme.text;
+            font-size: Theme.text-body;
+            font-weight: Theme.weight-medium;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+
+            Rectangle {
+                width: Theme.chart-axis-width;
+                for tick in root.view.y-ticks: Text {
+                    x: 0px;
+                    y: tick.pos - self.height / 2;
+                    width: parent.width - Theme.space-2;
+                    text: tick.label;
+                    color: Theme.text-faint;
+                    font-size: Theme.text-small;
+                    horizontal-alignment: right;
+                }
+            }
+
+            plot := Rectangle {
+                horizontal-stretch: 1;
+                clip: true;
+                border-radius: Theme.radius-small;
+                border-width: 1px;
+                border-color: focus.has-focus ? Theme.accent : Theme.hairline;
+                background: Theme.ground;
+                accessible-role: image;
+                accessible-label: root.view.title;
+                accessible-description: root.view.summary + " Left and Right pan, Plus and Minus zoom.";
+
+                init => {
+                    root.resized(self.width, self.height);
+                }
+                changed width => {
+                    root.resized(self.width, self.height);
+                }
+                changed height => {
+                    root.resized(self.width, self.height);
+                }
+
+                Image {
+                    x: root.view.image-x;
+                    y: 0px;
+                    width: root.view.image-width;
+                    height: parent.height;
+                    source: root.view.image;
+                    image-fit: fill;
+                }
+
+                if root.view.empty != "": Text {
+                    width: parent.width - 2 * Theme.space-4;
+                    text: root.view.empty;
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                if root.dragging && touch.pressed: Rectangle {
+                    x: Math.min(root.drag-from, root.drag-to);
+                    y: 0px;
+                    width: Math.abs(root.drag-to - root.drag-from);
+                    height: parent.height;
+                    background: Theme.chart-zoom-band;
+                    border-width: 1px;
+                    border-color: Theme.accent;
+                }
+
+                if root.view.hover && !touch.pressed: Rectangle {
+                    x: root.view.hover-x;
+                    y: 0px;
+                    width: 1px;
+                    height: parent.height;
+                    background: Theme.text-faint;
+                }
+
+                focus := FocusScope {
+                    key-pressed(event) => {
+                        if (event.text == Key.Escape && root.dragging) {
+                            root.dragging = false;
+                            return accept;
+                        }
+                        if (event.text == Key.LeftArrow) {
+                            root.panned(-1);
+                            return accept;
+                        }
+                        if (event.text == Key.RightArrow) {
+                            root.panned(1);
+                            return accept;
+                        }
+                        if (event.text == "+" || event.text == "=") {
+                            root.zoom-stepped(1);
+                            return accept;
+                        }
+                        if (event.text == "-") {
+                            root.zoom-stepped(-1);
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+
+                touch := TouchArea {
+                    mouse-cursor: crosshair;
+                    changed mouse-x => {
+                        if (self.has-hover && !self.pressed) {
+                            root.hovered(self.mouse-x);
+                        }
+                    }
+                    changed has-hover => {
+                        if (!self.has-hover) {
+                            root.hover-ended();
+                        }
+                    }
+                    pointer-event(event) => {
+                        if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                            focus.focus();
+                            root.dragging = true;
+                        } else if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                            if (root.dragging && Math.abs(root.drag-to - root.drag-from) >= Theme.chart-drag-min) {
+                                root.zoomed(root.drag-from, root.drag-to);
+                            }
+                            root.dragging = false;
+                        } else if (event.kind == PointerEventKind.cancel) {
+                            root.dragging = false;
+                        }
+                    }
+                }
+
+                if root.view.hover && !touch.pressed: Readout {
+                    x: root.view.hover-x > parent.width / 2 ? root.view.hover-x - self.width - Theme.space-2 : root.view.hover-x + Theme.space-2;
+                    y: Theme.space-2;
+                    time: root.view.hover-time;
+                    rows: root.view.readout;
+                }
+            }
+        }
+
+        Rectangle {
+            height: Theme.chart-x-axis;
+            for tick in root.view.x-ticks: Text {
+                x: Theme.chart-axis-width + tick.pos - self.width / 2;
+                y: 0px;
+                text: tick.label;
+                color: Theme.text-faint;
+                font-size: Theme.text-small;
+            }
+        }
+
+        // The entries share the row and cut their names when it is too narrow for all of them.
+        HorizontalLayout {
+            spacing: Theme.space-1;
+            padding-left: Theme.chart-axis-width - Theme.space-2;
+
+            for entry[index] in root.view.series: LegendEntry {
+                entry: entry;
+                toggled => {
+                    root.series-toggled(index);
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 0;
+            }
+        }
+    }
+}

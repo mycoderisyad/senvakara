@@ -27,6 +27,10 @@ import { HostForm, NetPaths, KeyChoice } from "components/host-form.slint";
 import { Keychain, KeyItem } from "screens/keychain.slint";
 import { ChipItem, ChipRow } from "components/widgets.slint";
 import { Jobs, JobItem } from "components/jobs.slint";
+import { TimeSeriesChart, ChartView, ChartTick, ChartSeries } from "components/monitoring/chart.slint";
+import { StatTile, StatView } from "components/monitoring/stat.slint";
+import { StateBar, StateBarView, StateSpan } from "components/monitoring/state-bar.slint";
+import { TimeRangeControl, TimeRangeView, RangeChoice } from "components/monitoring/time-range.slint";
 import { Inventory, HostItem, HostGroup, DeviceItem, Action, KeyValue, Meter, PathItem, VpnHint } from "data.slint";
 
 export { Mirror, MirrorData, Logcat, LogLine, LogcatData, Confirm, Theme, Term, TermRun, TermRow, TermData, TabInfo, Nav, Inventory, HostItem, DeviceItem, Action, KeyValue, Meter, DeviceTools, Jobs, JobItem, Wireless, WirelessService, WirelessNote, HostForm, NetPaths, PathItem, VpnHint, Files, FileRow, FileSide, FileCrumb, FilePlace, FilesData, Desktop, DesktopData, PanelView, Workspaces, WorkspaceItem, SlotView, PanelChoice, Run, RunStep, Palette, PaletteItem, Settings, HostGroup, KeyChoice, Keychain, KeyItem, ChipItem, ChipRow, Launcher, LaunchItem, GithubAccount, WfCanvas, Workflows, WfNode, WfEdge, WfModule, WfField, WfLink, WfProblem, WfRun, WfControl }
@@ -37,6 +41,10 @@ export { WfManageItem, WfTemplate }
 export { WfLive }
 // the Layers tab of the workflow editor's left panel
 export { WfLayers, WfLayer }
+// charts of the Monitoring section (MON-IMPL-16): the view models Rust fills. The components
+// (TimeSeriesChart, StatTile, StateBar, TimeRangeControl) are imported above so they are
+// compiled; the screens of MON-IMPL-15 and MON-IMPL-21 import them where they place them.
+export { ChartView, ChartTick, ChartSeries, StatView, StateBarView, StateSpan, TimeRangeView, RangeChoice }
 // the questions of the embedded Remote Desktop client (ADR-041)
 export { RdpDialog }
 
