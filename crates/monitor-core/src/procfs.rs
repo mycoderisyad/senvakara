@@ -7,6 +7,8 @@
 //! not understand and never panics; a missing value is `None` or `0` as the
 //! type says.
 //!
+//! One process and the sum over a process tree are read too (MON-IMPL-13).
+//!
 //! [`host`] keeps the snapshot of the desktop's host card (MON-IMPL-01),
 //! moved here from the former `senvakara-metrics` crate (ADR-049).
 
@@ -18,6 +20,7 @@ mod loadavg;
 mod meminfo;
 mod netdev;
 mod pressure;
+mod process;
 mod rate;
 mod stat;
 mod uptime;
@@ -32,6 +35,9 @@ pub use loadavg::{parse_loadavg, LoadAvg};
 pub use meminfo::{parse_meminfo, MemInfo};
 pub use netdev::{parse_net_dev, NetDev};
 pub use pressure::{parse_pressure, Pressure, PressureLine};
+pub use process::{
+    parse_proc_stat, parse_vm_rss, tree_cpu_percent, tree_rss, ProcSample, ProcStat,
+};
 pub use rate::{counter_delta, per_sec, restarted};
 pub use stat::{busy_percent, parse_stat, CpuTimes, Stat};
 pub use uptime::{parse_uptime, Uptime};

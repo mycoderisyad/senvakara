@@ -9,6 +9,8 @@ use super::*;
 use crate::cgroup::CgroupVersion;
 use crate::model::{ComponentKind, ServiceKind};
 
+mod usage;
+
 const ROOT: &str = include_str!("../../tests/fixtures/scan/ubuntu-24.04-root.txt");
 const UNPRIVILEGED: &str = include_str!("../../tests/fixtures/scan/ubuntu-24.04-unprivileged.txt");
 const CONTAINERS: &str = include_str!("../../tests/fixtures/scan/ubuntu-24.04-containers.txt");

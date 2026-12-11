@@ -22,6 +22,7 @@ mod script;
 mod sections;
 mod sites;
 mod units;
+mod usage;
 
 #[cfg(test)]
 mod tests;
@@ -30,3 +31,4 @@ pub use locator::{Locator, SiteServer, MAX_COMM_LEN};
 pub use propose::{parse_scan, Proposal, ScanReport, Unseen};
 pub use script::SCAN_SCRIPT;
 pub use units::is_base_unit;
+pub use usage::{parse_usage, usage_script, TargetRead, UsageRead};
