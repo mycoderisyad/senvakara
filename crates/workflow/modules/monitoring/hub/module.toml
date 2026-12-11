@@ -1,0 +1,103 @@
+id = "monitoring.hub"
+name = "Monitoring hub"
+category = "monitoring"
+summary = "Turns the Senvakara agent on this host into a hub: uptime checks of other services and an intake for heartbeats and application errors. The intake listens on loopback; publish it through Caddy, nginx or a Cloudflare tunnel, which forward only the intake paths with capped request sizes, or through your own proxy. Opens no firewall port. Needs monitoring.agent first. Remove turns the hub off and leaves its data in place, saying where."
+version = 1
+executor = "ssh_script"
+os = ["debian>=12", "ubuntu>=22.04", "fedora>=41", "rocky>=9", "almalinux>=9", "rhel>=9"]
+needs = ["root"]
+timeout_secs = 180
+docs_url = "https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html"
+
+[[params]]
+name = "uptime_checks"
+label = "Uptime checks"
+kind = "bool"
+default = true
+help = "HTTP, TCP, DNS, certificate and ping checks of other services, and heartbeats from jobs. The agent may then connect to any address you give it a check for."
+
+[[params]]
+name = "error_intake"
+label = "Error intake"
+kind = "bool"
+default = true
+help = "Receives errors from applications that use a Sentry SDK, and their source maps."
+
+[[params]]
+name = "intake_port"
+label = "Intake port"
+kind = "port"
+default = 8790
+help = "The local port of the intake, 1024 to 65535. A proxy forwards to it; it is not a public port."
+
+[[params]]
+name = "publish"
+label = "Publish through"
+kind = "choice"
+options = ["none", "caddy", "nginx", "cloudflared"]
+default = "none"
+help = "caddy or nginx: a site for the name below that forwards only /hb/ and /api/ (Caddy and nginx must be installed; nginx needs a certificate). cloudflared: prints what to add to the tunnel in the Cloudflare dashboard. none: your own proxy or tunnel."
+
+[[params]]
+name = "domain"
+label = "Public name"
+kind = "hostname"
+help = "The name the proxy publishes the intake at, such as hub.example.org. Needed for caddy and nginx."
+
+[[params]]
+name = "tls_certificate"
+label = "nginx certificate"
+kind = "host_path"
+help = "nginx only. Empty: /etc/letsencrypt/live/<public name>/fullchain.pem."
+
+[[params]]
+name = "tls_certificate_key"
+label = "nginx certificate key"
+kind = "host_path"
+help = "nginx only. Empty: /etc/letsencrypt/live/<public name>/privkey.pem."
+
+[[params]]
+name = "intake_bind"
+label = "Intake address"
+kind = "text"
+default = "127.0.0.1"
+max_len = 45
+help = "Leave at 127.0.0.1 unless the proxy runs on another machine. Then give an address of this host that the proxy reaches, and name the proxy below: no one else may connect."
+
+[[params]]
+name = "trusted_proxies"
+label = "Proxies on other machines"
+kind = "text"
+max_len = 760
+help = "With publish none only: the addresses of the proxies in front of the intake, separated by spaces or commas, at most 16. Only they may connect, and only their X-Forwarded-For is believed. Empty: a proxy on this host."
+
+[[params]]
+name = "hub_store_cap_mb"
+label = "Hub store cap (MiB)"
+kind = "int"
+default = 256
+min = 16
+max = 65536
+help = "Check results and events are pruned, oldest first, to stay under this size."
+
+[[params]]
+name = "errors_project_quota_mb"
+label = "Quota per error project (MiB)"
+kind = "int"
+default = 64
+min = 1
+max = 4096
+
+[[params]]
+name = "sourcemaps_cap_mb"
+label = "Source maps cap (MiB)"
+kind = "int"
+default = 64
+min = 32
+max = 4096
+help = "All projects together; past it the oldest release's maps go first."
+
+[service]
+kind = "systemd"
+unit = "senvakara-agent"
+details = ["service", "journal"]

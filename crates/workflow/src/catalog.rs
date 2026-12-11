@@ -458,6 +458,31 @@ mod tests {
     }
 
     #[test]
+    fn the_hub_installs_on_the_agents_service_with_its_settings_file() {
+        let catalog = Catalog::bundled().unwrap();
+        let hub = catalog.get("monitoring.hub").unwrap();
+        assert!(!hub.is_monitor(), "it runs like an installing module");
+        assert_eq!(hub.manifest.needs, vec![crate::Permission::Root]);
+        let unit = hub
+            .manifest
+            .service
+            .as_ref()
+            .and_then(|s| s.unit.as_deref());
+        assert_eq!(unit, Some("senvakara-agent"));
+        for file in [
+            "check.sh",
+            "apply.sh",
+            "health.sh",
+            "remove.sh",
+            "settings.bash",
+        ] {
+            assert!(hub.files.contains_key(file), "{file}");
+        }
+        let agent = catalog.get("monitoring.agent").unwrap();
+        assert_eq!(hub.manifest.os, agent.manifest.os, "the agent's systems");
+    }
+
+    #[test]
     fn os_release_gives_id_and_version() {
         let text = "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\n\
                     VERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\n";
