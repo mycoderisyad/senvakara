@@ -1,0 +1,234 @@
+// MON-SPIKE-05: one chart component, several drawing modes. Rust computes every position;
+// Slint only draws. Colours from docs/DESIGN.md (ground, hairline, text, host hues).
+
+export struct Tick {
+    pos: length,
+    label: string,
+}
+
+export struct SeriesPath {
+    commands: string,
+    color: color,
+}
+
+export struct ColRect {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    color: color,
+}
+
+export struct LegendItem {
+    name: string,
+    value: string,
+    color: color,
+}
+
+export struct ChartData {
+    title: string,
+    // Mode B: the plot area drawn by Rust at physical resolution. Empty in other modes.
+    image: image,
+    // Mode A: one Path per series. Empty in other modes.
+    paths: [SeriesPath],
+    // Mode C: one Rectangle per pixel column and series. Empty in other modes.
+    rects: [ColRect],
+    yticks: [Tick],
+    xticks: [Tick],
+    legend: [LegendItem],
+    // img-shift: the image is wider than the plot and moved inside it.
+    shift: length,
+    image-w: length,
+}
+
+component Chart inherits Rectangle {
+    in property <ChartData> data;
+    in property <length> plot-w;
+    in property <length> plot-h;
+    in property <bool> hover-on;
+    in property <length> hover-x;
+    in property <[LegendItem]> hover-values;
+    callback hovered(length);
+    callback zoomed(length, length);
+
+    background: #1d2033;
+
+    Text {
+        x: 12px;
+        y: 5px;
+        text: root.data.title;
+        color: #f5f6fa;
+        font-size: 13px;
+    }
+
+    for t in root.data.yticks: Text {
+        x: 2px;
+        y: plot.y + t.pos - 7px;
+        width: 44px;
+        height: 14px;
+        horizontal-alignment: right;
+        text: t.label;
+        color: #a1a5b8;
+        font-size: 11px;
+    }
+
+    for t in root.data.xticks: Text {
+        x: plot.x + t.pos - 24px;
+        y: plot.y + root.plot-h + 3px;
+        width: 48px;
+        height: 14px;
+        horizontal-alignment: center;
+        text: t.label;
+        color: #a1a5b8;
+        font-size: 11px;
+    }
+
+    for l[i] in root.data.legend: Rectangle {
+        x: plot.x + i * 150px;
+        y: plot.y + root.plot-h + 20px;
+        width: 146px;
+        height: 16px;
+        Rectangle {
+            x: 0;
+            y: 5px;
+            width: 10px;
+            height: 3px;
+            background: l.color;
+        }
+        Text {
+            x: 14px;
+            text: l.name + " " + l.value;
+            color: #a1a5b8;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+    }
+
+    plot := Rectangle {
+        x: 50px;
+        y: 24px;
+        width: root.plot-w;
+        height: root.plot-h;
+        clip: true;
+
+        for t in root.data.yticks: Rectangle {
+            y: t.pos;
+            height: 1px;
+            background: #31344a;
+        }
+
+        for s in root.data.paths: Path {
+            x: 0;
+            y: 0;
+            width: root.plot-w;
+            height: root.plot-h;
+            // Path coordinates are logical px of the plot: no fitting.
+            fit: preserve;
+            commands: s.commands;
+            stroke: s.color;
+            stroke-width: 1.5px;
+        }
+
+        Image {
+            x: root.data.shift;
+            y: 0;
+            width: root.data.image-w > 0 ? root.data.image-w : root.plot-w;
+            height: root.plot-h;
+            source: root.data.image;
+        }
+
+        for r in root.data.rects: Rectangle {
+            x: r.x;
+            y: r.y;
+            width: r.w;
+            height: r.h;
+            background: r.color;
+        }
+
+        // Drag-to-zoom selection band: pure Slint while the button is held, Rust only hears
+        // the final range.
+        Rectangle {
+            x: min(touch.press-x, touch.mouse-x);
+            width: abs(touch.mouse-x - touch.press-x);
+            visible: touch.pressed;
+            background: #5bc4ae30;
+        }
+
+        // Hover read-out: a cursor line and the values under it.
+        Rectangle {
+            x: root.hover-x;
+            width: 1px;
+            visible: root.hover-on;
+            background: #a1a5b8;
+        }
+
+        Rectangle {
+            x: min(root.hover-x + 8px, root.plot-w - 160px);
+            y: 6px;
+            width: 152px;
+            height: root.hover-values.length * 15px + 8px;
+            visible: root.hover-on;
+            background: #282b3d;
+            border-color: #43475c;
+            border-width: 1px;
+            for v[i] in root.hover-values: Text {
+                x: 6px;
+                y: 4px + i * 15px;
+                height: 15px;
+                text: v.name + ": " + v.value;
+                color: v.color;
+                font-size: 11px;
+            }
+        }
+
+        touch := TouchArea {
+            out property <length> press-x;
+            changed mouse-x => {
+                root.hovered(self.mouse-x);
+            }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                    self.press-x = self.mouse-x;
+                }
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                    root.zoomed(min(self.press-x, self.mouse-x), max(self.press-x, self.mouse-x));
+                }
+            }
+        }
+    }
+}
+
+export component Bench inherits Window {
+    in property <[ChartData]> charts;
+    in property <int> cols: 2;
+    in property <length> plot-w: 900px;
+    in property <length> plot-h: 260px;
+    in property <bool> hover-on;
+    in property <length> hover-x;
+    in property <[LegendItem]> hover-values;
+    out property <length> cell-w: self.plot-w + 62px;
+    out property <length> cell-h: self.plot-h + 44px + 24px;
+    callback hovered(int, length);
+    callback zoomed(int, length, length);
+
+    background: #141729;
+
+    for c[i] in root.charts: Chart {
+        x: 8px + mod(i, root.cols) * (root.cell-w + 8px);
+        y: 8px + floor(i / root.cols) * (root.cell-h + 8px);
+        width: root.cell-w;
+        height: root.cell-h;
+        data: c;
+        plot-w: root.plot-w;
+        plot-h: root.plot-h;
+        hover-on: i == 0 && root.hover-on;
+        hover-x: root.hover-x;
+        hover-values: i == 0 ? root.hover-values : [];
+        hovered(x) => {
+            root.hovered(i, x);
+        }
+        zoomed(a, b) => {
+            root.zoomed(i, a, b);
+        }
+    }
+}

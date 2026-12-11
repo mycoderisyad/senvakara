@@ -1,0 +1,7 @@
+mode img-own scale 1: before 2.2 MB, data of 8x8x23040 samples +20.2 MB, after first frame 40.7 MB, after 20 pan frames 47.9 MB (window buffer 10.0 MB)
+mode img-own scale 1.5: before 2.2 MB, data of 8x8x23040 samples +20.2 MB, after first frame 62.3 MB, after 20 pan frames 78.5 MB (window buffer 22.6 MB)
+mode img-shift scale 1: before 2.2 MB, data of 8x8x23040 samples +20.2 MB, after first frame 48.0 MB, after 20 pan frames 48.0 MB (window buffer 10.0 MB)
+mode img-shift scale 1.5: before 2.1 MB, data of 8x8x23040 samples +20.2 MB, after first frame 78.4 MB, after 20 pan frames 78.4 MB (window buffer 22.6 MB)
+mode img-par scale 1: before 2.1 MB, data of 8x8x23040 samples +20.2 MB, after first frame 41.0 MB, after 20 pan frames 43.4 MB (window buffer 10.0 MB)
+mode img-par scale 1.5: before 2.2 MB, data of 8x8x23040 samples +20.2 MB, after first frame 62.6 MB, after 20 pan frames 64.0 MB (window buffer 22.6 MB)
+mode path scale 1: before 2.1 MB, data of 8x8x23040 samples +20.2 MB, after first frame 38.2 MB, after 20 pan frames 38.4 MB (window buffer 10.0 MB)
