@@ -5,6 +5,8 @@
 //!   SSH connection, this PC via `sysinfo`.
 //! - A light heartbeat checks live SSH connections every 15 s and tears down
 //!   everything bound to a host that stopped answering (REC-01 groundwork).
+//!   It keeps connections honest and reads no metrics: the timers of the
+//!   Monitoring section are all in [`crate::monitoring`]'s scheduler.
 
 use crate::events::AppEvent;
 use crate::logging;
@@ -28,6 +30,8 @@ struct LocalSampler {
 pub struct Monitor {
     remote_prev: Mutex<HashMap<String, (Snapshot, Instant)>>,
     local: Mutex<Option<LocalSampler>>,
+    /// The Monitoring section and its scheduler (MON-IMPL-14).
+    pub(crate) service: crate::monitoring::Service,
 }
 
 fn local_metrics(monitor: &Monitor) -> CmdResult<Metrics> {
