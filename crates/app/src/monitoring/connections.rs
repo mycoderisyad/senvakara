@@ -16,7 +16,7 @@ mod permissions;
 pub(crate) mod vault;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use permissions::{permissions, ProviderPermissions};
 
@@ -428,6 +428,13 @@ pub(crate) fn remove(env: &Env<'_>, id: &str) -> CmdResult<()> {
         .map_err(|e| db_err("remove a connection", e))
 }
 
+/// Marks a connection as needing a new token after a call was refused.
+pub(crate) fn mark_connect_again(env: &Env<'_>, id: &str) {
+    if let Err(error) = env.db().set_connection_outcome(id, "connect_again", None) {
+        crate::logging::warn(&format!("monitoring: connection state not saved: {error}"));
+    }
+}
+
 /// Milliseconds since 1970 now.
 pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -494,8 +501,11 @@ impl App {
         id: String,
     ) -> CmdResult<ConnectionView> {
         let app = self.clone();
-        self.blocking(move || with_env(&app, |env| recheck(env, &id, now_ms())))
-            .await
+        self.blocking(move || {
+            app.monitor.service.providers.cache.clear();
+            with_env(&app, |env| recheck(env, &id, now_ms()))
+        })
+        .await
     }
 
     /// Connect again: replaces the token after the provider accepted the
@@ -507,14 +517,20 @@ impl App {
     ) -> CmdResult<ConnectionView> {
         let token = Zeroizing::new(token);
         let app = self.clone();
-        self.blocking(move || with_env(&app, |env| reconnect(env, &id, &token, now_ms())))
-            .await
+        self.blocking(move || {
+            app.monitor.service.providers.cache.clear();
+            with_env(&app, |env| reconnect(env, &id, &token, now_ms()))
+        })
+        .await
     }
 
     /// Deletes the token from Credential Manager, then the connection.
     pub async fn monitoring_connection_remove(self: &Arc<Self>, id: String) -> CmdResult<()> {
         let app = self.clone();
-        self.blocking(move || with_env(&app, |env| remove(env, &id)))
-            .await
+        self.blocking(move || {
+            app.monitor.service.providers.cache.clear();
+            with_env(&app, |env| remove(env, &id))
+        })
+        .await
     }
 }

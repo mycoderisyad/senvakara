@@ -29,6 +29,11 @@ use std::sync::{Arc, OnceLock};
 pub use connections::{
     CheckOutcome, ConnectionState, ConnectionView, ProviderKind, ProviderPermissions,
 };
+pub use providers::{
+    AlertList, DeployEntry, DeployGap, DeployItem, DeploysView, DiscoverItem, DomainView, Fetched,
+    HealthView, LogEntry, LogQuery, LogsView, Reason, SecurityAlert, SecurityView,
+    ServiceHealthView, TrafficPointView, TrafficView, Unavailable,
+};
 pub use scheduler::{Budget, MIN_INTERVAL};
 pub use senvakara_monitor_core::cgroup::CgroupVersion;
 pub use senvakara_monitor_core::scan::{Proposal, Unseen};
