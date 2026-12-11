@@ -1,0 +1,7 @@
+2026-12-11 08:41:53,302 fail2ban.filter         [1234]: INFO    [sshd] Found 203.0.113.7 - 2026-12-11 08:41:53
+2026-12-11 08:41:54,010 fail2ban.actions        [1234]: NOTICE  [sshd] Ban 203.0.113.7
+2026-12-11 08:41:55,403 fail2ban.actions        [1234]: WARNING [sshd] 203.0.113.7 already banned
+2026-12-11 08:45:00,000 fail2ban.actions        [1234]: NOTICE  [sshd] Ban 2001:db8::66
+2026-12-11 08:51:54,011 fail2ban.actions        [1234]: NOTICE  [sshd] Unban 203.0.113.7
+2026-12-11 09:00:00,000 fail2ban.actions        [1234]: NOTICE  [recidive] Restore Ban 198.51.100.9
+2026-12-11 09:00:01,000 fail2ban.actions        [1234]: NOTICE  [sshd] Ban not-an-address!

@@ -1,0 +1,21 @@
+NOTE: This is only a simulation!
+      apt-get needs root privileges for real execution.
+      Keep also in mind that locking is deactivated,
+      so don't depend on the relevance to the real current situation!
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following NEW packages will be installed:
+  linux-image-6.8.0-150-generic
+The following packages will be upgraded:
+  curl libcurl4t64 linux-image-generic openssl tzdata
+5 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.
+Inst linux-image-6.8.0-150-generic (6.8.0-150.160 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst curl [8.5.0-2ubuntu10.6] (8.5.0-2ubuntu10.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libcurl4t64 [8.5.0-2ubuntu10.6] (8.5.0-2ubuntu10.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst linux-image-generic [6.8.0-149.159] (6.8.0-150.160 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst openssl [3.0.13-0ubuntu3.6] (3.0.13-0ubuntu3.7 Ubuntu:24.04/noble-security [amd64])
+Inst tzdata [2025b-0ubuntu0.24.04] (2025c-0ubuntu0.24.04 Ubuntu:24.04/noble-updates [all])
+Conf linux-image-6.8.0-150-generic (6.8.0-150.160 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf curl (8.5.0-2ubuntu10.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])

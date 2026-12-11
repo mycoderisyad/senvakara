@@ -15,3 +15,7 @@ thiserror.workspace = true
 # (case folding, `\w`/`\d`/`\s`), so the agent binary does not carry every
 # Unicode table; other crates of the workspace may still turn more on.
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
+# SHA-256 of authorised-key blobs (OpenSSH fingerprints) and of the
+# security snapshots that "changed" rules watch (MON-IMPL-20). MIT OR
+# Apache-2.0, already in the lock through crates/app and adapters-scrcpy.
+sha2 = "0.11"
