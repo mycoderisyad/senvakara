@@ -147,6 +147,40 @@ export struct MonLogFile {
     path: string,
 }
 
+// One finding of the Security tab: an event, a listening port, a package, a control.
+export struct MonSecRow {
+    // The shape beside the word: "live" | "attention" | "idle"
+    tone: string,
+    // "Login failed", "Open", "Fails", "Not read"
+    mark: string,
+    // What it says. Text from a host is plain and cut in Rust.
+    text: string,
+    // When, how many, or the evidence; "" when there is none.
+    detail: string,
+    // The text is addresses, names or a command: drawn in the monospace face.
+    mono: bool,
+}
+
+// One list of a host under its title.
+export struct MonSecSection {
+    title: string,
+    // What the list leaves out or why it is empty; "" when there is nothing to say.
+    note: string,
+    rows: [MonSecRow],
+}
+
+// One host of the Security tab.
+export struct MonSecHost {
+    name: string,
+    // "live" (read whole) | "attention" (a part is missing) | "idle" (skipped)
+    tone: string,
+    // When it was read, or why it was not.
+    status: string,
+    // A tile per number; a part that could not be read says why instead.
+    facts: [StatView],
+    sections: [MonSecSection],
+}
+
 export global Monitoring {
     // The list on the left.
     in property <[MonApp]> apps;
@@ -295,6 +329,19 @@ export global Monitoring {
     in property <bool> access-failed;
     in property <bool> access-reading;
     callback access-read();
+
+    // The Security tab (MON-IMPL-20): every host of the app's components, read when the tab
+    // opens and on "Read again".
+    in property <[MonSecHost]> sec-hosts;
+    // The certificates of the app's web endpoints; without rows when it has none.
+    in property <MonSecSection> sec-certs;
+    // What a read without the agent cannot see.
+    in property <string> sec-note;
+    // How many hosts were read, that a read is under way, or why it failed.
+    in property <string> sec-status;
+    in property <bool> sec-failed;
+    in property <bool> sec-reading;
+    callback sec-read();
 
     // The dialog over the page: "" | "name" | "scan".
     in property <string> dialog;

@@ -218,6 +218,7 @@ impl App {
         self.monitoring_charts_drop();
         self.monitoring_logs_leave();
         self.monitoring_access_leave();
+        self.monitoring_security_leave();
         self.monitoring_dialog_close();
     }
 

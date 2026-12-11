@@ -105,5 +105,6 @@ impl App {
         wire!(on_log_file_remove, |app, index| app
             .monitoring_logs_file_remove(index));
         wire!(on_access_read, |app| app.monitoring_access_read());
+        wire!(on_sec_read, |app| app.monitoring_security_read());
     }
 }

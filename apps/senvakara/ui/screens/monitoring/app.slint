@@ -9,6 +9,7 @@ import { OverviewTab } from "overview.slint";
 import { MetricsTab } from "metrics.slint";
 import { LogsTab } from "logs.slint";
 import { AccessTab } from "access.slint";
+import { SecurityTab } from "security.slint";
 
 export component AppPage inherits VerticalLayout {
     HorizontalLayout {
@@ -77,4 +78,6 @@ export component AppPage inherits VerticalLayout {
     if Monitoring.tab == "logs": LogsTab { }
 
     if Monitoring.tab == "access": AccessTab { }
+
+    if Monitoring.tab == "security": SecurityTab { }
 }

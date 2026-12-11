@@ -28,6 +28,7 @@ mod names;
 mod overview;
 mod ring;
 mod scan;
+mod security;
 mod sort;
 mod status;
 mod table;
@@ -123,6 +124,7 @@ pub(crate) struct State {
     charts: metrics::Charts,
     logs: logs::Logs,
     access: access::Access,
+    security: security::Security,
     /// Moves the charts with the clock; runs only while the Metrics tab is on screen.
     clock: slint::Timer,
     app_model: Rc<VecModel<MonApp>>,

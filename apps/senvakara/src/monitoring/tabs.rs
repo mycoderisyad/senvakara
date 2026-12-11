@@ -19,10 +19,17 @@ pub(super) enum Tab {
     Metrics,
     Logs,
     Access,
+    Security,
 }
 
 /// Every tab that is built, in the order of the strip.
-const ALL: [Tab; 4] = [Tab::Overview, Tab::Metrics, Tab::Logs, Tab::Access];
+const ALL: [Tab; 5] = [
+    Tab::Overview,
+    Tab::Metrics,
+    Tab::Logs,
+    Tab::Access,
+    Tab::Security,
+];
 
 impl Tab {
     /// The id the view switches on (`Monitoring.tab`).
@@ -32,6 +39,7 @@ impl Tab {
             Tab::Metrics => "metrics",
             Tab::Logs => "logs",
             Tab::Access => "access",
+            Tab::Security => "security",
         }
     }
 
@@ -41,6 +49,7 @@ impl Tab {
             Tab::Metrics => "Metrics",
             Tab::Logs => "Logs",
             Tab::Access => "Access",
+            Tab::Security => "Security",
         }
     }
 
@@ -56,9 +65,9 @@ impl Tab {
             Tab::Metrics => components
                 .iter()
                 .any(|component| component.host_id.is_some() && has_resource_use(&component.kind)),
-            // Logs are read over SSH: a component off any host has none here. What a host
-            // cannot read is said on the tab.
-            Tab::Logs => components
+            // Logs and the security of a host are read over SSH: a component off any host
+            // has none here. What a host cannot read is said on the tab.
+            Tab::Logs | Tab::Security => components
                 .iter()
                 .any(|component| component.host_id.is_some()),
             // Requests are counted from the access log of a web server site on a host.
@@ -105,7 +114,7 @@ mod tests {
         let unit = component("service.systemd", Some("h1"));
         assert_eq!(
             available(&[&unit]),
-            [Tab::Overview, Tab::Metrics, Tab::Logs]
+            [Tab::Overview, Tab::Metrics, Tab::Logs, Tab::Security]
         );
     }
 
@@ -115,7 +124,7 @@ mod tests {
         let hosted = component("provider_deployment", None);
         assert_eq!(
             available(&[&site, &hosted]),
-            [Tab::Overview, Tab::Logs, Tab::Access]
+            [Tab::Overview, Tab::Logs, Tab::Access, Tab::Security]
         );
         assert_eq!(available(&[&hosted]), [Tab::Overview]);
     }
