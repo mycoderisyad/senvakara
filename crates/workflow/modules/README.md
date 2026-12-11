@@ -211,6 +211,17 @@ may use curl, or wget when curl is missing, and the container probe the docker C
 only read, and say Unknown when neither curl nor wget is there or the signed-in user is not
 in the docker group.
 
+One monitoring module installs: `monitoring.agent` (MON-IMPL-39) ships `apply.sh` and so is not
+a probe (`Module::is_monitor` is false). The catalog then asks for the whole contract (check,
+apply, health, remove), `needs` with `root` and a systemd `[service]`. It installs the agent
+binary the app ships, which the app uploads into the module folder as `senvakara-agent` and
+whose SHA-256 and version it fills into `agent_sha256` and `agent_version` from the hash
+compiled into the app (`crates/app/src/agentbin.rs`); check and apply refuse, changing nothing,
+when the file is missing, is for another machine, hashes to anything else, or would replace a
+newer agent without `force_downgrade`. Its units are module files (`agent.service`,
+`docker-gate.socket`, `docker-gate.service`); with Docker it adds the read-only gate
+(`senvakara-agent docker-gate`). Remove leaves `/var/lib/senvakara-agent` and says so.
+
 ## Conventions
 
 - apt: `export DEBIAN_FRONTEND=noninteractive LC_ALL=C`, `apt-get -o DPkg::Lock::Timeout=300`.

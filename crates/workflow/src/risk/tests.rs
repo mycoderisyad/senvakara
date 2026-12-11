@@ -35,6 +35,7 @@ const TABLE: &[(&str, Risk, Risk)] = &[
     ("host.ssh", Low, Low),
     ("host.this_pc", Low, Low),
     ("integration.github_repo", Low, Low),
+    ("monitoring.agent", Medium, Medium),
     ("monitoring.certificate", Low, Low),
     ("monitoring.container", Low, Low),
     ("monitoring.disk", Low, Low),

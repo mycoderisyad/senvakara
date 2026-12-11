@@ -105,10 +105,9 @@ pub(crate) fn check(m: &Manifest) -> Result<(), String> {
         return Ok(());
     };
     let bad = |why: &str| Err(format!("module {}: [service] {why}", m.id));
-    if m.executor != Executor::SshScript
-        || m.user_scripts
-        || m.category == super::Category::Monitoring
-    {
+    // A monitoring probe installs nothing; check_monitor refuses its [service]
+    // (it has no files here to tell a probe from the agent installer).
+    if m.executor != Executor::SshScript || m.user_scripts {
         return bad("belongs to bundled ssh_script modules that install something");
     }
     match s.kind {
