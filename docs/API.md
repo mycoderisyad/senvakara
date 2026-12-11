@@ -163,11 +163,15 @@ u32 LE  id        request id; 0 = the connection itself
 | `agent.info` | none | `RESPONSE` `{"version", "protocol": {"min", "max"}, "roles": [...], "uptime_secs", "sample_interval_secs", "store": {"bytes", "cap_bytes", "series"}}` |
 | `series.list` | none | `RESPONSE` `{"series": [{"name", "first_seen", "last_seen", "unit", "scale"}]}`, sorted by name (12.8) |
 | `series.read` | `{"name", "from", "to", "tier": "auto" \| "raw" \| "1m" \| "15m"}` (`tier` defaults to `auto`) | `CHUNK`s `{"tier", "step_secs", "points": [[ts, min, max, mean, count], ...]}`, then `END` |
-| `events.since` | `{"cursor": 0, "limit": 500}` (both optional; `limit` at most 500) | `RESPONSE` `{"events": [{"seq", "ts", "kind", "body"}], "next_cursor"}` |
+| `events.since` | `{"cursor": 0, "limit": 500}` (both optional; `limit` at most 500) | `RESPONSE` `{"events": [{"seq", "ts", "kind", "body"}], "next_cursor", "dropped", "cursor_reset"}` |
+| `rules.put` (write) | `{"auth", "version", "rules": [{"rule", "subjects"}]}` | `RESPONSE` `{"version", "rules", "unsupported": [rule ids]}` (12.9) |
+| `rules.get` | none | `RESPONSE` `{"version", "rules": [{"id", "version", "signal", "enabled", "supported", "muted_until_ms"}], "states": [{"rule", "state"}]}` |
+| `alerts.ack` (write) | `{"auth", "rule", "subject"}` (`subject` optional: every subject) | `RESPONSE` `{"changed"}` |
+| `alerts.mute` (write) | `{"auth", "rule", "subject", "until_ms"}` (`subject` optional: the whole rule; `until_ms` absent or null unmutes) | `RESPONSE` `{"changed"}` |
 
-- Times are Unix seconds. Roles are `collector`, `hub_uptime`, `hub_errors`.
+- Times are Unix seconds, except the rule fields named `_ms` (Unix milliseconds, as `monitor_core::rules`). Roles are `collector`, `hub_uptime`, `hub_errors`.
 - `series.read` returns the points with `from <= ts <= to`. A raw point has `min == max == mean` and `count == 1`; a roll-up point covers `count` samples from `ts` on, so a count below the bucket's capacity shows a gap. `auto` picks the finest tier that still holds data at `from`, else the tier that reaches furthest back.
-- `events.since`: ask again with `next_cursor` until `events` is empty. In this version no event kind is raised yet (rules arrive in a later task); the shape is fixed.
+- `events.since`: ask again with `next_cursor` until `events` is empty, and keep the last `next_cursor` across connections: an event is read once. Events are kept 180 days and at most the newest 10,000; `dropped` counts events after the cursor that were pruned before they were read. A cursor past every event the store ever recorded (the agent's store was replaced) sets `cursor_reset` and reads from the oldest event kept. Kinds: `collector.unsupported` (12.8) and `alert.*` (12.9).
 
 ### 12.5 Errors
 
@@ -177,8 +181,8 @@ u32 LE  id        request id; 0 = the connection itself
 | 2 | DuplicateId | the id is already in flight |
 | 3 | Busy | more than 32 requests in flight, or the agent already serves its maximum of connections (id 0, then close; `max_connections`, default 8) |
 | 4 | UnknownMethod | the method is not known to this agent |
-| 5 | BadParams | the payload is not JSON, or the params have the wrong shape or `from > to` |
-| 6 | NotFound | no series has that name |
+| 5 | BadParams | the payload is not JSON, or the params have the wrong shape or `from > to`, or a rule set is older than the stored one or breaks a limit (12.9) |
+| 6 | NotFound | no series has that name, or no rule has that id |
 | 7 | Unauthorized | a write request without the right per-host secret (12.6) |
 | 8 | Internal | the agent failed while answering (for example its store) |
 
@@ -186,7 +190,7 @@ Messages are plain text for a log or a details line, never markup.
 
 ### 12.6 Write requests and the per-host secret
 
-Every method of version 1 is read-only. Write methods (configuration and rule updates, later tasks) carry the per-host secret set at install (`MONITORING.md` §10):
+The write methods (`rules.put`, `alerts.ack`, `alerts.mute`; more in later tasks) carry the per-host secret set at install (`MONITORING.md` §10); the agent checks it before anything else:
 
 - At install the desktop draws 32 random bytes, keeps them in the OS credential store (the desktop side is a later task) and writes only `SHA-256("senvakara-agent-secret-v1\n" || secret)` as 64 hex characters into the agent's configuration (`secret_sha256`). The configuration may be read by the agent's group; it holds nothing that can be sent.
 - A write request carries the secret in its params as `"auth": {"secret": "<64 hex characters>"}` (`protocol::WriteAuth`).
@@ -204,3 +208,11 @@ Every method of version 1 is read-only. Write methods (configuration and rule up
 - Host collector, every sample interval: the host card's series as the agentless source computes them (`cpu.percent`, `cpu.count` (the `cpuN` lines of `/proc/stat`), `memory.used`, `memory.limit`, `swap.used`, `swap.total`, `disk.used` and `disk.total` of `/`, `net.rx_rate` and `net.tx_rate` over every interface but `lo`, `uptime`, `load.1m`); per disk `disk.read_rate`, `disk.write_rate`, `disk.busy`; per interface `net.rx_rate`, `net.tx_rate`; `pressure.cpu`, `pressure.memory`, `pressure.io` as the share of the interval some task stalled (from the `total` field); per block-device filesystem `disk:<device>/disk.used` and `disk.total` (from `statvfs`, used = total minus free, as `df`). Rates need two ticks; none is given across a host restart.
 - Cgroup collector, every sample interval, for `system.slice/*.service`, `system.slice/docker-<id>.scope` and `docker/<id>`: `memory.used`, `memory.no_cache`, `memory.limit` (when not `max`), `pids`, `memory.max_events` and `memory.oom_kills` (the kernel's running counts), and from the second tick `cpu.percent` (100 is one core), `disk.read_rate`, `disk.write_rate`, `pressure.*` (`cgroup::usage_rates`).
 - A host whose cgroups are v1 or hybrid gets one event, once per store: kind `collector.unsupported`, body `{"collector": "cgroups", "layout": "v1" | "hybrid" | "unknown", "message"}`, and no unit or container series.
+
+### 12.9 Rules on the host (MON-IMPL-37, ADR-048)
+
+- `rules.put` replaces the whole rule set of the host. `version` is the desktop's number for the set: an older one than stored is refused (code 5), the same one replaces it again. Each entry is a `monitor_core::rules::Rule` (JSON as that type writes it) plus `subjects`: the agent subjects it covers (`host`, `disk:<device>`, `unit:<unit>`, ...), translated by the desktop from the rule's scope; absent or null covers every subject that reports the signal. Limits: 500 rules, ids of 1 to 128 bytes and unique, 256 subjects per rule. States of rules that are gone, or of subjects a rule no longer covers, are deleted without an event.
+- The agent evaluates a rule only when it observes its signal; the others are kept, listed in `unsupported` and in `rules.get` with `supported: false`, for the desktop or the hub. Observed now: every series signal of 12.8 (by its signal part, value in the signal's unit, so `cpu.percent` 12.5, subject the series' subject), `host.memory_pressure_percent` (`some avg60` of `/proc/pressure/memory`, subject `host`) and `host.disk_used_percent` (used / total of each block-device filesystem, subject `disk:<device>`). Of the default rules this covers `disk_nearly_full` and `memory_pressure`; `ssh_login_burst`, `new_listening_port`, `account_or_key_change` and `server_errors` follow with the log followers (MON-IMPL-36); `service_down`, `restart_loop` and the rules of the hub and the desktop are not evaluated here.
+- After every sample tick each supported rule runs the state machine of `monitor_core::rules::evaluate` for each covered subject; an observation is given once, so ticks without a new one count as silence (No data). Each transition is an event, written in the same transaction as the state after it: kind `alert.started_firing`, `alert.resolved`, `alert.repeat_due`, `alert.no_data_started` or `alert.no_data_ended`, `ts` the transition's time in seconds, body the `Transition` (`{"rule", "subject", "kind", "at_ms", "severity", "value", "notify"}`). The desktop notifies for `notify: true` only.
+- `rules.get` gives every state as `monitor_core::rules::RuleState` (at most 2,000). States are saved when their phase, mute, rule version or the baseline of a `changed` rule moves, and otherwise every five minutes, so after a restart the agent continues a hold or an alert where it stopped.
+- `alerts.ack` acknowledges the open alert of the rule for the subject, or for every subject; `changed` counts the alerts acknowledged. Reminders stop until it resolves. `alerts.mute` with a subject mutes that subject (starting a state if it had none); without one it sets the rule's `muted_until_ms`, which the next `rules.put` replaces. A muted rule keeps moving and records every transition with `notify: false`. An unknown rule id is code 6.

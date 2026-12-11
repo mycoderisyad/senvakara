@@ -14,6 +14,7 @@
 //! or ERROR, or by CHUNK frames closed by one END. CANCEL stops a stream,
 //! PING is answered by PONG.
 
+mod alerts;
 mod binary;
 mod control;
 mod frame;
@@ -22,6 +23,10 @@ mod messages;
 mod secret;
 mod units;
 
+pub use alerts::{
+    AlertAckParams, AlertChangeAnswer, AlertMuteParams, HostRule, RuleStateEntry, RuleSummary,
+    RulesGetAnswer, RulesPutAnswer, RulesPutParams, MAX_HOST_RULES, MAX_RULE_SUBJECTS,
+};
 pub use binary::PayloadError;
 pub use control::{
     cancel_frame, decode_nonce, ping_frame, pong_frame, End, EndStatus, ErrorCode, ErrorReply,

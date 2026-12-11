@@ -136,7 +136,7 @@ fn a_new_store_uses_16_kib_pages_incremental_vacuum_and_wal() {
     assert_eq!(get("page_size"), "Integer(16384)");
     assert_eq!(get("auto_vacuum"), "Integer(2)");
     assert_eq!(get("journal_mode"), "Text(\"wal\")");
-    assert_eq!(store.schema_version().unwrap(), 1);
+    assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len() as u32);
 }
 
 #[test]
@@ -497,6 +497,30 @@ fn an_event_told_once_is_recorded_once_per_store() {
         .unwrap();
     assert_eq!(again, None);
     assert_eq!(store.events_since(0, 10).unwrap().events.len(), 1);
+}
+
+#[test]
+fn events_beyond_the_count_cap_are_pruned_and_counted_as_dropped() {
+    let mut store = Store::open_in_memory(options(15)).unwrap();
+    let extra = 10;
+    let events: Vec<_> = (0..MAX_EVENTS + extra)
+        .map(|i| (T0 + i, "alert.resolved".to_string(), json!({ "i": i })))
+        .collect();
+    assert_eq!(
+        store.commit_rules(&[], &events).unwrap(),
+        Some((MAX_EVENTS + extra) as u64)
+    );
+    store.maintain(T0 + MAX_EVENTS + extra).unwrap();
+    let page = store.events_since(0, 5).unwrap();
+    assert_eq!(page.dropped, extra as u64);
+    assert_eq!(page.events[0].seq, extra as u64 + 1);
+    assert!(!page.cursor_reset);
+    let caught_up = store.events_since(extra as u64 + 3, 5).unwrap();
+    assert_eq!((caught_up.dropped, caught_up.events[0].seq), (0, 14));
+    // A cursor from another store starts again from the oldest kept event.
+    let foreign = store.events_since(1_000_000, 5).unwrap();
+    assert!(foreign.cursor_reset);
+    assert_eq!(foreign.events[0].seq, extra as u64 + 1);
 }
 
 #[test]

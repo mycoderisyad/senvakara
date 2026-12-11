@@ -4,10 +4,15 @@
 //! the running units) and returns samples under normalised series names.
 //! The naming scheme is `senvakara_monitor_core::model`'s; the store treats
 //! a name as an opaque key. The collectors of this agent are in
-//! `crate::collect` (MON-IMPL-35).
+//! `crate::collect` (MON-IMPL-35). Samples and observations also go to the
+//! rules' board (`crate::rules`, MON-IMPL-37).
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use senvakara_monitor_core::protocol::{from_fixed, series_unit};
+use senvakara_monitor_core::rules::Value;
+
+use crate::rules::Board;
 use crate::store::{Store, Tick};
 
 /// One value of one series at the time of the tick that collected it.
@@ -38,6 +43,16 @@ pub struct Notice {
     pub body: serde_json::Value,
 }
 
+/// A value for the rules that is not stored as a series, such as the
+/// used share of a filesystem (MON-IMPL-37). Samples reach the rules too,
+/// as their series' signal and subject.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Observation {
+    pub signal: String,
+    pub subject: String,
+    pub value: Value,
+}
+
 /// A source of samples.
 pub trait Collector: Send {
     /// Short name for the log ("procfs", "cgroups").
@@ -53,6 +68,12 @@ pub trait Collector: Send {
 
     /// Notices raised since the last call; asked after each collection.
     fn notices(&mut self) -> Vec<Notice> {
+        Vec::new()
+    }
+
+    /// Observations of the last collection that are not samples; asked
+    /// after each collection.
+    fn observations(&mut self) -> Vec<Observation> {
         Vec::new()
     }
 }
@@ -71,6 +92,8 @@ pub struct Scheduler {
     /// Notices waiting for the next flush, with their tick.
     notices: Vec<(i64, Notice)>,
     last_flush: Option<i64>,
+    /// Where samples and observations go for the rules, if anywhere.
+    board: Option<Arc<Board>>,
 }
 
 /// What one call of [`Scheduler::tick`] did.
@@ -99,7 +122,14 @@ impl Scheduler {
             pending: Vec::new(),
             notices: Vec::new(),
             last_flush: None,
+            board: None,
         }
+    }
+
+    /// Posts every sample and observation on `board` for the rules.
+    pub fn with_board(mut self, board: Arc<Board>) -> Self {
+        self.board = Some(board);
+        self
     }
 
     /// The first tick time after `now`, on the sample grid.
@@ -127,6 +157,16 @@ impl Scheduler {
             let notices = collector.notices();
             self.notices
                 .extend(notices.into_iter().map(|notice| (ts, notice)));
+            let observations = collector.observations();
+            if let Some(board) = &self.board {
+                let at = ts.saturating_mul(1000);
+                for seen in observations {
+                    board.post(&seen.signal, &seen.subject, at, seen.value);
+                }
+            }
+        }
+        if let Some(board) = &self.board {
+            post_samples(board, &samples, ts.saturating_mul(1000));
         }
         report.samples = samples.len();
         if !samples.is_empty() {
@@ -149,6 +189,19 @@ impl Scheduler {
             report.flushed = true;
         }
         Ok(report)
+    }
+}
+
+/// Posts samples as their series' signal and subject, in the unit of the
+/// signal (`cpu.percent` 12.5, not 1250).
+fn post_samples(board: &Board, samples: &[Sample], at_ms: i64) {
+    for sample in samples {
+        let Some((subject, signal)) = sample.name.rsplit_once('/') else {
+            continue;
+        };
+        let scale = series_unit(&sample.name).map_or(1, |unit| unit.scale);
+        let value = Value::Number(from_fixed(sample.value, scale));
+        board.post(signal, subject, at_ms, value);
     }
 }
 

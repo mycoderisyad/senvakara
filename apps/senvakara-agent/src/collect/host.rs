@@ -8,10 +8,12 @@ use senvakara_monitor_core::procfs::{
     PressureLine, Snapshot,
 };
 use senvakara_monitor_core::protocol::{signal_scale, to_fixed};
+use senvakara_monitor_core::rules::Value;
 
 use super::space::filesystems;
 use super::{push_all, sample, Files, PROC_FILE_CAP};
-use crate::collector::{Collector, Sample};
+use crate::collector::{Collector, Observation, Sample};
+use crate::rules::{DISK_USED_PERCENT, MEMORY_PRESSURE};
 
 /// The three pressure files, in the order of [`PRESSURE_SIGNALS`].
 const PRESSURE_FILES: [&str; 3] = [
@@ -48,6 +50,9 @@ pub struct HostCollector<F: Files> {
     files: F,
     interval_secs: u32,
     previous: Option<Reading>,
+    /// Observations of the last collection for the rules: memory pressure
+    /// (`some avg60`) and the used share of each filesystem.
+    observed: Vec<Observation>,
 }
 
 impl<F: Files> HostCollector<F> {
@@ -56,6 +61,7 @@ impl<F: Files> HostCollector<F> {
             files,
             interval_secs,
             previous: None,
+            observed: Vec::new(),
         }
     }
 
@@ -230,11 +236,32 @@ impl<F: Files> Collector for HostCollector<F> {
     fn collect(&mut self, now: i64) -> Result<Vec<Sample>, String> {
         let tick = self.read(now)?;
         let mut out = self.samples(&tick);
+        self.observed.clear();
+        let memory = tick.reading.pressure[1].and_then(|p| p.some);
+        if let Some(line) = memory {
+            self.observed
+                .push(observation(MEMORY_PRESSURE, &Subject::Host, line.avg60));
+        }
         for (subject, used, total) in self.space_samples() {
             out.extend(sample(&subject, Signal::DiskUsed, used as f64));
             out.extend(sample(&subject, Signal::DiskTotal, total as f64));
+            let percent = used as f64 * 100.0 / total as f64;
+            self.observed
+                .push(observation(DISK_USED_PERCENT, &subject, percent));
         }
         self.previous = Some(tick.reading);
         Ok(out)
+    }
+
+    fn observations(&mut self) -> Vec<Observation> {
+        std::mem::take(&mut self.observed)
+    }
+}
+
+fn observation(signal: &str, subject: &Subject, value: f64) -> Observation {
+    Observation {
+        signal: signal.to_string(),
+        subject: subject.name(),
+        value: Value::Number(value),
     }
 }

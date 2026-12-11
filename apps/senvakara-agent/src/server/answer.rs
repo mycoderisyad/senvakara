@@ -1,4 +1,7 @@
 //! Answers to the requests of protocol version 1, read from the store.
+//! The rule requests are in `alerts.rs`.
+
+mod alerts;
 
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,6 +40,10 @@ pub(super) fn answer<W: Write>(
             events_since(ctx, params).and_then(|page| response(id, &page))
         }
         Request::SeriesRead(params) => return read_series(ctx, id, &params, cancel, out),
+        Request::RulesPut(params) => alerts::put(ctx, params).and_then(|a| response(id, &a)),
+        Request::RulesGet => alerts::get(ctx).and_then(|a| response(id, &a)),
+        Request::AlertAck(params) => alerts::ack(ctx, params).and_then(|a| response(id, &a)),
+        Request::AlertMute(params) => alerts::mute(ctx, params).and_then(|a| response(id, &a)),
     };
     Ok(last.unwrap_or_else(|reply| reply.to_frame(id)))
 }

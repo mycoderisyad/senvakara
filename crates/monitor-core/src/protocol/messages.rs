@@ -10,13 +10,22 @@
 //! | `series.list`  | none                 | RESPONSE [`SeriesList`]      |
 //! | `series.read`  | [`SeriesReadParams`] | CHUNK [`SeriesChunk`]s, END  |
 //! | `events.since` | [`EventsSinceParams`]| RESPONSE [`EventsPage`]      |
+//! | `rules.put`    | [`RulesPutParams`]   | RESPONSE [`RulesPutAnswer`]  |
+//! | `rules.get`    | none                 | RESPONSE [`RulesGetAnswer`]  |
+//! | `alerts.ack`   | [`AlertAckParams`]   | RESPONSE [`AlertChangeAnswer`] |
+//! | `alerts.mute`  | [`AlertMuteParams`]  | RESPONSE [`AlertChangeAnswer`] |
+//!
+//! `rules.put`, `alerts.ack` and `alerts.mute` are writes: their params
+//! carry the per-host secret (`auth`).
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::binary::PayloadError;
-use super::{ErrorCode, Frame, Kind, VersionRange};
+use super::{
+    AlertAckParams, AlertMuteParams, ErrorCode, Frame, Kind, RulesPutParams, VersionRange,
+};
 use crate::model::Unit;
 
 /// Most events one `events.since` answer carries.
@@ -29,6 +38,10 @@ pub enum Request {
     SeriesList,
     SeriesRead(SeriesReadParams),
     EventsSince(EventsSinceParams),
+    RulesPut(RulesPutParams),
+    RulesGet,
+    AlertAck(AlertAckParams),
+    AlertMute(AlertMuteParams),
 }
 
 /// A REQUEST payload that cannot be turned into a [`Request`].
@@ -66,15 +79,22 @@ impl Request {
             Request::SeriesList => "series.list",
             Request::SeriesRead(_) => "series.read",
             Request::EventsSince(_) => "events.since",
+            Request::RulesPut(_) => "rules.put",
+            Request::RulesGet => "rules.get",
+            Request::AlertAck(_) => "alerts.ack",
+            Request::AlertMute(_) => "alerts.mute",
         }
     }
 
     /// The request as a REQUEST payload.
     pub fn to_json(&self) -> Vec<u8> {
         let params = match self {
-            Request::AgentInfo | Request::SeriesList => json!({}),
+            Request::AgentInfo | Request::SeriesList | Request::RulesGet => json!({}),
             Request::SeriesRead(params) => json!(params),
             Request::EventsSince(params) => json!(params),
+            Request::RulesPut(params) => json!(params),
+            Request::AlertAck(params) => json!(params),
+            Request::AlertMute(params) => json!(params),
         };
         json!({ "method": self.method(), "params": params })
             .to_string()
@@ -101,6 +121,10 @@ impl Request {
             "series.list" => Ok(Request::SeriesList),
             "series.read" => typed_params("series.read", params).map(Request::SeriesRead),
             "events.since" => typed_params("events.since", params).map(Request::EventsSince),
+            "rules.put" => typed_params("rules.put", params).map(Request::RulesPut),
+            "rules.get" => Ok(Request::RulesGet),
+            "alerts.ack" => typed_params("alerts.ack", params).map(Request::AlertAck),
+            "alerts.mute" => typed_params("alerts.mute", params).map(Request::AlertMute),
             _ => Err(RequestError::UnknownMethod(raw.method)),
         }
     }
@@ -304,6 +328,14 @@ fn default_event_limit() -> u32 {
 pub struct EventsPage {
     pub events: Vec<Event>,
     pub next_cursor: u64,
+    /// Events after the cursor that were pruned before they were read
+    /// (count and age caps); 0 when none was lost.
+    #[serde(default)]
+    pub dropped: u64,
+    /// The cursor is past every event this store ever recorded (the store
+    /// was replaced): the answer starts from the first event kept.
+    #[serde(default)]
+    pub cursor_reset: bool,
 }
 
 /// Something the agent recorded: a rule that fired or resolved, a restart.
@@ -336,10 +368,45 @@ mod tests {
                 cursor: 7,
                 limit: 10,
             }),
+            Request::RulesGet,
+            Request::AlertAck(AlertAckParams {
+                auth: super::super::WriteAuth {
+                    secret: "ab".repeat(32),
+                },
+                rule: crate::rules::RuleId::new("r"),
+                subject: Some(crate::rules::SubjectId::new("host")),
+            }),
         ];
         for request in requests {
             assert_eq!(Request::from_json(&request.to_json()), Ok(request));
         }
+    }
+
+    #[test]
+    fn a_rule_push_reads_back_with_its_rules_and_an_unmute_needs_no_time() {
+        let scope = crate::rules::Scope::Component {
+            component: crate::rules::SubjectId::new("web-1"),
+        };
+        let rules = crate::rules::default_rules(&crate::rules::KindKey::new("host"), &scope)
+            .into_iter()
+            .map(|rule| super::super::HostRule {
+                rule,
+                subjects: None,
+            })
+            .collect();
+        let put = Request::RulesPut(RulesPutParams {
+            auth: super::super::WriteAuth {
+                secret: "ab".repeat(32),
+            },
+            version: 3,
+            rules,
+        });
+        assert_eq!(Request::from_json(&put.to_json()), Ok(put));
+        let json = br#"{"method":"alerts.mute","params":{"auth":{"secret":"x"},"rule":"r"}}"#;
+        let Ok(Request::AlertMute(mute)) = Request::from_json(json) else {
+            panic!("not parsed");
+        };
+        assert_eq!((mute.subject, mute.until_ms), (None, None));
     }
 
     #[test]

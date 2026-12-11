@@ -20,8 +20,10 @@ mod packed;
 mod prune;
 mod read;
 mod rollup;
+mod rules;
 
 pub use read::{ReadPage, ReadPlan};
+pub use rules::{StoredRules, MAX_EVENTS};
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -31,7 +33,10 @@ use senvakara_monitor_core::protocol::{series_unit, SeriesEntry, Tier};
 
 use crate::collector::Sample;
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_init.sql"),
+    include_str!("../migrations/0002_rules.sql"),
+];
 
 /// Page size MON-SPIKE-07 chose: 4 KiB pages cost 22 % to 34 % more space,
 /// because a packed roll-up row of a few hundred series fills most of one.

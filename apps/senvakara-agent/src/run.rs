@@ -17,6 +17,7 @@ pub fn run(config: &Config) -> Result<(), String> {
 
     use crate::clock::{Clock, SystemClock};
     use crate::collector::Scheduler;
+    use crate::rules::{Board, Rules};
     use crate::server::{self, Context};
     use crate::store::{Store, StoreOptions};
 
@@ -30,22 +31,26 @@ pub fn run(config: &Config) -> Result<(), String> {
     let path = config.store_path();
     let store = Store::open(&path, options)
         .map_err(|error| format!("cannot open the store {}: {error}", path.display()))?;
+    let board = Arc::new(Board::new());
+    let rules = Rules::load(&store, Arc::clone(&board))
+        .map_err(|error| format!("cannot read the rules from the store: {error}"))?;
+    let rules = Arc::new(rules);
     let store = Arc::new(Mutex::new(store));
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let ctx = Arc::new(Context::new(
-        Arc::clone(&store),
-        Arc::clone(&clock),
-        config.roles.clone(),
-    ));
+    let ctx = Context::new(Arc::clone(&store), Arc::clone(&clock), config.roles.clone())
+        .with_secret(config.secret.clone())
+        .with_rules(Arc::clone(&rules));
+    let ctx = Arc::new(ctx);
     let listener = server::bind(&config.socket_path)
         .map_err(|error| format!("cannot listen on {}: {error}", config.socket_path.display()))?;
     let scheduler = Scheduler::new(
         collectors(config.sample_interval_secs),
         config.sample_interval_secs,
-    );
+    )
+    .with_board(board);
     thread::Builder::new()
         .name("scheduler".into())
-        .spawn(move || schedule(scheduler, &store, clock.as_ref()))
+        .spawn(move || schedule(scheduler, &store, &rules, clock.as_ref()))
         .map_err(|error| format!("cannot start the scheduler: {error}"))?;
     crate::log(format_args!(
         "{} serving {}",
@@ -72,10 +77,12 @@ fn collectors(interval: u32) -> Vec<Box<dyn crate::collector::Collector>> {
     ]
 }
 
+/// Collects on the sample grid and evaluates the rules after each tick.
 #[cfg(unix)]
 fn schedule(
     mut scheduler: crate::collector::Scheduler,
     store: &std::sync::Mutex<crate::store::Store>,
+    rules: &crate::rules::Rules,
     clock: &dyn crate::clock::Clock,
 ) {
     loop {
@@ -89,6 +96,9 @@ fn schedule(
                 }
             }
             Err(error) => crate::log(format_args!("store: {error}")),
+        }
+        if let Err(error) = rules.evaluate(store, clock.now().saturating_mul(1000)) {
+            crate::log(format_args!("rules: {error}"));
         }
     }
 }
