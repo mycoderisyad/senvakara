@@ -1,0 +1,13 @@
+root:x:0:0:root:/root:/bin/bash
+# a comment
+
+short:x:1000
+baduid:x:abc:1000::/home/b:/bin/sh
++::::::
+-nis:x:0:0::/:/bin/sh
+has space:x:1003:1003::/home/x:/bin/sh
+root:x:0:0:duplicate:/root:/bin/sh
+esc:x:1004:1004::/home/esc:/bin/sh
+toolong:x:1:1:a:b:c:d
+eve:x:1005:1005::/home/eve:/bin/bash
+ctl:x:1006:1006::/home/[31mred:/bin/sh

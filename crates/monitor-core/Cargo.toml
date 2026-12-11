@@ -22,5 +22,6 @@ regex = { version = "1", default-features = false, features = ["std", "perf", "u
 flate2 = "1.1"
 # MIT OR Apache-2.0. The stable issue hash of error grouping and the hash
 # of the agent's per-host write secret (protocol::secret); the version the
-# other crates of the workspace use.
+# other crates of the workspace use. Also the fingerprints of security
+# snapshots (authorised keys, listeners, accounts).
 sha2 = "0.11"
