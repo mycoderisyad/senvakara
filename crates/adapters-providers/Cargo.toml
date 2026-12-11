@@ -1,0 +1,17 @@
+[package]
+name = "senvakara-adapters-providers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The app's one HTTPS client and read-only provider adapters (ureq over rustls)"
+
+[dependencies]
+# The app's only HTTPS client (ADR-032, amended by ADR-046). Default features
+# are off: `rustls` alone brings rustls with the `ring` provider and
+# webpki-roots, so neither gzip (flate2) nor the aws-lc-rs provider comes in.
+# aws-lc-sys needs NASM on Windows, and the workspace already uses `ring`
+# through russh (ADR-016). JSON goes through serde_json below, not ureq's
+# `json` feature. MIT OR Apache-2.0. Moved here from adapters-github.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+thiserror.workspace = true

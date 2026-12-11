@@ -1,6 +1,9 @@
 //! Blocking GitHub REST client for the Workflows feature (ADR-032).
 //!
-//! This crate is the only place in the app that makes HTTPS calls. It signs
+//! It sends every request through the app's one HTTPS client in
+//! `senvakara-adapters-providers` (ADR-046), which holds the host list, the
+//! time-out and the body cap; the URL guard here stays as a second check. It
+//! signs
 //! the user in to a GitHub App through the device flow, lists the App's
 //! installations and repositories the user reaches, reads repository
 //! metadata and the newest commit and GitHub Actions run of a branch, and

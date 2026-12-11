@@ -7,7 +7,7 @@ mod account;
 mod signin;
 mod transport;
 
-use self::transport::{HttpRequest, Transport, UreqTransport};
+use self::transport::{HttpRequest, SharedTransport, Transport};
 use crate::cache::Cache;
 use crate::endpoint;
 use crate::keys::{check_title, PublicKey};
@@ -43,7 +43,7 @@ pub struct Client {
 
 impl Client {
     pub fn new() -> Client {
-        Client::with_transport(Box::new(UreqTransport::new()))
+        Client::with_transport(Box::new(SharedTransport::new()))
     }
 
     fn with_transport(transport: Box<dyn Transport>) -> Client {
@@ -167,7 +167,6 @@ impl Client {
         let cache_key =
             (request.method == Method::Get).then(|| (url.clone(), self.hasher.hash_one(token)));
         let mut headers = vec![
-            ("authorization", format!("Bearer {token}")),
             ("accept", "application/vnd.github+json".to_owned()),
             ("x-github-api-version", API_VERSION.to_owned()),
         ];
@@ -184,6 +183,7 @@ impl Client {
             url: &url,
             headers,
             body: request.body.as_deref(),
+            token: Some(token),
             max_body: MAX_BODY_BYTES,
         })?;
         if response.status == 304 {
