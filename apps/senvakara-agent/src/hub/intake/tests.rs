@@ -1,6 +1,8 @@
 //! The intake listener over real loopback sockets: heartbeats
 //! (MON-IMPL-44) and the HTTP hardening shared with error intake.
 
+mod hostile;
+
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::{Duration, Instant};
