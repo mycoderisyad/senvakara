@@ -13,7 +13,7 @@ use senvakara_monitor_core::rules::Value;
 use super::space::filesystems;
 use super::{push_all, sample, Files, PROC_FILE_CAP};
 use crate::collector::{Collector, Observation, Sample};
-use crate::rules::{DISK_USED_PERCENT, MEMORY_PRESSURE};
+use crate::rules::DISK_USED_PERCENT;
 
 /// The three pressure files, in the order of [`PRESSURE_SIGNALS`].
 const PRESSURE_FILES: [&str; 3] = [
@@ -50,8 +50,8 @@ pub struct HostCollector<F: Files> {
     files: F,
     interval_secs: u32,
     previous: Option<Reading>,
-    /// Observations of the last collection for the rules: memory pressure
-    /// (`some avg60`) and the used share of each filesystem.
+    /// Observations of the last collection for the rules: the used share of
+    /// each filesystem.
     observed: Vec<Observation>,
 }
 
@@ -237,11 +237,6 @@ impl<F: Files> Collector for HostCollector<F> {
         let tick = self.read(now)?;
         let mut out = self.samples(&tick);
         self.observed.clear();
-        let memory = tick.reading.pressure[1].and_then(|p| p.some);
-        if let Some(line) = memory {
-            self.observed
-                .push(observation(MEMORY_PRESSURE, &Subject::Host, line.avg60));
-        }
         for (subject, used, total) in self.space_samples() {
             out.extend(sample(&subject, Signal::DiskUsed, used as f64));
             out.extend(sample(&subject, Signal::DiskTotal, total as f64));

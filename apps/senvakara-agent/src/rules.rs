@@ -45,12 +45,9 @@ use serde_json::Value as Json;
 
 use crate::store::Store;
 
-/// Signal of the busiest memory stall share, `some avg60` of
-/// `/proc/pressure/memory`, subject `host`.
-pub const MEMORY_PRESSURE: &str = "host.memory_pressure_percent";
-
-/// Signal of the used share of a filesystem, subject `disk:<device>`.
-pub const DISK_USED_PERCENT: &str = "host.disk_used_percent";
+/// Signal of the used share of a filesystem, subject `disk:<device>`: the
+/// name the default rule "Disk nearly full" of `monitor-core` reads.
+pub const DISK_USED_PERCENT: &str = "disk.used_percent";
 
 /// Most rule states kept: at about 300 bytes of JSON each, `rules.get`
 /// stays well under one frame.
@@ -71,7 +68,6 @@ const SAVE_EVERY_MS: i64 = 5 * 60 * 1000;
 pub fn fed(signal: &str) -> bool {
     Signal::parse(signal).is_some()
         || [
-            MEMORY_PRESSURE,
             DISK_USED_PERCENT,
             SIGNAL_SERVER_ERROR_PERCENT,
             SIGNAL_FAILED_LOGINS_5M,
