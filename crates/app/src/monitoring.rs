@@ -15,6 +15,7 @@
 
 mod alerts;
 mod api;
+mod background;
 mod collect;
 mod connections;
 mod live;
@@ -31,6 +32,7 @@ pub use alerts::{
     notifications, AlertEvent, AlertNotice, AlertSettings, InboxEventView, InboxView, JumpTarget,
     NoticeKind, Notification, RemovedDefault, RuleEdit, RuleView, UnreadCount,
 };
+pub use background::{BackgroundView, MarkedHost};
 pub use connections::{
     CheckOutcome, ConnectionState, ConnectionView, ProviderKind, ProviderPermissions,
 };
@@ -60,6 +62,7 @@ pub struct Service {
     connections: connections::State,
     providers: providers::State,
     alerts: alerts::State,
+    background: background::State,
 }
 
 impl Service {

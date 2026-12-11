@@ -14,11 +14,11 @@ use crate::App;
 
 mod engine;
 
-pub(super) fn temp_dir() -> PathBuf {
+pub(crate) fn temp_dir() -> PathBuf {
     std::env::temp_dir().join(format!("sv-alerts-{}", uuid::Uuid::new_v4()))
 }
 
-pub(super) fn host(app: &App) -> String {
+pub(crate) fn host(app: &App) -> String {
     let mut db = app.state.db.lock().unwrap();
     db.create_host(&HostUpsert {
         display_name: "web".into(),
@@ -36,7 +36,7 @@ pub(super) fn host(app: &App) -> String {
     .id
 }
 
-pub(super) fn unit(name: &str) -> ComponentPick {
+pub(crate) fn unit(name: &str) -> ComponentPick {
     ComponentPick {
         kind: "service.systemd".into(),
         name: name.into(),

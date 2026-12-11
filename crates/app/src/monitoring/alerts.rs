@@ -24,7 +24,7 @@ mod rules;
 mod settings;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use engine::AlertEvent;
 pub use inbox::{InboxEventView, InboxView, UnreadCount};
@@ -32,5 +32,6 @@ pub use notify::{notifications, AlertNotice, JumpTarget, NoticeKind, Notificatio
 pub use rules::{RemovedDefault, RuleEdit, RuleView};
 pub use settings::AlertSettings;
 
-pub(crate) use engine::{observer, State};
-pub(crate) use rules::seed_quietly;
+pub(crate) use engine::{observer, poll_providers, State};
+pub(crate) use observe::{COMPONENT_SIGNALS, HOST_SIGNALS};
+pub(crate) use rules::{parse as parse_rule, seed_quietly};

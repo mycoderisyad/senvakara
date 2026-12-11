@@ -51,13 +51,19 @@ impl App {
             })
             .map_err(|e| db_err("monitoring", e))?;
         }
+        crate::monitoring::background::reload(self);
         self.monitoring_alert_settings()
     }
 
     /// Turns the background watch of one app on or off.
     pub fn monitoring_set_app_background(&self, app_id: String, on: bool) -> CmdResult<()> {
-        let db = self.state.db.lock().unwrap();
-        db.set_app_background(&app_id, on)
-            .map_err(|e| db_err("monitoring", e))
+        self.state
+            .db
+            .lock()
+            .unwrap()
+            .set_app_background(&app_id, on)
+            .map_err(|e| db_err("monitoring", e))?;
+        crate::monitoring::background::reload(self);
+        Ok(())
     }
 }
