@@ -33,3 +33,6 @@ Thumbs.db
 *.pfx
 *.p12
 *.bundle
+
+# Test host credentials of spikes and local runs: never commit
+*.local
