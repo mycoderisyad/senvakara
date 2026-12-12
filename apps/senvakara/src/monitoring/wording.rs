@@ -100,6 +100,20 @@ pub(super) fn has_resource_use(kind: &str) -> bool {
     kind.starts_with("service.")
 }
 
+/// Whether a scan of a host can add a component of this kind, so a removed one can come back
+/// that way. A web endpoint, a hosted deployment or an error project is only added by hand.
+pub(super) fn scan_adds(kind: &str) -> bool {
+    has_resource_use(kind) || kind == "web_server_site"
+}
+
+/// "A" or "An" for the start of a sentence about `noun`, by the first letter of the noun.
+pub(super) fn a_or_an(noun: &str) -> &'static str {
+    match noun.chars().next().map(|c| c.to_ascii_lowercase()) {
+        Some('a' | 'e' | 'i' | 'o' | 'u') => "An",
+        _ => "A",
+    }
+}
+
 /// CPU in percent of one core, as `docker stats` and `systemd-cgtop` write it.
 pub(super) fn percent(value: f64) -> String {
     format!("{value:.1} %")
@@ -117,6 +131,22 @@ pub(super) fn count(n: usize, one: &str, many: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sentence_takes_an_before_a_vowel() {
+        assert_eq!(a_or_an("error project"), "An");
+        assert_eq!(a_or_an("web endpoint"), "A");
+        assert_eq!(a_or_an(""), "A");
+    }
+
+    #[test]
+    fn only_a_scan_proposes_services_and_sites() {
+        assert!(scan_adds("service.systemd"));
+        assert!(scan_adds("web_server_site"));
+        assert!(!scan_adds("web_endpoint"));
+        assert!(!scan_adds("provider_deployment"));
+        assert!(!scan_adds("error_project"));
+    }
 
     #[test]
     fn host_text_is_shown_on_one_line_and_cut_at_the_cap() {

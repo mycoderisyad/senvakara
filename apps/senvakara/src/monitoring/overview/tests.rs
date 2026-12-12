@@ -159,6 +159,11 @@ fn a_site_is_not_measured_and_says_so() {
         line.note,
         "A web server site has no CPU or memory of its own."
     );
+    let project = super::line(&component("error_project", None), None, None, None);
+    assert_eq!(
+        project.note,
+        "An error project has no CPU or memory of its own."
+    );
     let hosted = super::line(&component("provider_deployment", None), None, None, None);
     assert_eq!(hosted.host, "Not on a host");
     assert_eq!(hosted.reading, Reading::NotMeasured);

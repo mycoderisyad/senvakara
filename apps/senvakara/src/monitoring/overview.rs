@@ -16,7 +16,8 @@ use super::ring::{app_key, Rings, Signal, LIVE_WINDOW_MS};
 use super::status::{HostNote, Reading};
 use super::table::{cell_view, Cell};
 use super::wording::{
-    bytes, count, has_resource_use, kind_label, percent, plain, sentence, NAME_CAP,
+    a_or_an, bytes, count, has_resource_use, kind_label, percent, plain, scan_adds, sentence,
+    NAME_CAP,
 };
 use super::{now_ms, sync_rows, Page};
 
@@ -95,10 +96,10 @@ fn note_for(
                 .to_string()
         }
         Reading::NoAccess => said,
-        Reading::NotMeasured => format!(
-            "A {} has no CPU or memory of its own.",
-            kind_label(&component.kind).to_lowercase()
-        ),
+        Reading::NotMeasured => {
+            let kind = kind_label(&component.kind).to_lowercase();
+            format!("{} {kind} has no CPU or memory of its own.", a_or_an(&kind))
+        }
         Reading::Unreachable => match host {
             Some(HostNote::Failed {
                 reason,
@@ -280,12 +281,16 @@ impl App {
             return;
         };
         let name = plain(&component.name, NAME_CAP);
+        let body = if scan_adds(&component.kind) {
+            "Monitoring stops showing it here. Nothing on the host is changed, and a scan can \
+             add it again."
+        } else {
+            "Monitoring stops showing it here. Nothing on a host is changed."
+        };
         self.ask(
             Question {
                 title: format!("Remove {name} from this app?"),
-                body: "Monitoring stops showing it here. Nothing on the host is changed, and a \
-                       scan can add it again."
-                    .to_string(),
+                body: body.to_string(),
                 confirm: "Remove component".to_string(),
                 danger: true,
             },
