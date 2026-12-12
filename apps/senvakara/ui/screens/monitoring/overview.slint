@@ -36,11 +36,12 @@ component ComponentRow inherits Rectangle {
         spacing: Theme.space-1;
 
         HorizontalLayout {
-            height: Theme.monitoring-row;
+            min-height: Theme.monitoring-row;
 
             VerticalLayout {
                 horizontal-stretch: 1;
                 min-width: Theme.monitoring-name-column;
+                preferred-width: Theme.monitoring-name-column;
                 alignment: center;
                 padding-left: Theme.space-2;
                 padding-right: Theme.space-2;
@@ -54,11 +55,8 @@ component ComponentRow inherits Rectangle {
                     overflow: elide;
                 }
 
-                Text {
+                Hint {
                     text: root.item.kind + "  ·  " + root.item.host + (root.item.approximate ? "  ·  approximate" : "");
-                    color: Theme.text-muted;
-                    font-size: Theme.text-small;
-                    overflow: elide;
                 }
             }
 
@@ -73,28 +71,24 @@ component ComponentRow inherits Rectangle {
             }
 
             ValueCell {
-                width: Theme.monitoring-value-column;
                 text: root.item.cpu.text;
                 reason: root.item.cpu.reason;
                 missing: root.item.cpu.missing;
             }
 
             ValueCell {
-                width: Theme.monitoring-value-column;
                 text: root.item.memory.text;
                 reason: root.item.memory.reason;
                 missing: root.item.memory.missing;
             }
 
             ValueCell {
-                width: Theme.monitoring-value-column;
                 text: root.item.pids.text;
                 reason: root.item.pids.reason;
                 missing: root.item.pids.missing;
             }
 
             ValueCell {
-                width: Theme.monitoring-value-column;
                 text: root.item.restarts.text;
                 reason: root.item.restarts.reason;
                 missing: root.item.restarts.missing;
@@ -126,10 +120,13 @@ component ComponentRow inherits Rectangle {
 }
 
 export component OverviewTab inherits ScrollView {
+    // The columns share the width of the pane; narrower than their least the tab scrolls
+    // sideways, and the content is as wide as what scrolls.
+    content-width: Math.max(self.visible-width, Theme.monitoring-name-column + Theme.monitoring-status-column + 4 * Theme.monitoring-value-min + Theme.monitoring-action-column + 2 * Theme.space-6);
+
     VerticalLayout {
         alignment: start;
-        // Narrower than its columns the tab scrolls sideways instead of cutting them.
-        min-width: Theme.monitoring-name-column + Theme.monitoring-status-column + 4 * Theme.monitoring-value-column + Theme.monitoring-action-column + 2 * Theme.space-6;
+        width: root.content-width;
         padding-left: Theme.space-6;
         padding-right: Theme.space-6;
         padding-top: Theme.space-4;
@@ -179,6 +176,7 @@ export component OverviewTab inherits ScrollView {
             ColumnLabel {
                 horizontal-stretch: 1;
                 min-width: Theme.monitoring-name-column;
+                preferred-width: Theme.monitoring-name-column;
                 text: "  Component";
             }
 
@@ -188,7 +186,9 @@ export component OverviewTab inherits ScrollView {
             }
 
             for label in ["CPU", "Memory", "Processes", "Restarts"]: ColumnLabel {
-                width: Theme.monitoring-value-column;
+                min-width: Theme.monitoring-value-min;
+                preferred-width: Theme.monitoring-value-column;
+                horizontal-stretch: 1;
                 text: "  " + label;
             }
 

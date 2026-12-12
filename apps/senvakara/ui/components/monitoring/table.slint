@@ -3,6 +3,7 @@
 
 import { Theme } from "../../theme.slint";
 import { Icon, Tip } from "../controls.slint";
+import { Hint } from "../widgets.slint";
 
 // A column header. A click sorts by the column; another click turns the order around. The
 // order is told by an arrow and, to a screen reader, in words.
@@ -103,6 +104,11 @@ export component ValueCell inherits VerticalLayout {
     in property <string> reason;
     in property <bool> missing;
 
+    // The same for every cell and header of a column, so they line up: the column shares what
+    // room there is, and a reason that does not fit wraps instead of being cut.
+    min-width: Theme.monitoring-value-min;
+    preferred-width: Theme.monitoring-value-column;
+    horizontal-stretch: 1;
     alignment: center;
     padding-left: Theme.space-2;
     padding-right: Theme.space-2;
@@ -117,10 +123,8 @@ export component ValueCell inherits VerticalLayout {
         accessible-label: root.reason == "" ? root.text : root.text + ": " + root.reason;
     }
 
-    if root.reason != "": Text {
+    if root.reason != "": Hint {
         text: root.reason;
-        color: Theme.text-faint;
-        font-size: Theme.text-small;
-        overflow: elide;
+        ink: Theme.text-faint;
     }
 }

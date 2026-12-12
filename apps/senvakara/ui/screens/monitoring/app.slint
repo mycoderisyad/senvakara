@@ -33,6 +33,9 @@ export component AppPage inherits VerticalLayout {
         }
 
         StatusMark {
+            // Beside the name, not in the middle of the room left over.
+            horizontal-stretch: 0;
+            alignment: start;
             whole: true;
             tone: Monitoring.app-tone;
             text: Monitoring.app-status;

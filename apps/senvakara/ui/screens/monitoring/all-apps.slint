@@ -11,7 +11,7 @@ component AppRow inherits Rectangle {
     in property <MonAppRow> app;
     callback opened();
 
-    height: Theme.monitoring-row;
+    height: Math.max(Theme.monitoring-row, cells.preferred-height);
     border-radius: Theme.radius;
     border-width: focus.has-focus ? 1px : 0px;
     border-color: Theme.accent;
@@ -40,10 +40,11 @@ component AppRow inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
+    cells := HorizontalLayout {
         VerticalLayout {
             horizontal-stretch: 1;
             min-width: Theme.monitoring-name-column;
+            preferred-width: Theme.monitoring-name-column;
             alignment: center;
             padding-left: Theme.space-2;
             padding-right: Theme.space-2;
@@ -76,7 +77,6 @@ component AppRow inherits Rectangle {
         }
 
         for cell in root.app.cells: ValueCell {
-            width: Theme.monitoring-value-column;
             text: cell.text;
             reason: cell.reason;
             missing: cell.missing;
@@ -100,23 +100,25 @@ export component AllAppsPage inherits VerticalLayout {
         }
     }
 
-    if Monitoring.rows.length > 0: ScrollView {
+    if Monitoring.rows.length > 0: table := ScrollView {
         vertical-stretch: 1;
+        // The columns share the width of the pane; narrower than their least the table scrolls
+        // sideways, and the rows and the headers are as wide as what scrolls.
+        content-width: Math.max(self.visible-width, Theme.monitoring-name-column + Theme.monitoring-status-column + (Monitoring.columns.length - 2) * Theme.monitoring-value-min);
 
         VerticalLayout {
             alignment: start;
-            // Narrower than this the table scrolls sideways instead of cutting its columns.
-            min-width: Theme.monitoring-name-column + Theme.monitoring-status-column + (Monitoring.columns.length - 2) * Theme.monitoring-value-column;
+            width: table.content-width;
             spacing: Theme.space-1;
 
             // Raised: the tip of a header opens over the first rows.
             HorizontalLayout {
                 z: 1;
                 for column in Monitoring.columns: SortHeader {
-                    private property <length> fixed: column.id == "status" ? Theme.monitoring-status-column : Theme.monitoring-value-column;
-                    horizontal-stretch: column.id == "name" ? 1 : 0;
-                    min-width: column.id == "name" ? Theme.monitoring-name-column : self.fixed;
-                    max-width: column.id == "name" ? 100000px : self.fixed;
+                    horizontal-stretch: column.id == "status" ? 0 : 1;
+                    min-width: column.id == "name" ? Theme.monitoring-name-column : column.id == "status" ? Theme.monitoring-status-column : Theme.monitoring-value-min;
+                    preferred-width: column.id == "name" ? Theme.monitoring-name-column : column.id == "status" ? Theme.monitoring-status-column : Theme.monitoring-value-column;
+                    max-width: column.id == "status" ? Theme.monitoring-status-column : 100000px;
                     label: column.label;
                     tip: column.tip;
                     sort: column.sort;
