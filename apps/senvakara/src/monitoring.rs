@@ -23,6 +23,7 @@ mod alerts;
 mod apps;
 mod connections;
 mod deploys;
+mod history;
 mod hosts;
 mod live;
 mod logs;

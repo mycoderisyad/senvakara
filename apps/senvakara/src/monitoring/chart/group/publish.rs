@@ -217,6 +217,9 @@ impl ChartGroup {
                 .unwrap_or(0) as i32,
             can_back: range.can_pan(-1),
             can_forward: range.can_pan(1),
+            // A screen whose source does not reach as far back as the presets says so itself.
+            locked_above: 0,
+            locked_reason: Default::default(),
         }
     }
 }
