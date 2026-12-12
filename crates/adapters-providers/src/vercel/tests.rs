@@ -220,6 +220,23 @@ fn deployments_follow_pagination_next_as_until() {
 }
 
 #[test]
+fn deployment_paging_stops_at_a_cursor_that_does_not_go_back_in_time() {
+    let page =
+        |next: &str| DEPLOYMENTS.replace(r#""next":"1540095775951""#, &format!(r#""next":{next}"#));
+    let server = FakeServer::start(
+        (0..8)
+            .map(|i| reply(200, &[], &page(["2", "1"][i % 2])))
+            .collect(),
+    );
+    let _ = client(&server).deployments(&token(), None, "prj_1", 100);
+    assert_eq!(
+        server.seen().len(),
+        3,
+        "the third page repeats an older cursor"
+    );
+}
+
+#[test]
 fn the_build_log_is_asked_newest_first_and_returned_oldest_first() {
     let server = FakeServer::start(vec![reply(200, &[], EVENTS)]);
     let lines = client(&server)
