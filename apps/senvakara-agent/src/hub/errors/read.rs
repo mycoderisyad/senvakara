@@ -6,8 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use senvakara_monitor_core::protocol::{
     to_payload, End, EndStatus, ErrorCode, ErrorReply, EventFull, Frame, HubSignal, IssueDetail,
-    IssueQuery, IssueSort, IssuesChunk, IssuesQuery, Kind, SignalList, MAX_EVENTS_PER_ISSUE,
-    MAX_ISSUES_PER_LIST, MAX_ISSUE_OFFSET, MAX_ISSUE_TEXT,
+    IssueQuery, IssueRow, IssueSort, IssuesChunk, IssuesQuery, Kind, SignalList,
+    MAX_EVENTS_PER_ISSUE, MAX_FRAME_LEN, MAX_ISSUES_PER_LIST, MAX_ISSUE_OFFSET, MAX_ISSUE_TEXT,
+    MIN_FRAME_LEN,
 };
 use senvakara_monitor_core::rules::Value;
 
@@ -16,7 +17,8 @@ use crate::hub::store::IssueFilter;
 use crate::hub::uptime::store_failed;
 use crate::hub::Hub;
 
-/// Issues per CHUNK of `hub.issues.list` (about 1 KiB each).
+/// Issues read per page of `hub.issues.list` (about 1 KiB each, up to
+/// about 20 KiB); a page too large for one CHUNK is split.
 const ISSUES_PER_CHUNK: u32 = 200;
 /// The window of `errors.events_5m`.
 const FIVE_MINUTES_MS: i64 = 5 * 60_000;
@@ -142,21 +144,51 @@ pub(crate) fn stream_issues(
             (key, row.id)
         });
         left -= issues.len() as u32;
-        if !issues.is_empty() {
-            let chunk = IssuesChunk {
-                issues,
-                offset: Some(query.offset),
-            };
-            match to_payload(&chunk) {
-                Ok(payload) => send(&Frame::new(Kind::Chunk, id, payload))?,
-                Err(error) => {
-                    return Ok(End::new(EndStatus::Failed, error.to_string()).to_frame(id));
-                }
-            }
+        if let Some(end) = send_fitting(id, issues, query.offset, send)? {
+            return Ok(end.to_frame(id));
         }
         if !full {
             break;
         }
     }
     Ok(End::new(EndStatus::Complete, "").to_frame(id))
+}
+
+/// Sends `issues` as CHUNKs that each fit in a frame: a page whose JSON is
+/// too large (fifty long releases and environments make an issue about
+/// 20 KiB) is halved until its parts fit, in order. Returns the END to stop
+/// with when an issue cannot be written or does not fit alone.
+fn send_fitting(
+    id: u32,
+    issues: Vec<IssueRow>,
+    offset: u32,
+    send: &mut dyn FnMut(&Frame) -> io::Result<()>,
+) -> io::Result<Option<End>> {
+    let mut pending = vec![issues];
+    while let Some(issues) = pending.pop() {
+        if issues.is_empty() {
+            continue;
+        }
+        let chunk = IssuesChunk {
+            issues,
+            offset: Some(offset),
+        };
+        let payload = match to_payload(&chunk) {
+            Ok(payload) => payload,
+            Err(error) => return Ok(Some(End::new(EndStatus::Failed, error.to_string()))),
+        };
+        if payload.len() + MIN_FRAME_LEN as usize <= MAX_FRAME_LEN as usize {
+            send(&Frame::new(Kind::Chunk, id, payload))?;
+            continue;
+        }
+        let mut front = chunk.issues;
+        if front.len() == 1 {
+            let reason = format!("issue {} is too large for one frame", front[0].id);
+            return Ok(Some(End::new(EndStatus::Failed, reason)));
+        }
+        let back = front.split_off(front.len() / 2);
+        pending.push(back);
+        pending.push(front);
+    }
+    Ok(None)
 }

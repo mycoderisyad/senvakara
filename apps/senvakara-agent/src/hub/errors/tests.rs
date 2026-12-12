@@ -1,7 +1,7 @@
 //! Projects, the issue store and its answers (MON-IMPL-48).
 
 use senvakara_monitor_core::envelope::{normalize_event, Accepted, Answer};
-use senvakara_monitor_core::grouping::IssueState;
+use senvakara_monitor_core::grouping::{IssueState, MAX_RELEASES};
 use senvakara_monitor_core::protocol::{
     from_payload, DsnParts, End, EndStatus, ErrorCode, EventFull, HubRequest, IssueAction,
     IssueDetail, IssueQuery, IssueRow, IssueSort, IssueStateSet, IssuesChunk, IssuesQuery, KeyAdd,
@@ -341,6 +341,45 @@ fn issues_are_paged_by_offset_across_chunks() {
     let expected: Vec<String> = (0..205).rev().map(|n| format!("E{n}: x")).collect();
     assert_eq!(titles(&rest), expected);
     assert!(page(210, 10).is_empty());
+}
+
+#[test]
+fn a_page_of_issues_too_large_for_one_frame_is_split_across_chunks() {
+    let test = hub();
+    project(&test);
+    for n in 0..80 {
+        let raised = json!({"exception": {"values": [{"type": format!("E{n}"), "value": "x"}]}});
+        test.hub.ingest(event("x", raised));
+        test.clock.advance(1_000);
+    }
+    // Fifty releases and fifty environments of 200 bytes, as fifty events
+    // can leave them: about 20 KiB an issue, 1.6 MiB for the page.
+    let seen: Vec<String> = (0..MAX_RELEASES).map(|n| format!("{n:0>200}")).collect();
+    test.hub
+        .store
+        .lock()
+        .unwrap()
+        .conn
+        .execute(
+            "UPDATE issues SET issue = json_set(issue, '$.releases', json(?1),
+                                                '$.environments', json(?1))",
+            [serde_json::to_string(&seen).unwrap()],
+        )
+        .unwrap();
+    let query = IssuesQuery {
+        project_id: 1,
+        state: None,
+        sort: IssueSort::LastSeen,
+        limit: 200,
+        offset: 0,
+        text: None,
+    };
+    let rows = listed(&test, query);
+    let expected: Vec<String> = (0..80).rev().map(|n| format!("E{n}: x")).collect();
+    assert_eq!(titles(&rows), expected);
+    assert!(rows
+        .iter()
+        .all(|row| row.issue.releases.len() == MAX_RELEASES));
 }
 
 #[test]

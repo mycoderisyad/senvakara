@@ -1,5 +1,6 @@
 //! The `hub.*` methods through `answer`, as the socket server calls it.
 
+use std::io;
 use std::sync::atomic::AtomicBool;
 
 use senvakara_monitor_core::protocol::{
@@ -12,11 +13,16 @@ use super::answer;
 use crate::hub::testing::{auth, hub};
 use crate::hub::Hub;
 
-/// Every frame the request produced: CHUNKs, then the last frame.
+/// Every frame the request produced: CHUNKs, then the last frame. Each
+/// CHUNK is encoded as the connection sends it, so one too large for a
+/// frame fails the request as it would on the wire.
 pub(crate) fn ask(hub: &Hub, request: HubRequest) -> Vec<Frame> {
     let mut frames = Vec::new();
     let cancel = AtomicBool::new(false);
     let mut send = |frame: &Frame| {
+        frame
+            .encode()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         frames.push(frame.clone());
         Ok(())
     };
