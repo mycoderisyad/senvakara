@@ -17,7 +17,7 @@ use crate::hub::checks::Net;
 use crate::hub::testing::{auth, hub, hub_with, TestHub};
 use crate::hub::HubConfig;
 
-fn project(test: &TestHub) -> DsnParts {
+pub(super) fn project(test: &TestHub) -> DsnParts {
     let create = HubRequest::ProjectsCreate(ProjectCreate {
         auth: auth(),
         name: "Shop".into(),
@@ -25,7 +25,7 @@ fn project(test: &TestHub) -> DsnParts {
     reply(&test.hub, create)
 }
 
-fn event(message: &str, extra: serde_json::Value) -> Accepted {
+pub(super) fn event(message: &str, extra: serde_json::Value) -> Accepted {
     let mut body = json!({
         "event_id": "0123456789abcdef0123456789abcdef",
         "platform": "python",

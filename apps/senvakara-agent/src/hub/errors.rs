@@ -8,11 +8,16 @@
 //! scrubbed event, with the original location beside each raw frame, is
 //! ever stored. A new issue and a regression
 //! are appended to the agent's event log as `hub.issue.new` and
-//! `hub.issue.regression`. Public keys are never logged.
+//! `hub.issue.regression`, new issues within a per-project throttle
+//! (`notices.rs`). Public keys are never logged.
 
+mod notices;
 mod read;
 
+pub(crate) use notices::NoticeGate;
 pub(crate) use read::stream_issues;
+
+use notices::{Pass, NOTICES_PER_WINDOW};
 
 use std::sync::atomic::Ordering;
 
@@ -31,6 +36,9 @@ use super::{log, Hub};
 
 pub(crate) const ISSUE_NEW: &str = "hub.issue.new";
 pub(crate) const ISSUE_REGRESSION: &str = "hub.issue.regression";
+/// A project opened more issues than its notices may announce
+/// (`notices.rs`).
+pub(crate) const ISSUE_THROTTLED: &str = "hub.issue.throttled";
 /// Largest stored event; larger ones lose optional parts first.
 pub(crate) const MAX_STORED_EVENT: usize = 256 * 1024;
 /// Frames kept per stack when an event is trimmed to fit.
@@ -146,6 +154,7 @@ impl Hub {
         if !removed {
             return Err(not_found("project"));
         }
+        self.notices.lock().unwrap().forget(id);
         self.keys_generation.fetch_add(1, Ordering::SeqCst);
         self.projects_list()
     }
@@ -244,7 +253,8 @@ impl Hub {
             Notice::Regression => ISSUE_REGRESSION,
             Notice::Quiet => return,
         };
-        let body = json!({
+        let ts = new.received_ms.div_euclid(1000);
+        let mut body = json!({
             "project_id": row.project_id,
             "issue_id": row.id,
             "title": row.issue.title,
@@ -252,8 +262,28 @@ impl Hub {
             "level": row.issue.level,
             "count": row.issue.count,
         });
-        self.sink
-            .append(new.received_ms.div_euclid(1000), kind, &body);
+        if notice == Notice::NewIssue {
+            let pass = self
+                .notices
+                .lock()
+                .unwrap()
+                .admit(row.project_id, new.received_ms);
+            match pass {
+                Pass::Send { held: 0 } => {}
+                Pass::Send { held } => body["suppressed"] = json!(held),
+                Pass::Throttle { until_ms } => {
+                    let body = json!({
+                        "project_id": row.project_id,
+                        "notices": NOTICES_PER_WINDOW,
+                        "until_ms": until_ms,
+                    });
+                    self.sink.append(ts, ISSUE_THROTTLED, &body);
+                    return;
+                }
+                Pass::Hold => return,
+            }
+        }
+        self.sink.append(ts, kind, &body);
     }
 
     /// Resolves, ignores or reopens an issue (`hub.issues.set_state`).
