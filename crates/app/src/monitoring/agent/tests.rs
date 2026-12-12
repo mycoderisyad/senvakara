@@ -4,7 +4,8 @@
 //! the rules push with the per-host secret, the events catch-up by cursor,
 //! the fallback when no agent answers, history and the setup workflow.
 
-mod app;
+pub(crate) mod app;
+mod fake_hub;
 mod hostile;
 
 use std::sync::{Arc, Mutex};
@@ -21,10 +22,13 @@ use tokio::sync::watch;
 
 use super::client::{AgentClient, AgentError};
 use crate::agentbin;
+use fake_hub::FakeHub;
+
+pub(crate) use super::transport::Finding;
 
 /// How the fake agent behaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum Mode {
+pub(crate) enum Mode {
     #[default]
     Normal,
     /// Answers HELLO with MISMATCH: it speaks only a later protocol.
@@ -45,7 +49,7 @@ pub(super) enum Mode {
 
 /// A fake agent: what it holds, what it was asked.
 #[derive(Default)]
-pub(super) struct Fake {
+pub(crate) struct Fake {
     pub mode: Mutex<Mode>,
     pub seen: Mutex<Vec<Request>>,
     pub cancels: Mutex<u32>,
@@ -54,6 +58,10 @@ pub(super) struct Fake {
     pub rules: Mutex<(u64, Vec<HostRule>)>,
     pub events: Mutex<Vec<Event>>,
     pub points: Mutex<Vec<Point>>,
+    /// Roles besides `collector` that `agent.info` names.
+    pub roles: Mutex<Vec<Role>>,
+    /// What the hub roles answer from.
+    pub hub: FakeHub,
 }
 
 /// The signals the fake cannot feed, as the agent's `fed` would say.
@@ -62,13 +70,13 @@ fn fed(signal: &str) -> bool {
 }
 
 impl Fake {
-    pub(super) fn new(mode: Mode) -> Arc<Fake> {
+    pub(crate) fn new(mode: Mode) -> Arc<Fake> {
         let fake = Fake::default();
         *fake.mode.lock().unwrap() = mode;
         Arc::new(fake)
     }
 
-    pub(super) fn count(&self, method: &str) -> usize {
+    pub(crate) fn count(&self, method: &str) -> usize {
         let seen = self.seen.lock().unwrap();
         seen.iter().filter(|r| r.method() == method).count()
     }
@@ -81,6 +89,27 @@ impl Fake {
             .is_some_and(|hash| hash.matches(&auth.secret))
     }
 
+    /// Whether the role a `hub.*` method needs is on, as the agent's
+    /// dispatch decides.
+    fn has_role_for(&self, method: &str) -> bool {
+        let roles = self.roles.lock().unwrap();
+        let uptime = roles.contains(&Role::HubUptime);
+        let errors = roles.contains(&Role::HubErrors);
+        let errors_method = [
+            "hub.projects.",
+            "hub.issues.",
+            "hub.events.",
+            "hub.sourcemaps.",
+        ]
+        .iter()
+        .any(|prefix| method.starts_with(prefix));
+        match method {
+            "hub.signals" => uptime || errors,
+            _ if errors_method => errors,
+            _ => uptime,
+        }
+    }
+
     fn answer(&self, request: Request, id: u32) -> Vec<Frame> {
         self.seen.lock().unwrap().push(request.clone());
         let response = |payload: Vec<u8>| Frame::new(Kind::Response, id, payload);
@@ -90,7 +119,10 @@ impl Fake {
                 to_payload(&AgentInfo {
                     version: agentbin::VERSION.into(),
                     protocol: SUPPORTED,
-                    roles: vec![Role::Collector],
+                    roles: [Role::Collector]
+                        .into_iter()
+                        .chain(self.roles.lock().unwrap().iter().copied())
+                        .collect(),
                     uptime_secs: 60,
                     sample_interval_secs: 15,
                     store: StoreInfo {
@@ -179,13 +211,22 @@ impl Fake {
             Request::AlertAck(_) | Request::AlertMute(_) => vec![response(
                 to_payload(&AlertChangeAnswer { changed: 1 }).unwrap(),
             )],
+            Request::Hub(hub) => {
+                if !self.has_role_for(hub.method()) {
+                    return vec![ErrorReply::new(ErrorCode::UnknownMethod, "role off").to_frame(id)];
+                }
+                if hub.auth().is_some_and(|auth| !self.accepts(auth)) {
+                    return vec![refused()];
+                }
+                self.hub.answer(hub, id)
+            }
             _ => vec![ErrorReply::new(ErrorCode::UnknownMethod, "not in the fake").to_frame(id)],
         }
     }
 }
 
 /// The desktop's end of a fresh connection to `fake`.
-pub(super) fn pair(fake: &Arc<Fake>) -> DuplexStream {
+pub(crate) fn pair(fake: &Arc<Fake>) -> DuplexStream {
     let (near, far) = tokio::io::duplex(256 * 1024);
     tokio::spawn(serve(fake.clone(), far));
     near
