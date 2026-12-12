@@ -231,6 +231,18 @@ fn a_token_check_names_the_accounts_and_the_refused_permissions() {
 }
 
 #[test]
+fn an_account_id_from_the_answer_is_checked_before_it_reaches_a_path() {
+    let accounts = ACCOUNTS.replace(ACCOUNT, "a%2F..%2Fuser");
+    let server = FakeServer::start(vec![
+        reply(200, &[], VERIFY),
+        reply(200, &[], &accounts),
+        reply(200, &[], r#"{"success":true,"errors":[],"result":[]}"#),
+    ]);
+    assert!(client(&server).check_token(&token(), None).is_err());
+    assert!(server.seen().iter().all(|request| !request.contains('%')));
+}
+
+#[test]
 fn an_inactive_or_unknown_token_ends_in_connect_again() {
     let expired = VERIFY.replace(r#""status":"active""#, r#""status":"expired""#);
     let server = FakeServer::start(vec![
