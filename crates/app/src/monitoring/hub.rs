@@ -134,7 +134,7 @@ pub(crate) fn chosen(app: &App) -> CmdResult<Option<senvakara_storage::HubRecord
 fn not_set_up() -> CoreError {
     CoreError::new(
         ErrorCode::InvalidInput,
-        "No hub is set up: choose the host that runs it in Set up monitoring",
+        "No hub is set up: choose the host that runs it, then press Set up the hub",
     )
 }
 

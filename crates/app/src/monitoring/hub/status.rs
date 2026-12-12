@@ -72,7 +72,8 @@ pub(crate) fn describe(
         errors: false,
         version: None,
         reachable: false,
-        sentence: "No hub is set up: choose the host that runs it in Set up monitoring".into(),
+        sentence: "No hub is set up: choose the host that runs it, then press Set up the hub"
+            .into(),
         public_url: record.and_then(|r| r.public_url.clone()),
         options: record
             .and_then(|r| r.options_json.as_deref())
