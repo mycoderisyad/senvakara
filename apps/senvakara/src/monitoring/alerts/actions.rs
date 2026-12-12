@@ -16,7 +16,7 @@ use crate::{App, Monitoring};
 use super::super::tabs::{available, Tab};
 use super::super::wording::{plain, NAME_CAP};
 use super::super::{now_ms, Page};
-use super::jump::{no_tab, plan, NEEDS_ERRORS_HUB};
+use super::jump::{no_tab, plan};
 use super::rules::{edit_of, mute_until, remove_body};
 
 impl App {
@@ -107,7 +107,7 @@ impl App {
         app_id: &str,
         target: &JumpTarget,
     ) -> Result<(), String> {
-        let plan = plan(target).ok_or_else(|| NEEDS_ERRORS_HUB.to_string())?;
+        let plan = plan(target);
         let has_tab = {
             let components = self.mon.components.borrow();
             let own: Vec<&ComponentRecord> = components
@@ -123,6 +123,7 @@ impl App {
             match plan.tab {
                 Tab::Metrics => self.monitoring_metric_show(component),
                 Tab::Deploys => self.monitoring_deploys_show(component),
+                Tab::Errors => self.monitoring_errors_show(component, plan.issue.as_deref()),
                 _ => {}
             }
         }

@@ -8,10 +8,6 @@ use super::super::tabs::Tab;
 /// The stretch of log lines shown around the moment an alert names.
 const LOG_MARGIN_MS: i64 = 5 * 60_000;
 
-/// What the errors hub will open; said until it is built.
-pub(super) const NEEDS_ERRORS_HUB: &str =
-    "Opening the issue behind this alert needs the errors hub, which is not built yet.";
-
 /// What a jump does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Plan {
@@ -20,22 +16,25 @@ pub(super) struct Plan {
     pub(super) range: Option<(i64, i64)>,
     /// The component the tab shows.
     pub(super) component: Option<String>,
+    /// The issue the Errors tab opens, as the hub's id.
+    pub(super) issue: Option<String>,
 }
 
-/// Where `target` leads, or `None` for an issue: that needs the errors hub. The security
-/// alerts of a repository are drawn on the Deploys tab, beside its runs.
-pub(super) fn plan(target: &JumpTarget) -> Option<Plan> {
+/// Where `target` leads. The security alerts of a repository are drawn on the Deploys tab,
+/// beside its runs; an issue opens on the Errors tab, in the project of its component.
+pub(super) fn plan(target: &JumpTarget) -> Plan {
     match target {
         JumpTarget::Chart {
             component_id,
             from_ms,
             to_ms,
             ..
-        } => Some(Plan {
+        } => Plan {
             tab: Tab::Metrics,
             range: Some((*from_ms, *to_ms)),
             component: component_id.clone(),
-        }),
+            issue: None,
+        },
         JumpTarget::Log {
             component_id,
             source,
@@ -48,21 +47,32 @@ pub(super) fn plan(target: &JumpTarget) -> Option<Plan> {
                 "provider" => Tab::Deploys,
                 _ => Tab::Logs,
             };
-            Some(Plan {
+            Plan {
                 range: matches!(tab, Tab::Logs | Tab::Access)
                     .then_some((at_ms - LOG_MARGIN_MS, at_ms + LOG_MARGIN_MS)),
                 tab,
                 component: component_id.clone(),
-            })
+                issue: None,
+            }
         }
         JumpTarget::Deploy { component_id, .. } | JumpTarget::Security { component_id, .. } => {
-            Some(Plan {
+            Plan {
                 tab: Tab::Deploys,
                 range: None,
                 component: Some(component_id.clone()),
-            })
+                issue: None,
+            }
         }
-        JumpTarget::Issue { .. } => None,
+        JumpTarget::Issue {
+            component_id,
+            issue,
+            ..
+        } => Plan {
+            tab: Tab::Errors,
+            range: None,
+            component: Some(component_id.clone()),
+            issue: issue.clone(),
+        },
     }
 }
 
@@ -74,7 +84,7 @@ pub(super) fn jump_label(target: &JumpTarget, offset: OffsetFn) -> String {
             stretch_text(*from_ms, *to_ms, offset)
         ),
         JumpTarget::Log { at_ms, .. } => {
-            let tab = plan(target).map_or("Logs", |plan| plan.tab.label());
+            let tab = plan(target).tab.label();
             format!(
                 "Opens the {tab} tab around {}.",
                 moment_text(*at_ms, offset)
@@ -84,7 +94,12 @@ pub(super) fn jump_label(target: &JumpTarget, offset: OffsetFn) -> String {
         JumpTarget::Security { .. } => {
             "Opens the security alerts of the repository on the Deploys tab.".to_string()
         }
-        JumpTarget::Issue { .. } => NEEDS_ERRORS_HUB.to_string(),
+        JumpTarget::Issue { issue: Some(_), .. } => {
+            "Opens the issue on the Errors tab.".to_string()
+        }
+        JumpTarget::Issue { issue: None, .. } => {
+            "Opens the issues of the project on the Errors tab.".to_string()
+        }
     }
 }
 
@@ -129,28 +144,29 @@ mod tests {
     fn a_chart_opens_metrics_with_the_alerts_time_range_and_component() {
         assert_eq!(
             plan(&chart()),
-            Some(Plan {
+            Plan {
                 tab: Tab::Metrics,
                 range: Some((1_800_000_000_000, 1_800_000_900_000)),
                 component: Some("c1".into()),
-            })
+                issue: None,
+            }
         );
         assert!(jump_label(&chart(), &utc).starts_with("Opens the Metrics tab at "));
     }
 
     #[test]
     fn a_log_opens_the_tab_of_its_source_around_the_moment() {
-        let service = plan(&log("service")).unwrap();
+        let service = plan(&log("service"));
         assert_eq!(service.tab, Tab::Logs);
         assert_eq!(
             service.range,
             Some((1_800_000_000_000 - 300_000, 1_800_000_000_000 + 300_000))
         );
-        assert_eq!(plan(&log("access")).unwrap().tab, Tab::Access);
-        let security = plan(&log("security")).unwrap();
+        assert_eq!(plan(&log("access")).tab, Tab::Access);
+        let security = plan(&log("security"));
         assert_eq!(security.tab, Tab::Security);
         assert_eq!(security.range, None, "the Security tab has no time range");
-        assert_eq!(plan(&log("provider")).unwrap().tab, Tab::Deploys);
+        assert_eq!(plan(&log("provider")).tab, Tab::Deploys);
         assert!(jump_label(&log("security"), &utc).starts_with("Opens the Security tab around "));
     }
 
@@ -165,19 +181,28 @@ mod tests {
             app_id: "a1".into(),
             component_id: "c3".into(),
         };
-        assert_eq!(plan(&deploy).unwrap().component, Some("c2".to_string()));
-        assert_eq!(plan(&security).unwrap().tab, Tab::Deploys);
+        assert_eq!(plan(&deploy).component, Some("c2".to_string()));
+        assert_eq!(plan(&security).tab, Tab::Deploys);
     }
 
     #[test]
-    fn an_issue_says_that_it_needs_the_errors_hub() {
-        let issue = JumpTarget::Issue {
+    fn an_issue_opens_the_errors_tab_at_its_project_and_issue() {
+        let issue = |issue: Option<&str>| JumpTarget::Issue {
             app_id: "a1".into(),
             component_id: "c4".into(),
-            issue: None,
+            issue: issue.map(str::to_string),
         };
-        assert_eq!(plan(&issue), None);
-        assert_eq!(jump_label(&issue, &utc), NEEDS_ERRORS_HUB);
+        let one = plan(&issue(Some("17")));
+        assert_eq!(one.tab, Tab::Errors);
+        assert_eq!(one.component.as_deref(), Some("c4"));
+        assert_eq!(one.issue.as_deref(), Some("17"));
+        assert_eq!(one.range, None);
+        assert_eq!(plan(&issue(None)).issue, None);
+        assert_eq!(
+            jump_label(&issue(Some("17")), &utc),
+            "Opens the issue on the Errors tab."
+        );
+        assert!(jump_label(&issue(None), &utc).starts_with("Opens the issues of the project"));
         assert!(no_tab(Tab::Metrics).contains("the Metrics tab"));
     }
 }
