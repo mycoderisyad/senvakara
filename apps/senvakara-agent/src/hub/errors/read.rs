@@ -7,11 +7,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use senvakara_monitor_core::protocol::{
     to_payload, End, EndStatus, ErrorCode, ErrorReply, EventFull, Frame, HubSignal, IssueDetail,
     IssueQuery, IssueSort, IssuesChunk, IssuesQuery, Kind, SignalList, MAX_EVENTS_PER_ISSUE,
-    MAX_ISSUES_PER_LIST,
+    MAX_ISSUES_PER_LIST, MAX_ISSUE_OFFSET, MAX_ISSUE_TEXT,
 };
 use senvakara_monitor_core::rules::Value;
 
 use super::not_found;
+use crate::hub::store::IssueFilter;
 use crate::hub::uptime::store_failed;
 use crate::hub::Hub;
 
@@ -76,7 +77,9 @@ impl Hub {
 }
 
 /// Streams the issues of a project (`hub.issues.list`) as CHUNKs and
-/// returns the END.
+/// returns the END. The query's `offset` skips that many matching issues
+/// before the first one sent, and its `text` keeps the issues whose title
+/// or culprit contains it, ASCII letters compared case-insensitively.
 pub(crate) fn stream_issues(
     hub: &Hub,
     id: u32,
@@ -94,19 +97,35 @@ pub(crate) fn stream_issues(
         let reply = ErrorReply::new(ErrorCode::BadParams, "limit must be at least 1");
         return Ok(reply.to_frame(id));
     }
+    if query.offset > MAX_ISSUE_OFFSET {
+        let message = format!("offset must be at most {MAX_ISSUE_OFFSET}");
+        return Ok(ErrorReply::new(ErrorCode::BadParams, message).to_frame(id));
+    }
+    let text = query.text.as_deref().map(str::trim).unwrap_or_default();
+    if text.len() > MAX_ISSUE_TEXT {
+        let message = format!("text must be at most {MAX_ISSUE_TEXT} bytes");
+        return Ok(ErrorReply::new(ErrorCode::BadParams, message).to_frame(id));
+    }
+    let text = text.to_ascii_lowercase();
+    let filter = IssueFilter {
+        state: query.state,
+        sort: query.sort,
+        text: (!text.is_empty()).then_some(text.as_str()),
+    };
+    let mut offset = query.offset;
     let mut after = None;
     while left > 0 {
         if cancel.load(Ordering::SeqCst) {
             return Ok(End::new(EndStatus::Cancelled, "cancelled").to_frame(id));
         }
         let wanted = left.min(ISSUES_PER_CHUNK);
-        let page = hub.store.lock().unwrap().issues_page(
-            query.project_id,
-            query.state,
-            query.sort,
-            after,
-            wanted,
-        );
+        let page =
+            hub.store
+                .lock()
+                .unwrap()
+                .issues_page(query.project_id, &filter, after, offset, wanted);
+        // Later pages go on from the last issue sent.
+        offset = 0;
         let issues = match page {
             Ok(issues) => issues,
             Err(error) => {
@@ -124,7 +143,11 @@ pub(crate) fn stream_issues(
         });
         left -= issues.len() as u32;
         if !issues.is_empty() {
-            match to_payload(&IssuesChunk { issues }) {
+            let chunk = IssuesChunk {
+                issues,
+                offset: Some(query.offset),
+            };
+            match to_payload(&chunk) {
                 Ok(payload) => send(&Frame::new(Kind::Chunk, id, payload))?,
                 Err(error) => {
                     return Ok(End::new(EndStatus::Failed, error.to_string()).to_frame(id));

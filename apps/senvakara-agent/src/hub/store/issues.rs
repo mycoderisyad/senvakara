@@ -29,6 +29,14 @@ pub(crate) struct NewEvent<'a> {
     pub(crate) received_ms: i64,
 }
 
+/// Which issues of a project a list reads, in which order.
+pub(crate) struct IssueFilter<'a> {
+    pub(crate) state: Option<IssueState>,
+    pub(crate) sort: IssueSort,
+    /// Lowercase text the title or culprit must contain.
+    pub(crate) text: Option<&'a str>,
+}
+
 fn state_word(state: IssueState) -> &'static str {
     match state {
         IssueState::Unresolved => "unresolved",
@@ -229,16 +237,19 @@ impl HubStore {
     }
 
     /// Up to `limit` issues of a project after `after` (the sort key and id
-    /// of the previous page's last issue).
+    /// of the previous page's last issue), skipping `offset` first, and only
+    /// those whose title or culprit contains `text` (already lowercase;
+    /// SQLite's `lower` folds ASCII letters only, so only those match
+    /// without case). The text is a bound parameter, never part of the SQL.
     pub(crate) fn issues_page(
         &self,
         project_id: i64,
-        state: Option<IssueState>,
-        sort: IssueSort,
+        filter: &IssueFilter<'_>,
         after: Option<(i64, i64)>,
+        offset: u32,
         limit: u32,
     ) -> Result<Vec<IssueRow>> {
-        let key = match sort {
+        let key = match filter.sort {
             IssueSort::LastSeen => "last_seen_ms",
             IssueSort::Count => "count",
         };
@@ -247,15 +258,20 @@ impl HubStore {
             "SELECT id, project_id, issue FROM issues
              WHERE project_id = ?1 AND (?2 IS NULL OR state = ?2)
                AND ({key}, id) < (?3, ?4)
-             ORDER BY {key} DESC, id DESC LIMIT ?5"
+               AND (?6 IS NULL
+                    OR instr(lower(json_extract(issue, '$.title')), ?6) > 0
+                    OR instr(lower(json_extract(issue, '$.culprit')), ?6) > 0)
+             ORDER BY {key} DESC, id DESC LIMIT ?5 OFFSET ?7"
         ))?;
         let rows = stmt.query_map(
             params![
                 project_id,
-                state.map(state_word),
+                filter.state.map(state_word),
                 after_key,
                 after_id,
-                limit
+                limit,
+                filter.text,
+                offset
             ],
             issue_row,
         )?;

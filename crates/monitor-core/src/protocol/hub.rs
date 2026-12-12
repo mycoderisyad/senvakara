@@ -12,8 +12,8 @@ mod uptime;
 pub use errors::{
     DsnParts, EventFull, EventQuery, EventSummary, IssueAction, IssueDetail, IssueQuery, IssueRow,
     IssueSort, IssueStateSet, IssuesChunk, IssuesQuery, KeyAdd, KeyRemove, ProjectCreate,
-    ProjectDelete, ProjectList, ProjectRow, MAX_EVENTS_PER_ISSUE, MAX_ISSUES_PER_LIST, MAX_KEYS,
-    MAX_PROJECTS,
+    ProjectDelete, ProjectList, ProjectRow, MAX_EVENTS_PER_ISSUE, MAX_ISSUES_PER_LIST,
+    MAX_ISSUE_OFFSET, MAX_ISSUE_TEXT, MAX_KEYS, MAX_PROJECTS,
 };
 pub use sourcemaps::{
     ReleaseMaps, SourceMapRow, SourceMapsDelete, SourceMapsList, SourceMapsQuery, UploadToken,
@@ -224,6 +224,8 @@ mod tests {
                 state: Some(crate::grouping::IssueState::Resolved),
                 sort: IssueSort::Count,
                 limit: 10,
+                offset: 20,
+                text: Some("TypeError".into()),
             }),
             HubRequest::IssuesSetState(IssueStateSet {
                 auth: auth.clone(),
@@ -306,6 +308,19 @@ mod tests {
         }))
         .unwrap();
         assert!(!status.paused, "an older hub's status reads as running");
+    }
+
+    #[test]
+    fn issue_paging_and_search_are_additive_fields() {
+        let older: IssuesQuery = serde_json::from_value(json!({"project_id": 1})).unwrap();
+        assert_eq!(
+            (older.offset, older.text.as_deref(), older.limit),
+            (0, None, 500)
+        );
+        let sent = serde_json::to_value(&older).unwrap();
+        assert!(sent.get("offset").is_none() && sent.get("text").is_none());
+        let chunk: IssuesChunk = serde_json::from_value(json!({"issues": []})).unwrap();
+        assert_eq!(chunk.offset, None, "an older hub's chunk has no offset");
     }
 
     #[test]

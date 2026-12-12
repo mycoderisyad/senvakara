@@ -3,7 +3,9 @@
 use senvakara_core::ErrorCode;
 use senvakara_monitor_core::envelope::Level;
 use senvakara_monitor_core::grouping::{Issue, IssueState};
-use senvakara_monitor_core::protocol::{EventFull, IssueAction, IssueRow, ReleaseMaps, Role};
+use senvakara_monitor_core::protocol::{
+    EventFull, IssueAction, IssueRow, ReleaseMaps, Role, MAX_ISSUE_OFFSET,
+};
 use serde_json::json;
 
 use super::hub_world;
@@ -96,8 +98,15 @@ async fn a_project_gets_a_component_a_dsn_and_keys_that_rotate() {
 }
 
 #[tokio::test]
-async fn issues_page_by_offset_and_filter_by_text_here() {
+async fn issues_page_and_search_on_the_hub_or_here_for_an_old_hub() {
+    for old in [false, true] {
+        issues_page_by_offset_and_filter_by_text(old).await;
+    }
+}
+
+async fn issues_page_by_offset_and_filter_by_text(old: bool) {
     let w = hub_world(&[Role::HubErrors]);
+    *w.fake.hub.old.lock().unwrap() = old;
     *w.fake.hub.issues.lock().unwrap() = (1..=230)
         .map(|id| {
             let title = if id % 10 == 0 {
@@ -113,7 +122,7 @@ async fn issues_page_by_offset_and_filter_by_text_here() {
         .monitoring_hub_issues(filter(0, 100, None))
         .await
         .unwrap();
-    assert_eq!(first.issues.len(), 100);
+    assert_eq!(first.issues.len(), 100, "old hub: {old}");
     assert!(first.more && !first.capped);
     // Newest first, as the hub sorts.
     assert_eq!(first.issues[0].id, 230);
@@ -136,17 +145,48 @@ async fn issues_page_by_offset_and_filter_by_text_here() {
         .issues
         .iter()
         .all(|i| i.issue.title.starts_with("TypeError")));
+    let second = w
+        .app
+        .monitoring_hub_issues(filter(10, 10, Some("  TYPEERROR ")))
+        .await
+        .unwrap();
+    let ids: Vec<i64> = second.issues.iter().map(|i| i.id).collect();
+    assert_eq!(ids, [130, 120, 110, 100, 90, 80, 70, 60, 50, 40]);
+    assert!(second.more);
+    let by_culprit = w
+        .app
+        .monitoring_hub_issues(filter(0, 5, Some("CHECKOUT.JS")))
+        .await
+        .unwrap();
+    assert_eq!(by_culprit.issues.len(), 5);
     let too_long = "x".repeat(300);
     assert!(w
         .app
         .monitoring_hub_issues(filter(0, 50, Some(&too_long)))
         .await
         .is_err());
+    let too_far = filter(MAX_ISSUE_OFFSET + 1, 50, None);
+    assert!(w.app.monitoring_hub_issues(too_far).await.is_err());
 }
 
 #[tokio::test]
-async fn more_issues_than_the_hub_lists_are_cut_and_said_so() {
+async fn a_hub_that_pages_itself_lists_past_the_old_cap() {
     let w = hub_world(&[Role::HubErrors]);
+    *w.fake.hub.issues.lock().unwrap() = (1..=5_100).map(|id| issue(id, "Boom")).collect();
+    let deep = w
+        .app
+        .monitoring_hub_issues(filter(4_990, 200, Some("boom")))
+        .await
+        .unwrap();
+    assert_eq!(deep.issues.len(), 110);
+    assert!(!deep.capped && !deep.more);
+    assert_eq!(deep.issues[109].id, 1);
+}
+
+#[tokio::test]
+async fn more_issues_than_an_old_hub_lists_are_cut_and_said_so() {
+    let w = hub_world(&[Role::HubErrors]);
+    *w.fake.hub.old.lock().unwrap() = true;
     *w.fake.hub.issues.lock().unwrap() = (1..=5_100).map(|id| issue(id, "Boom")).collect();
     let page = w
         .app

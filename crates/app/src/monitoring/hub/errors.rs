@@ -6,9 +6,10 @@
 //! locator is the hub's project id in decimal; its alerts (error spike,
 //! new issue, regression) are seeded with it.
 //!
-//! The hub streams issues without an offset or a text search: a page is
-//! read by streaming from the first issue and skipping, at most
-//! [`MAX_ISSUES_PER_LIST`] deep, and the text filter runs here.
+//! The hub skips to a page's offset and runs the text search itself, and
+//! says so by echoing the offset on each CHUNK. A hub older than that
+//! streams from the first issue: the page is then read by skipping here,
+//! at most [`MAX_ISSUES_PER_LIST`] deep, and the text filter runs here.
 
 mod projects;
 
@@ -21,7 +22,7 @@ use senvakara_monitor_core::model::ComponentKind;
 use senvakara_monitor_core::protocol::{
     EventFull, EventQuery, EventSummary, HubRequest, IssueAction, IssueDetail, IssueQuery,
     IssueRow, IssueSort, IssueStateSet, IssuesChunk, IssuesQuery, MAX_EVENTS_PER_ISSUE,
-    MAX_ISSUES_PER_LIST,
+    MAX_ISSUES_PER_LIST, MAX_ISSUE_OFFSET, MAX_ISSUE_TEXT,
 };
 use senvakara_storage::{ComponentRecord, Db};
 use serde::{Deserialize, Serialize};
@@ -36,8 +37,6 @@ use crate::App;
 pub const MAX_ISSUE_PAGE: u32 = 200;
 /// Most characters of a project name.
 const MAX_PROJECT_NAME: usize = 100;
-/// Most bytes of the text filter.
-const MAX_FILTER_LEN: usize = 200;
 
 /// One project with what the desktop knows of it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -70,10 +69,12 @@ pub struct IssueFilter {
     pub state: Option<IssueState>,
     #[serde(default)]
     pub sort: IssueSort,
-    /// Only issues whose title or culprit contains it, case ignored.
+    /// Only issues whose title or culprit contains it, case ignored (by
+    /// the hub for ASCII letters only); at most [`MAX_ISSUE_TEXT`] bytes.
     #[serde(default)]
     pub text: Option<String>,
-    /// Issues to skip (a multiple of `limit` for page n).
+    /// Issues to skip (a multiple of `limit` for page n), at most
+    /// [`MAX_ISSUE_OFFSET`].
     #[serde(default)]
     pub offset: u32,
     /// 1 to [`MAX_ISSUE_PAGE`].
@@ -92,8 +93,8 @@ pub struct IssuePage {
     pub offset: u32,
     /// Another page follows.
     pub more: bool,
-    /// The hub's list ended at its cap of 5,000 issues: older ones cannot
-    /// be paged to (narrow the filter).
+    /// A hub older than paging on the hub ended its list at its cap of
+    /// 5,000 issues: older ones cannot be paged to (narrow the filter).
     pub capped: bool,
 }
 
@@ -177,17 +178,23 @@ impl App {
         filter: IssueFilter,
     ) -> CmdResult<IssuePage> {
         let limit = filter.limit.clamp(1, MAX_ISSUE_PAGE);
-        let text = filter
+        let sent = filter
             .text
             .as_deref()
             .map(str::trim)
             .filter(|t| !t.is_empty())
-            .map(str::to_lowercase);
-        if text.as_ref().is_some_and(|t| t.len() > MAX_FILTER_LEN) {
+            .map(str::to_owned);
+        if sent.as_ref().is_some_and(|t| t.len() > MAX_ISSUE_TEXT) {
             return Err(invalid("The search text is too long"));
         }
         let offset = filter.offset;
+        if offset > MAX_ISSUE_OFFSET {
+            return Err(invalid("That page is too far into the list"));
+        }
+        let text = sent.as_deref().map(str::to_lowercase);
         let wanted = offset as usize + limit as usize;
+        // Enough for a hub that streams from the first issue; one that
+        // pages itself is cut after `limit + 1`.
         let hub_limit = if text.is_some() {
             MAX_ISSUES_PER_LIST
         } else {
@@ -201,7 +208,12 @@ impl App {
                 state: filter.state,
                 sort: filter.sort,
                 limit: hub_limit,
+                offset,
+                text: sent,
             };
+            // Whether the hub skipped and searched itself, from its first
+            // CHUNK.
+            let mut paged_by_hub = None;
             let mut seen = 0usize;
             let mut matched: Vec<IssueRow> = Vec::new();
             let mut more = false;
@@ -210,9 +222,18 @@ impl App {
                 HubRequest::IssuesList(query),
                 Need::Errors,
                 |chunk: IssuesChunk| {
+                    let by_hub = *paged_by_hub.get_or_insert(chunk.offset.is_some());
                     for mut row in chunk.issues {
                         seen += 1;
                         tidy_issue(&mut row);
+                        if by_hub {
+                            if matched.len() == limit as usize {
+                                more = true;
+                                return false;
+                            }
+                            matched.push(row);
+                            continue;
+                        }
                         let hit = text.as_ref().is_none_or(|t| {
                             row.issue.title.to_lowercase().contains(t)
                                 || row.issue.culprit.to_lowercase().contains(t)
@@ -232,9 +253,11 @@ impl App {
                 },
             )
             .await?;
-            let capped = !more && seen >= MAX_ISSUES_PER_LIST as usize;
+            let by_hub = paged_by_hub == Some(true);
+            let capped = !by_hub && !more && seen >= MAX_ISSUES_PER_LIST as usize;
+            let skip = if by_hub { 0 } else { offset as usize };
             Ok(IssuePage {
-                issues: matched.into_iter().skip(offset as usize).collect(),
+                issues: matched.into_iter().skip(skip).collect(),
                 offset,
                 more,
                 capped,

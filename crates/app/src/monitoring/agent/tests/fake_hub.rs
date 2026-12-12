@@ -33,8 +33,8 @@ pub(crate) struct FakeHub {
     pub event: Mutex<Option<EventFull>>,
     pub maps: Mutex<Vec<ReleaseMaps>>,
     pub has_token: Mutex<bool>,
-    /// Answers as a hub older than the check's `paused` flag: it drops
-    /// what it does not know.
+    /// Answers as a hub older than the check's `paused` flag and than
+    /// issue paging and search: it drops what it does not know.
     pub old: Mutex<bool>,
 }
 
@@ -268,11 +268,22 @@ impl FakeHub {
                     }
                     IssueSort::Count => issues.sort_by_key(|i| std::cmp::Reverse(i.issue.count)),
                 }
+                let old = *self.old.lock().unwrap();
+                if !old {
+                    let text = query.text.as_deref().unwrap_or_default().trim();
+                    let text = text.to_ascii_lowercase();
+                    issues.retain(|i| {
+                        i.issue.title.to_ascii_lowercase().contains(&text)
+                            || i.issue.culprit.to_ascii_lowercase().contains(&text)
+                    });
+                    issues.drain(..issues.len().min(query.offset as usize));
+                }
                 issues.truncate(query.limit as usize);
                 let chunks: Vec<IssuesChunk> = issues
                     .chunks(200)
                     .map(|run| IssuesChunk {
                         issues: run.to_vec(),
+                        offset: (!old).then_some(query.offset),
                     })
                     .collect();
                 stream(id, chunks)

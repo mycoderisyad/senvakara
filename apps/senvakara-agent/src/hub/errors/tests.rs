@@ -6,6 +6,7 @@ use senvakara_monitor_core::protocol::{
     from_payload, DsnParts, End, EndStatus, ErrorCode, EventFull, HubRequest, IssueAction,
     IssueDetail, IssueQuery, IssueRow, IssueSort, IssueStateSet, IssuesChunk, IssuesQuery, KeyAdd,
     KeyRemove, Kind, ProjectCreate, ProjectDelete, ProjectList, SignalList, WriteAuth,
+    MAX_ISSUE_OFFSET, MAX_ISSUE_TEXT,
 };
 use senvakara_monitor_core::rules::Value;
 use serde_json::json;
@@ -61,7 +62,16 @@ fn issues(test: &TestHub, state: Option<IssueState>, sort: IssueSort) -> Vec<Iss
         state,
         sort,
         limit: 1_000,
+        offset: 0,
+        text: None,
     };
+    listed(test, query)
+}
+
+/// The issues `hub.issues.list` streams for `query`; every CHUNK echoes
+/// the query's offset.
+fn listed(test: &TestHub, query: IssuesQuery) -> Vec<IssueRow> {
+    let offset = query.offset;
     let frames = ask(&test.hub, HubRequest::IssuesList(query));
     let (last, chunks) = frames.split_last().unwrap();
     assert_eq!(
@@ -72,9 +82,15 @@ fn issues(test: &TestHub, state: Option<IssueState>, sort: IssueSort) -> Vec<Iss
         .iter()
         .flat_map(|frame| {
             assert_eq!(frame.kind, Kind::Chunk);
-            from_payload::<IssuesChunk>(&frame.payload).unwrap().issues
+            let chunk = from_payload::<IssuesChunk>(&frame.payload).unwrap();
+            assert_eq!(chunk.offset, Some(offset));
+            chunk.issues
         })
         .collect()
+}
+
+fn titles(rows: &[IssueRow]) -> Vec<&str> {
+    rows.iter().map(|row| row.issue.title.as_str()).collect()
 }
 
 fn set_state(test: &TestHub, issue_id: i64, action: IssueAction) -> IssueRow {
@@ -270,6 +286,106 @@ fn a_project_over_its_quota_loses_its_oldest_events_but_no_issue() {
         .query_row("SELECT SUM(size) FROM events", [], |row| row.get(0))
         .unwrap();
     assert!(used <= 40 * 1024, "{used}");
+}
+
+#[test]
+fn issues_are_paged_by_offset_across_chunks() {
+    let test = hub();
+    project(&test);
+    for n in 0..210 {
+        let raised = json!({"exception": {"values": [{"type": format!("E{n}"), "value": "x"}]}});
+        test.hub.ingest(event("x", raised));
+        test.clock.advance(1_000);
+    }
+    let page = |offset, limit| {
+        let query = IssuesQuery {
+            project_id: 1,
+            state: None,
+            sort: IssueSort::LastSeen,
+            limit,
+            offset,
+            text: None,
+        };
+        listed(&test, query)
+    };
+    assert_eq!(titles(&page(2, 2)), ["E207: x", "E206: x"]);
+    let rest = page(5, 1_000);
+    assert_eq!(
+        rest.len(),
+        205,
+        "the offset skips only before the first chunk"
+    );
+    let expected: Vec<String> = (0..205).rev().map(|n| format!("E{n}: x")).collect();
+    assert_eq!(titles(&rest), expected);
+    assert!(page(210, 10).is_empty());
+}
+
+#[test]
+fn issues_are_searched_in_title_and_culprit_without_case_or_sql_wildcards() {
+    let test = hub();
+    project(&test);
+    test.hub.ingest(event("'sku-1'", json!({})));
+    test.hub.ingest(event(
+        "x",
+        json!({"transaction": "Checkout_Page",
+               "exception": {"values": [{"type": "TypeError", "value": "100% off"}]}}),
+    ));
+    test.hub.ingest(event(
+        "x",
+        json!({"exception": {"values": [{"type": "ValueError", "value": "1000 off"}]}}),
+    ));
+    let search = |text: &str| {
+        let query = IssuesQuery {
+            project_id: 1,
+            state: None,
+            sort: IssueSort::LastSeen,
+            limit: 100,
+            offset: 0,
+            text: Some(text.into()),
+        };
+        let mut found: Vec<String> = titles(&listed(&test, query))
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        found.sort();
+        found
+    };
+    assert_eq!(search("keyERROR"), ["KeyError: 'sku-1'"]);
+    assert_eq!(search(" CART.PY "), ["KeyError: 'sku-1'"], "the culprit");
+    assert_eq!(search("checkout_page"), ["TypeError: 100% off"]);
+    assert_eq!(search("100%"), ["TypeError: 100% off"], "% is literal");
+    assert_eq!(search("t_page"), ["TypeError: 100% off"], "_ is literal");
+    assert_eq!(
+        search(": 'sku"),
+        ["KeyError: 'sku-1'"],
+        "a quote is literal"
+    );
+    assert_eq!(search("   ").len(), 3, "blank text filters nothing");
+    assert!(search("nothing like it").is_empty());
+}
+
+#[test]
+fn a_too_long_search_or_too_far_offset_is_refused() {
+    let test = hub();
+    project(&test);
+    let query = |offset, text: String| IssuesQuery {
+        project_id: 1,
+        state: None,
+        sort: IssueSort::LastSeen,
+        limit: 10,
+        offset,
+        text: Some(text),
+    };
+    let long = "a".repeat(MAX_ISSUE_TEXT + 1);
+    let request = HubRequest::IssuesList(query(0, long));
+    assert_eq!(refused(&test.hub, request), ErrorCode::BadParams);
+    let request = HubRequest::IssuesList(query(MAX_ISSUE_OFFSET + 1, String::new()));
+    assert_eq!(refused(&test.hub, request), ErrorCode::BadParams);
+    let padded = format!("  {}  ", "a".repeat(MAX_ISSUE_TEXT));
+    assert!(
+        listed(&test, query(MAX_ISSUE_OFFSET, padded)).is_empty(),
+        "the limits themselves are allowed and spaces around the text do not count"
+    );
 }
 
 #[test]
