@@ -487,3 +487,15 @@ async fn forgetting_the_agent_drops_the_secret_and_the_record() {
     drop(db);
     assert!(delegated(&w.app).is_empty());
 }
+
+#[tokio::test]
+async fn deleting_the_host_forgets_its_agent_secret() {
+    let w = world();
+    sync_host(&w.app, &w.host, true).await.unwrap();
+    w.app.host_delete(w.host.clone()).await.unwrap();
+    assert!(secret::saved(w.vault.as_ref(), &w.host).unwrap().is_none());
+    let db = w.app.state.db.lock().unwrap();
+    assert!(db.agent_record(&w.host).unwrap().is_none());
+    drop(db);
+    assert!(delegated(&w.app).is_empty());
+}
