@@ -520,6 +520,7 @@ export component ErrorsPanel inherits VerticalLayout {
         Select {
             width: Theme.monitoring-list-width;
             label: "Error project";
+            placeholder: "Choose a project";
             model: MonErrors.projects;
             index: MonErrors.project;
             enabled: !MonErrors.reading;

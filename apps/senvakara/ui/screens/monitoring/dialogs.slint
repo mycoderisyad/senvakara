@@ -105,6 +105,7 @@ export component MonScanDialog inherits DialogFrame {
 
         Select {
             label: "Host to scan";
+            placeholder: "Choose a host";
             model: Monitoring.scan-hosts;
             index: Monitoring.scan-host;
             enabled: Monitoring.scan-state != "busy";

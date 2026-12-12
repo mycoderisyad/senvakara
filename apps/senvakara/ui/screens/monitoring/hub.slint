@@ -47,6 +47,7 @@ component HubCard inherits Card {
         Select {
             width: Theme.monitoring-list-width;
             label: "Hub host";
+            placeholder: "Choose a host";
             model: MonHub.hosts;
             index: MonHub.host;
             enabled: !MonHub.running;
@@ -200,6 +201,8 @@ export component HubPage inherits ScrollView {
         spacing: Theme.space-4;
 
         Text {
+            height: Theme.row;
+            vertical-alignment: center;
             text: "Hub";
             color: Theme.text;
             font-size: Theme.text-title;
