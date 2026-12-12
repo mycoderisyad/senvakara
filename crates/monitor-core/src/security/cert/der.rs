@@ -10,7 +10,7 @@
 
 /// Unix seconds of the certificate's `notAfter`, or `None` when `der` is
 /// not a certificate this walk understands.
-pub(crate) fn not_after(der: &[u8]) -> Option<i64> {
+pub fn cert_not_after(der: &[u8]) -> Option<i64> {
     let (certificate, _) = element(der, SEQUENCE)?;
     let (tbs, _) = element(certificate, SEQUENCE)?;
     let mut rest = tbs;
@@ -115,7 +115,7 @@ fn number(digits: &[u8]) -> Option<i64> {
 
 /// Days from 1970-01-01 to a date of the proleptic Gregorian calendar
 /// (H. Hinnant's `days_from_civil`).
-pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
     let era = year.div_euclid(400);
     let year_of_era = year - era * 400;
@@ -125,8 +125,8 @@ pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + day_of_era - 719_468
 }
 
-/// `YYYY-MM-DD` of Unix seconds (the inverse of [`days_from_civil`]).
-pub(crate) fn date(unix_secs: i64) -> String {
+/// `YYYY-MM-DD` of Unix seconds in UTC (the inverse of `days_from_civil`).
+pub fn utc_date(unix_secs: i64) -> String {
     let days = unix_secs.div_euclid(86_400) + 719_468;
     let era = days.div_euclid(146_097);
     let day_of_era = days - era * 146_097;
@@ -185,13 +185,13 @@ mod tests {
                 b'0', b'Z',
             ],
         );
-        assert_eq!(not_after(&utc), Some(1_907_755_200));
-        assert_eq!(date(1_907_755_200), "2030-06-15");
+        assert_eq!(cert_not_after(&utc), Some(1_907_755_200));
+        assert_eq!(utc_date(1_907_755_200), "2030-06-15");
         let mut generalized = vec![GENERALIZED_TIME, 15];
         generalized.extend_from_slice(b"20991231235959Z");
         let cert = skeleton(false, &generalized);
-        let at = not_after(&cert).unwrap();
-        assert_eq!(date(at), "2099-12-31");
+        let at = cert_not_after(&cert).unwrap();
+        assert_eq!(utc_date(at), "2099-12-31");
         assert_eq!(at % 86_400, 86_399);
         let old = skeleton(
             true,
@@ -200,7 +200,10 @@ mod tests {
                 b'0', b'Z',
             ],
         );
-        assert_eq!(not_after(&old).map(date).as_deref(), Some("1999-01-01"));
+        assert_eq!(
+            cert_not_after(&old).map(utc_date).as_deref(),
+            Some("1999-01-01")
+        );
     }
 
     #[test]
@@ -209,14 +212,14 @@ mod tests {
         generalized.extend_from_slice(b"20991231235959Z");
         let cert = skeleton(true, &generalized);
         for end in 0..cert.len() {
-            assert_eq!(not_after(&cert[..end]), None, "cut at {end}");
+            assert_eq!(cert_not_after(&cert[..end]), None, "cut at {end}");
         }
         let mut bad_month = vec![GENERALIZED_TIME, 15];
         bad_month.extend_from_slice(b"20991331235959Z");
-        assert_eq!(not_after(&skeleton(true, &bad_month)), None);
-        assert_eq!(not_after(&[0x30, 0x84, 0xff, 0xff, 0xff, 0xff]), None);
-        assert_eq!(not_after(&[0x30, 0x85, 1, 1, 1, 1, 1]), None);
-        assert_eq!(not_after(b""), None);
+        assert_eq!(cert_not_after(&skeleton(true, &bad_month)), None);
+        assert_eq!(cert_not_after(&[0x30, 0x84, 0xff, 0xff, 0xff, 0xff]), None);
+        assert_eq!(cert_not_after(&[0x30, 0x85, 1, 1, 1, 1, 1]), None);
+        assert_eq!(cert_not_after(b""), None);
     }
 
     #[test]
@@ -224,7 +227,7 @@ mod tests {
         assert_eq!(days_from_civil(1970, 1, 1), 0);
         assert_eq!(days_from_civil(2000, 3, 1), 11_017);
         for days in [-1, 0, 59, 10_957, 11_016, 20_000, 47_482] {
-            let text = date(days * 86_400);
+            let text = utc_date(days * 86_400);
             let parts: Vec<i64> = text.split('-').map(|p| p.parse().unwrap()).collect();
             assert_eq!(
                 days_from_civil(parts[0], parts[1], parts[2]),

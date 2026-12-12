@@ -159,7 +159,7 @@ fn tlv(tag: u8, body: &[u8]) -> Vec<u8> {
 
 /// UTCTime before 2050, GeneralizedTime from then on (RFC 5280).
 fn time(unix_secs: i64) -> Vec<u8> {
-    let date = super::checks::der::date(unix_secs).replace('-', "");
+    let date = senvakara_monitor_core::security::utc_date(unix_secs).replace('-', "");
     let of_day = unix_secs.rem_euclid(86_400);
     let clock = format!(
         "{:02}{:02}{:02}",

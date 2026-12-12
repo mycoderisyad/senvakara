@@ -70,7 +70,7 @@ jobs:
             ids=$(printf '%s\n' "$changed" | awk -F/ '
               /^crates\/workflow\/modules\/[^\/]+\/[^\/]+\// { print $4 "." $5 }
               /^tools\/module-test\/cases\/[^\/]+\/[^\/]+\.json$/ { sub(/\.json$/, "", $5); print $4 "." $5 }
-              /^(apps\/senvakara-agent|crates\/monitor-core)\// { print "monitoring.agent" }' \
+              /^(apps\/senvakara-agent|crates\/monitor-core)\// { print "monitoring.agent"; print "monitoring.hub" }' \
               | sort -u | tr '\n' ' ')
             echo "run=true" >>"$GITHUB_OUTPUT"
             echo "modules=$ids" >>"$GITHUB_OUTPUT"
@@ -78,11 +78,11 @@ jobs:
             echo "run=false" >>"$GITHUB_OUTPUT"
           fi
 
-  # The Linux agent for the monitoring.agent case, built as release.yml builds it
+  # The Linux agent for the monitoring.agent and monitoring.hub cases, built as release.yml builds it
   # (x86_64 only: the runners and the test containers are x86_64).
   agent:
     needs: lint
-    if: needs.lint.outputs.run == 'true' && (needs.lint.outputs.modules == '' || contains(needs.lint.outputs.modules, 'monitoring.agent'))
+    if: needs.lint.outputs.run == 'true' && (needs.lint.outputs.modules == '' || contains(needs.lint.outputs.modules, 'monitoring.agent') || contains(needs.lint.outputs.modules, 'monitoring.hub'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -120,8 +120,8 @@ jobs:
 
   containers:
     needs: [lint, agent]
-    # Runs when the agent job is skipped (no monitoring.agent in scope) or failed:
-    # then the monitoring.agent case is skipped, and the agent job shows the failure.
+    # Runs when the agent job is skipped (no monitoring.agent or monitoring.hub in scope) or
+    # failed: then their cases are skipped, and the agent job shows the failure.
     if: ${{ !cancelled() && needs.lint.result == 'success' && needs.lint.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     # The whole catalog on one system takes about an hour (README "Cost").
@@ -158,7 +158,7 @@ jobs:
         with:
           name: module-test-agent
           path: target/agent-dist
-      - name: Name the agent for the monitoring.agent case
+      - name: Name the agent for the monitoring.agent and monitoring.hub cases
         if: needs.agent.result == 'success'
         run: echo "MODULE_TEST_AGENT_BIN=$PWD/target/agent-dist/senvakara-agent-x86_64-linux-musl" >>"$GITHUB_ENV"
       - name: Emit the scripts the app would upload

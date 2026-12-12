@@ -171,6 +171,9 @@ pub(crate) fn evaluate_round(db: &Db, round: &Round) -> CmdResult<Vec<Fired>> {
     }
     let mut fired = Vec::new();
     for row in db.list_rules(None).map_err(|e| db_err("monitoring", e))? {
+        if round.skip.contains(&row.id) {
+            continue;
+        }
         let Ok(rule) = parse(&row) else { continue };
         let Some(subject) = row.component_id.clone().or(row.host_id.clone()) else {
             continue;
@@ -205,12 +208,140 @@ pub(crate) fn evaluate_round(db: &Db, round: &Round) -> CmdResult<Vec<Fired>> {
     Ok(fired)
 }
 
-/// The name of a component or host for a notification.
+/// The name of a component or host for a notification; an agent's subject
+/// other than the host itself (`<host id>/disk:sda1`) reads as the host's
+/// name and that subject.
 fn subject_name(db: &Db, subject: &str) -> String {
+    if let Some((host, inner)) = subject.split_once('/') {
+        if let Ok(h) = db.get_host(host) {
+            return format!("{} {inner}", h.display_name);
+        }
+    }
     db.get_component(subject)
         .map(|c| c.name)
         .or_else(|_| db.get_host(subject).map(|h| h.display_name))
         .unwrap_or_else(|_| subject.to_string())
+}
+
+/// The notices of `fired`.
+fn notices_of(db: &Db, fired: &[Fired]) -> Vec<AlertNotice> {
+    let mut notices = Vec::new();
+    for f in fired {
+        let Some(kind) = notice_kind(&f.transition) else {
+            continue;
+        };
+        let app_name = db
+            .get_app(&f.app_id)
+            .map(|a| a.name)
+            .unwrap_or_else(|_| f.app_id.clone());
+        notices.push(AlertNotice {
+            app_id: f.app_id.clone(),
+            app: app_name,
+            rule: f.rule.name.clone(),
+            severity: f.transition.severity,
+            subject: subject_name(db, &f.subject),
+            kind,
+            at_ms: f.transition.at_ms,
+            target: f.target.clone(),
+        });
+    }
+    notices
+}
+
+/// Tells the UI and the notifier about `fired`.
+fn announce(app: &App, fired: &[Fired], notices: &[AlertNotice], generic: bool, catch_up: bool) {
+    let state = &app.monitor.service.alerts;
+    if !fired.is_empty() {
+        state.started.store(true, Ordering::SeqCst);
+    }
+    let events = state.events.lock().unwrap().clone();
+    if let Some(sink) = events {
+        let mut alive = true;
+        for f in fired {
+            alive = alive
+                && sink(AlertEvent {
+                    app_id: f.app_id.clone(),
+                    entry_id: f.entry_id.clone(),
+                    rule_id: f.rule.id.to_string(),
+                    rule_name: f.rule.name.clone(),
+                    subject: f.subject.clone(),
+                    kind: f.transition.kind,
+                    severity: f.transition.severity,
+                    at_ms: f.transition.at_ms,
+                });
+        }
+        if !alive {
+            state.events.lock().unwrap().take();
+        }
+    }
+    let notifier = state.notifier.lock().unwrap().clone();
+    if let Some(sink) = notifier {
+        for notification in notifications(notices, generic, catch_up) {
+            if !sink(notification) {
+                state.notifier.lock().unwrap().take();
+                break;
+            }
+        }
+    }
+}
+
+/// The desktop subject of an agent's subject on `host_id`: the component
+/// of a component rule, the host for `host`, else `<host id>/<subject>`.
+fn desktop_subject(row: &RuleRow, host_id: &str, agent: &str) -> String {
+    match &row.component_id {
+        Some(component) => component.clone(),
+        None if agent == "host" => host_id.to_string(),
+        None => format!("{host_id}/{agent}"),
+    }
+}
+
+/// Folds transitions an agent on `host_id` recorded into the inbox, and
+/// tells the UI and the notifier like a round does. A transition of a rule
+/// the desktop no longer has is dropped. Blocking.
+pub(crate) fn fold_agent(
+    app: &App,
+    host_id: &str,
+    transitions: Vec<Transition>,
+    catch_up: bool,
+) -> CmdResult<usize> {
+    if transitions.is_empty() {
+        return Ok(0);
+    }
+    let state = &app.monitor.service.alerts;
+    let _one = state.round.lock().unwrap();
+    let (fired, notices, generic) = {
+        let db = app.state.db.lock().unwrap();
+        let rows: HashMap<String, RuleRow> = db
+            .list_rules(None)
+            .map_err(|e| db_err("monitoring", e))?
+            .into_iter()
+            .map(|r| (r.id.clone(), r))
+            .collect();
+        let mut fired = Vec::new();
+        for mut transition in transitions {
+            let Some(row) = rows.get(transition.rule.as_str()) else {
+                continue;
+            };
+            let Ok(rule) = parse(row) else { continue };
+            let subject = desktop_subject(row, host_id, transition.subject.as_str());
+            transition.subject = SubjectId::new(&subject);
+            let (entry_id, jump) = fold(&db, row, &rule, &transition, None)?;
+            fired.push(Fired {
+                app_id: row.app_id.clone(),
+                entry_id,
+                rule,
+                subject,
+                transition,
+                target: jump,
+            });
+        }
+        let notices = notices_of(&db, &fired);
+        let generic = db.alert_settings().map(|s| s.generic_text).unwrap_or(false);
+        (fired, notices, generic)
+    };
+    let catch_up = catch_up || !state.started.load(Ordering::SeqCst);
+    announce(app, &fired, &notices, generic, catch_up);
+    Ok(fired.len())
 }
 
 /// Runs one round and tells the UI and the notifier. Blocking.
@@ -233,62 +364,12 @@ fn try_process(app: &App, round: Round) -> CmdResult<()> {
             let _ = db.prune_inbox(round.now_ms - KEEP_CLOSED_MS);
         }
         let fired = evaluate_round(&db, &round)?;
-        let mut notices = Vec::new();
-        for f in &fired {
-            let Some(kind) = notice_kind(&f.transition) else {
-                continue;
-            };
-            let app_name = db
-                .get_app(&f.app_id)
-                .map(|a| a.name)
-                .unwrap_or_else(|_| f.app_id.clone());
-            notices.push(AlertNotice {
-                app_id: f.app_id.clone(),
-                app: app_name,
-                rule: f.rule.name.clone(),
-                severity: f.transition.severity,
-                subject: subject_name(&db, &f.subject),
-                kind,
-                at_ms: f.transition.at_ms,
-                target: f.target.clone(),
-            });
-        }
+        let notices = notices_of(&db, &fired);
         let generic = db.alert_settings().map(|s| s.generic_text).unwrap_or(false);
         (fired, notices, generic)
     };
     let catch_up = !state.started.load(Ordering::SeqCst) || round.reconnected;
-    if !fired.is_empty() {
-        state.started.store(true, Ordering::SeqCst);
-    }
-    let events = state.events.lock().unwrap().clone();
-    if let Some(sink) = events {
-        let mut alive = true;
-        for f in &fired {
-            alive = alive
-                && sink(AlertEvent {
-                    app_id: f.app_id.clone(),
-                    entry_id: f.entry_id.clone(),
-                    rule_id: f.rule.id.to_string(),
-                    rule_name: f.rule.name.clone(),
-                    subject: f.subject.clone(),
-                    kind: f.transition.kind,
-                    severity: f.transition.severity,
-                    at_ms: f.transition.at_ms,
-                });
-        }
-        if !alive {
-            state.events.lock().unwrap().take();
-        }
-    }
-    let notifier = state.notifier.lock().unwrap().clone();
-    if let Some(sink) = notifier {
-        for notification in notifications(&notices, generic, catch_up) {
-            if !sink(notification) {
-                state.notifier.lock().unwrap().take();
-                break;
-            }
-        }
-    }
+    announce(app, &fired, &notices, generic, catch_up);
     Ok(())
 }
 
@@ -312,6 +393,7 @@ pub(crate) fn observe_live(app: &App, event: &LiveEvent) {
         }
     }
     let mut round = Round::new(now_ms());
+    round.skip = crate::monitoring::agent::delegated(app);
     from_live(event, &kinds, &on_host, &mut round);
     {
         let mut down = app.monitor.service.alerts.down.lock().unwrap();
@@ -373,11 +455,15 @@ pub(crate) fn poll_providers(app: &App, only: Option<&HashSet<String>>) {
 }
 
 /// The observer the scheduler calls for every host outcome: the engine's
-/// work goes to the blocking pool, so the scheduler never waits for it.
+/// work goes to the blocking pool, so the scheduler never waits for it. A
+/// host read also lets its agent, if any, catch up (rate limited).
 pub(crate) fn observer(app: &Arc<App>) -> Sink<LiveEvent> {
     let weak = Arc::downgrade(app);
     Arc::new(move |event: LiveEvent| {
         if let Some(app) = weak.upgrade() {
+            if let LiveEvent::Read { host_id, .. } = &event {
+                crate::monitoring::agent::sync_soon(&app, host_id);
+            }
             let rt = app.rt.clone();
             rt.spawn_blocking(move || observe_live(&app, &event));
         }

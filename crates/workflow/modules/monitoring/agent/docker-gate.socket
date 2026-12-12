@@ -1,6 +1,8 @@
 # Installed by Senvakara (monitoring.agent) as senvakara-docker-gate.socket. Change it there.
 # The agent's group reaches the read-only Docker gate here; each connection starts one
 # senvakara-docker-gate@.service, which forwards only the allowed GET requests to Docker.
+# 48 connections: one log stream per container source (at most 32), the event stream, the
+# container list and log searches.
 [Unit]
 Description=Senvakara read-only Docker gate
 
@@ -11,7 +13,7 @@ SocketGroup=senvakara-agent
 SocketMode=0660
 DirectoryMode=0755
 Accept=yes
-MaxConnections=32
+MaxConnections=48
 RemoveOnStop=yes
 
 [Install]

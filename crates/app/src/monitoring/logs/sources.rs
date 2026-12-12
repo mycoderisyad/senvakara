@@ -129,6 +129,8 @@ pub(super) fn wanted(
         }
         .map_err(|e| db_err("monitoring", e))?
     };
+    // The stored files come after the passed ones; an access log is a log.
+    let named = &super::named::with_stored(app, &[super::named::LOG, super::named::ACCESS], named);
     let mut hosts: BTreeMap<String, Vec<Item>> = BTreeMap::new();
     let mut app_names: BTreeMap<String, String> = BTreeMap::new();
     for component in &components {

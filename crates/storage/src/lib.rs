@@ -4,6 +4,7 @@
 //! Migrations are versioned with `PRAGMA user_version` and applied in a
 //! transaction (docs/DATABASE.md §5).
 
+mod agents;
 mod alerts;
 mod apps;
 mod connections;
@@ -14,6 +15,7 @@ mod graphs;
 mod history;
 mod hosts;
 mod keychain;
+mod named_files;
 mod outputs;
 mod posture;
 mod recipes;
@@ -22,6 +24,7 @@ mod runs;
 mod workflows;
 mod workspaces;
 
+pub use agents::{AgentRecord, MAX_AGENT_VERSION_LEN};
 pub use alerts::{
     AlertSettingsRow, InboxRow, InboxSave, RuleRow, RuleSave, RuleSeed, RuleStateRow,
     DEFAULT_BACKGROUND_SECS, MAX_INBOX_EVENTS, MAX_RULE_JSON_LEN, MIN_BACKGROUND_SECS,
@@ -45,6 +48,7 @@ pub use hosts::{
     MAX_VPN_ENDPOINTS,
 };
 pub use keychain::{KeyKind, KeyRecord, KeyUpsert, MAX_KEY_LABEL_LEN};
+pub use named_files::{NamedFileRecord, MAX_NAMED_FILES, MAX_NAMED_PATH_LEN, NAMED_FILE_KINDS};
 pub use outputs::{StepOutput, MAX_OUTPUT_KEY_LEN, MAX_OUTPUT_VALUE_LEN};
 pub use posture::{PostureRecord, MAX_POSTURE_JSON_LEN};
 pub use recipes::{RecipePermissions, RecipeRecord, RecipeSave, RecipeStep};
@@ -70,6 +74,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0012_provider_connections.sql"),
     include_str!("../migrations/0013_alert_rules.sql"),
     include_str!("../migrations/0014_alert_inbox.sql"),
+    include_str!("../migrations/0015_monitor_agents.sql"),
+    include_str!("../migrations/0016_monitor_named_files.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]

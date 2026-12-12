@@ -18,6 +18,7 @@
 //! | `sources.get`  | none                 | RESPONSE [`SourcesGetAnswer`] |
 //! | `logs.search`  | [`LogsSearchParams`] | CHUNK [`LogsChunk`]s, END     |
 //! | `logs.recent`  | [`LogsRecentParams`] | RESPONSE [`LogsRecent`]       |
+//! | `containers.list` | none              | RESPONSE [`super::ContainersAnswer`] |
 //!
 //! `rules.put`, `alerts.ack`, `alerts.mute` and `sources.put` are writes:
 //! their params carry the per-host secret (`auth`).
@@ -51,6 +52,8 @@ pub enum Request {
     SourcesGet,
     LogsSearch(LogsSearchParams),
     LogsRecent(LogsRecentParams),
+    /// The containers seen through the Docker gate (MON-IMPL-47).
+    ContainersList,
     /// A `hub.*` method (`docs/API.md` §13).
     Hub(super::HubRequest),
 }
@@ -98,6 +101,7 @@ impl Request {
             Request::SourcesGet => "sources.get",
             Request::LogsSearch(_) => "logs.search",
             Request::LogsRecent(_) => "logs.recent",
+            Request::ContainersList => "containers.list",
             Request::Hub(request) => request.method(),
         }
     }
@@ -105,9 +109,11 @@ impl Request {
     /// The request as a REQUEST payload.
     pub fn to_json(&self) -> Vec<u8> {
         let params = match self {
-            Request::AgentInfo | Request::SeriesList | Request::RulesGet | Request::SourcesGet => {
-                json!({})
-            }
+            Request::AgentInfo
+            | Request::SeriesList
+            | Request::RulesGet
+            | Request::SourcesGet
+            | Request::ContainersList => json!({}),
             Request::SeriesRead(params) => json!(params),
             Request::EventsSince(params) => json!(params),
             Request::RulesPut(params) => json!(params),
@@ -151,6 +157,7 @@ impl Request {
             "sources.get" => Ok(Request::SourcesGet),
             "logs.search" => typed_params("logs.search", params).map(Request::LogsSearch),
             "logs.recent" => typed_params("logs.recent", params).map(Request::LogsRecent),
+            "containers.list" => Ok(Request::ContainersList),
             hub if hub.starts_with("hub.") => {
                 super::HubRequest::parse(hub, params).map(Request::Hub)
             }
@@ -399,6 +406,7 @@ mod tests {
             }),
             Request::RulesGet,
             Request::SourcesGet,
+            Request::ContainersList,
             Request::LogsRecent(LogsRecentParams {
                 source: "web".into(),
             }),

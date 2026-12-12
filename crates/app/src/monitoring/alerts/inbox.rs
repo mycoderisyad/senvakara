@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use super::engine::{poll_providers, AlertEvent, StoredEvent};
 use super::notify::{summary, JumpTarget, Notification};
+use crate::monitoring::agent::{self, Forward};
 use crate::sink::Sink;
 use crate::state::{db_err, CmdResult};
 use crate::App;
@@ -164,14 +165,37 @@ impl App {
             .collect())
     }
 
-    /// Acknowledges an entry: no more reminders until it resolves.
-    pub fn monitoring_acknowledge(&self, entry_id: String) -> CmdResult<()> {
-        acknowledge(&self.state.db.lock().unwrap(), &entry_id)
+    /// Acknowledges an entry: no more reminders until it resolves. A rule
+    /// a host's agent evaluates is acknowledged there too (in the
+    /// background).
+    pub fn monitoring_acknowledge(self: &Arc<Self>, entry_id: String) -> CmdResult<()> {
+        let rule = {
+            let db = self.state.db.lock().unwrap();
+            acknowledge(&db, &entry_id)?;
+            db.get_inbox(&entry_id).map(|r| r.rule_id).ok()
+        };
+        if let Some(rule) = rule {
+            agent::forward(self, &rule, Forward::Ack);
+        }
+        Ok(())
     }
 
-    /// Mutes an entry and its firing subjects until `until_ms`, or unmutes.
-    pub fn monitoring_mute_entry(&self, entry_id: String, until_ms: Option<i64>) -> CmdResult<()> {
-        mute(&self.state.db.lock().unwrap(), &entry_id, until_ms)
+    /// Mutes an entry and its firing subjects until `until_ms`, or unmutes;
+    /// on a host's agent, every subject of the rule there.
+    pub fn monitoring_mute_entry(
+        self: &Arc<Self>,
+        entry_id: String,
+        until_ms: Option<i64>,
+    ) -> CmdResult<()> {
+        let rule = {
+            let db = self.state.db.lock().unwrap();
+            mute(&db, &entry_id, until_ms)?;
+            db.get_inbox(&entry_id).map(|r| r.rule_id).ok()
+        };
+        if let Some(rule) = rule {
+            agent::forward(self, &rule, Forward::Mute { until_ms });
+        }
+        Ok(())
     }
 
     /// Marks the entries of `app_id` as seen.

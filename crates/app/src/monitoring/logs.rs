@@ -10,6 +10,7 @@
 //! - Log lines go only to the desktop's sink: never to disk, never to the
 //!   application log, which gets counts and outcomes only.
 
+pub(crate) mod named;
 mod reader;
 pub(crate) mod remote;
 mod search;

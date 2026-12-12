@@ -223,8 +223,14 @@ fn a_certificate_check_reports_days_left_and_warns_ahead_of_time() {
 #[test]
 fn the_der_walk_reads_a_certificate_made_at_run_time() {
     let cert = test_cert(1_700_000_000, 2_600_000_000);
-    assert_eq!(der::not_after(&cert.der), Some(2_600_000_000));
-    assert_eq!(der::date(2_600_000_000), "2052-05-22");
+    assert_eq!(
+        senvakara_monitor_core::security::cert_not_after(&cert.der),
+        Some(2_600_000_000)
+    );
+    assert_eq!(
+        senvakara_monitor_core::security::utc_date(2_600_000_000),
+        "2052-05-22"
+    );
 }
 
 #[cfg(not(target_os = "linux"))]

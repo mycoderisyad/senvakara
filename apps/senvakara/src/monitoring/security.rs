@@ -13,7 +13,7 @@ mod host;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use senvakara_app::monitoring::{CertView, SecurityScope, SecurityView};
+use senvakara_app::monitoring::{CertState, CertView, SecurityScope, SecurityView};
 use senvakara_app::CoreError;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -29,6 +29,9 @@ use self::host::host_view;
 const READING: &str = "Reading the hosts...";
 /// The longest address of a web endpoint in the list of certificates.
 const ENDPOINT_CAP: usize = 160;
+
+/// Longest not-after day drawn (`YYYY-MM-DD`).
+const DAY_CAP: usize = 10;
 
 #[derive(Default)]
 pub(super) struct Security {
@@ -62,8 +65,10 @@ fn cert_section(certs: &[CertView], name_of: impl Fn(&str) -> String) -> MonSecS
     let rows: Vec<MonSecRow> = certs
         .iter()
         .map(|cert| {
-            let (tone, mark) = match cert.expiry {
-                Some(_) => ("live", "Read"),
+            let (tone, mark) = match cert.expiry.map(|expiry| expiry.state) {
+                Some(CertState::Valid) => ("live", "Valid"),
+                Some(CertState::Expiring) => ("attention", "Expiring"),
+                Some(CertState::Expired) => ("attention", "Expired"),
                 None => ("idle", "Not read"),
             };
             MonSecRow {
@@ -75,7 +80,7 @@ fn cert_section(certs: &[CertView], name_of: impl Fn(&str) -> String) -> MonSecS
                     plain(&cert.endpoint, ENDPOINT_CAP)
                 )
                 .into(),
-                detail: sentence(&cert.reason).into(),
+                detail: cert_detail(cert).into(),
                 mono: false,
             }
         })
@@ -84,6 +89,21 @@ fn cert_section(certs: &[CertView], name_of: impl Fn(&str) -> String) -> MonSecS
         title: "Certificate expiry".into(),
         note: "".into(),
         rows: ModelRc::new(VecModel::from(rows)),
+    }
+}
+
+/// When the certificate ends and how many days are left, or why it was
+/// not read.
+fn cert_detail(cert: &CertView) -> String {
+    let Some(expiry) = cert.expiry else {
+        return sentence(&cert.reason);
+    };
+    let day = cert.not_after.as_deref().unwrap_or("an unknown day");
+    let day = plain(day, DAY_CAP);
+    match expiry.days_left {
+        left if left < 0 => format!("Ended on {day}, {} days ago.", -left),
+        1 => format!("Ends on {day}, 1 day left."),
+        left => format!("Ends on {day}, {left} days left."),
     }
 }
 
@@ -211,7 +231,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use senvakara_app::monitoring::{HostSecurityView, NotReadable, CERT_NOT_BUILT};
+    use senvakara_app::monitoring::{CertExpiry, HostSecurityView, NotReadable, CERT_NO_HOST};
     use slint::Model;
 
     use super::*;
@@ -264,19 +284,49 @@ mod tests {
     }
 
     #[test]
-    fn a_certificate_that_is_not_read_says_that_it_is_not_built() {
+    fn a_certificate_that_is_not_read_says_why() {
         let certs = [CertView {
             component_id: "c1".into(),
             endpoint: "https://shop.example\u{7}/".into(),
             expiry: None,
-            reason: CERT_NOT_BUILT.to_string(),
+            not_after: None,
+            host_id: None,
+            reason: CERT_NO_HOST.to_string(),
         }];
         let section = cert_section(&certs, |_| "Shop front".to_string());
         assert_eq!(section.title, "Certificate expiry");
         let row = section.rows.row_data(0).unwrap();
         assert_eq!(row.mark, "Not read");
         assert_eq!(row.text, "Shop front  ·  https://shop.example /");
-        assert!(row.detail.starts_with("Not built: needs an X.509 reader"));
+        assert!(row
+            .detail
+            .starts_with("No host of this app can make the TLS handshake"));
         assert!(row.detail.ends_with('.'));
+    }
+
+    #[test]
+    fn a_certificate_that_is_read_says_when_it_ends() {
+        let cert = |days_left, state| CertView {
+            component_id: "c1".into(),
+            endpoint: "https://shop.example/".into(),
+            expiry: Some(CertExpiry { days_left, state }),
+            not_after: Some("2030-06-15".into()),
+            host_id: Some("h1".into()),
+            reason: String::new(),
+        };
+        let certs = [
+            cert(400, CertState::Valid),
+            cert(1, CertState::Expiring),
+            cert(-3, CertState::Expired),
+        ];
+        let section = cert_section(&certs, |_| "Shop front".to_string());
+        let rows: Vec<_> = (0..3).map(|i| section.rows.row_data(i).unwrap()).collect();
+        assert_eq!(rows[0].mark, "Valid");
+        assert_eq!(rows[0].detail, "Ends on 2030-06-15, 400 days left.");
+        assert_eq!(rows[1].mark, "Expiring");
+        assert_eq!(rows[1].tone, "attention");
+        assert_eq!(rows[1].detail, "Ends on 2030-06-15, 1 day left.");
+        assert_eq!(rows[2].mark, "Expired");
+        assert_eq!(rows[2].detail, "Ended on 2030-06-15, 3 days ago.");
     }
 }

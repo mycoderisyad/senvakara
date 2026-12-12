@@ -15,12 +15,19 @@
 //! second request. Everything not on the list, inspect (which holds the
 //! container's environment), export, archive and exec included, is answered
 //! with 403 and never reaches Docker.
+//!
+//! The agent's own requests to the gate (container list, logs, events) are
+//! made by [`client`], within the same list.
 
+pub mod client;
 mod decide;
 mod head;
 #[cfg(unix)]
 mod serve;
 
+#[cfg(unix)]
+pub use client::UnixGate;
+pub use client::{GateConnect, GateError};
 pub use decide::{decide, Decision, Refusal, Upstream, EVENTS};
 pub use head::{parse_head, Head, HeadError, MAX_HEAD, MAX_HEADERS};
 

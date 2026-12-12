@@ -1,6 +1,8 @@
 //! The intake listener over real loopback sockets: heartbeats
 //! (MON-IMPL-44) and the HTTP hardening shared with error intake.
 
+mod hostile;
+
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::{Duration, Instant};
@@ -207,8 +209,14 @@ fn beyond_the_workers_and_the_queue_a_connection_gets_503() {
         intake_queue: 0,
         ..HubConfig::default()
     });
-    // A first request proves the worker is up and waiting.
-    assert_eq!(status_of(&get(on.address, "/")), 404);
+    // A first request proves the worker is up and waiting. With no queue
+    // a connection that comes before the worker waits in `recv` gets 503,
+    // which a loaded machine shows: ask again until the worker answers.
+    let until = Instant::now() + Duration::from_secs(5);
+    while status_of(&get(on.address, "/")) != 404 {
+        assert!(Instant::now() < until, "the worker never answered");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     std::thread::sleep(Duration::from_millis(50));
     let mut holder = TcpStream::connect(on.address).unwrap();
     holder.write_all(b"GET /hb/").unwrap();
@@ -218,20 +226,85 @@ fn beyond_the_workers_and_the_queue_a_connection_gets_503() {
     assert!(answer.contains("Retry-After: 5\r\n"));
 }
 
+fn head(text: &str) -> super::http::Request {
+    read_head(&mut std::io::Cursor::new(text.as_bytes().to_vec())).unwrap()
+}
+
+fn ip(text: &str) -> std::net::IpAddr {
+    text.parse().unwrap()
+}
+
+fn trusting(proxies: &[&str]) -> HubConfig {
+    HubConfig {
+        trust_forwarded_for: true,
+        trusted_proxies: proxies.iter().map(|p| ip(p)).collect(),
+        ..HubConfig::default()
+    }
+}
+
 #[test]
-fn forwarded_for_counts_only_from_a_loopback_proxy_and_only_its_right_most_entry() {
-    let request = read_head(&mut std::io::Cursor::new(
-        b"GET / HTTP/1.1\r\nX-Forwarded-For: 6.6.6.6, 203.0.113.9\r\n\r\n".to_vec(),
-    ))
-    .unwrap();
-    let ip = |text: &str| -> std::net::IpAddr { text.parse().unwrap() };
+fn forwarded_for_counts_only_from_a_trusted_proxy_and_only_its_right_most_entry() {
+    let request = head("GET / HTTP/1.1\r\nX-Forwarded-For: 6.6.6.6, 203.0.113.9\r\n\r\n");
     let (proxy, direct, client) = (ip("127.0.0.1"), ip("198.51.100.4"), ip("203.0.113.9"));
-    assert_eq!(client_address(proxy, &request, true), client);
-    assert_eq!(client_address(proxy, &request, false), proxy);
-    assert_eq!(client_address(direct, &request, true), direct);
-    let forged = read_head(&mut std::io::Cursor::new(
-        b"GET / HTTP/1.1\r\nX-Forwarded-For: not an address\r\n\r\n".to_vec(),
-    ))
-    .unwrap();
-    assert_eq!(client_address(proxy, &forged, true), proxy);
+    let on = trusting(&["127.0.0.1", "::1"]);
+    assert_eq!(client_address(proxy, &request, &on), client);
+    assert_eq!(
+        client_address(proxy, &request, &HubConfig::default()),
+        proxy,
+        "off by default"
+    );
+    assert_eq!(client_address(direct, &request, &on), direct);
+    assert_eq!(
+        client_address(ip("127.0.0.2"), &request, &on),
+        ip("127.0.0.2"),
+        "a loopback peer that is not named is not a proxy"
+    );
+    let forged = head("GET / HTTP/1.1\r\nX-Forwarded-For: not an address\r\n\r\n");
+    assert_eq!(client_address(proxy, &forged, &on), proxy);
+}
+
+#[test]
+fn a_chain_of_trusted_proxies_is_walked_back_to_the_first_untrusted_entry() {
+    // A tunnel connector on this host behind a front proxy at 10.0.0.9:
+    // the client is left of the front proxy's entry, a forged entry left
+    // of the client is never read.
+    let on = trusting(&["127.0.0.1", "10.0.0.9"]);
+    let chain = head(
+        "GET / HTTP/1.1\r\nX-Forwarded-For: 6.6.6.6\r\n\
+         X-Forwarded-For: 203.0.113.9, 10.0.0.9\r\n\r\n",
+    );
+    assert_eq!(
+        client_address(ip("127.0.0.1"), &chain, &on),
+        ip("203.0.113.9")
+    );
+    let only_proxies = head("GET / HTTP/1.1\r\nX-Forwarded-For: 10.0.0.9\r\n\r\n");
+    assert_eq!(
+        client_address(ip("127.0.0.1"), &only_proxies, &on),
+        ip("10.0.0.9")
+    );
+    let mapped = head("GET / HTTP/1.1\r\nX-Forwarded-For: ::ffff:203.0.113.9\r\n\r\n");
+    assert_eq!(
+        client_address(ip("::ffff:127.0.0.1"), &mapped, &on),
+        ip("203.0.113.9"),
+        "mapped addresses count as IPv4"
+    );
+}
+
+#[test]
+fn off_loopback_only_the_trusted_proxy_may_connect() {
+    // The listener is on loopback in the test, so the peer filter is
+    // checked on the configuration it uses.
+    let config = HubConfig {
+        intake_bind: ip("10.0.0.5"),
+        trusted_proxies: vec![ip("10.0.0.9")],
+        ..HubConfig::default()
+    };
+    assert!(config.accepts_peer(ip("10.0.0.9")));
+    assert!(!config.accepts_peer(ip("203.0.113.9")));
+    let on = listening();
+    assert_eq!(
+        status_of(&get(on.address, "/")),
+        404,
+        "loopback still answers"
+    );
 }

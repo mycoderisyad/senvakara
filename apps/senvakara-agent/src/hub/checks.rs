@@ -9,7 +9,6 @@
 
 mod body;
 mod cert;
-pub(crate) mod der;
 mod http;
 mod net;
 mod ping;

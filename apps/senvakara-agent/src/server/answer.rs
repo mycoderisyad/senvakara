@@ -8,9 +8,9 @@ use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use senvakara_monitor_core::protocol::{
-    to_payload, AgentInfo, End, EndStatus, ErrorCode, ErrorReply, EventsPage, EventsSinceParams,
-    Frame, Kind, Request, SeriesChunk, SeriesList, SeriesReadParams, StoreInfo, MAX_FRAME_LEN,
-    MIN_FRAME_LEN, SUPPORTED,
+    to_payload, AgentInfo, ContainersAnswer, End, EndStatus, ErrorCode, ErrorReply, EventsPage,
+    EventsSinceParams, Frame, Kind, Request, SeriesChunk, SeriesList, SeriesReadParams, StoreInfo,
+    MAX_FRAME_LEN, MIN_FRAME_LEN, SUPPORTED,
 };
 use serde::Serialize;
 
@@ -49,6 +49,7 @@ pub(super) fn answer<W: Write>(
         Request::SourcesGet => logs::get(ctx).and_then(|a| response(id, &a)),
         Request::LogsRecent(params) => logs::recent(ctx, &params).and_then(|a| response(id, &a)),
         Request::LogsSearch(params) => return logs::search(ctx, id, &params, cancel, out),
+        Request::ContainersList => containers(ctx).and_then(|a| response(id, &a)),
         Request::Hub(request) => {
             let mut send = |frame: &Frame| out.send(frame);
             return crate::hub::answer(ctx.hub.as_deref(), id, request, cancel, &mut send);
@@ -66,6 +67,17 @@ fn response<T: Serialize>(id: u32, value: &T) -> Result<Frame, ErrorReply> {
         ));
     }
     Ok(Frame::new(Kind::Response, id, payload))
+}
+
+/// The containers seen through the Docker gate (MON-IMPL-47).
+fn containers(ctx: &Context) -> Result<ContainersAnswer, ErrorReply> {
+    let watch = ctx.containers.as_deref().ok_or_else(|| {
+        ErrorReply::new(
+            ErrorCode::UnknownMethod,
+            "the container list needs the collector role on this agent",
+        )
+    })?;
+    Ok(watch.answer())
 }
 
 fn store_failed(error: StoreError) -> ErrorReply {

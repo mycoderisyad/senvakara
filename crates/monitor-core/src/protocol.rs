@@ -16,6 +16,7 @@
 
 mod alerts;
 mod binary;
+mod containers;
 mod control;
 mod frame;
 mod handshake;
@@ -30,6 +31,7 @@ pub use alerts::{
     RulesGetAnswer, RulesPutAnswer, RulesPutParams, MAX_HOST_RULES, MAX_RULE_SUBJECTS,
 };
 pub use binary::PayloadError;
+pub use containers::{ContainerEntry, ContainersAnswer, GateState, MAX_CONTAINERS};
 pub use control::{
     cancel_frame, decode_nonce, ping_frame, pong_frame, End, EndStatus, ErrorCode, ErrorReply,
 };

@@ -144,6 +144,7 @@ fn access_logs(
         }
         .map_err(|e| db_err("monitoring", e))?
     };
+    let named = &super::logs::named::with_stored(app, &[super::logs::named::ACCESS], named);
     let mut logs = SiteLogs::new();
     let mut refused = Vec::new();
     for component in &components {

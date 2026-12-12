@@ -4,7 +4,7 @@
 //! The handshake uses rustls with the webpki roots. Its verifier keeps a
 //! copy of the leaf before it judges the chain, so an expired or untrusted
 //! certificate still reports its days left; the check is then down with
-//! the reason. `notAfter` is read by `der::not_after`.
+//! the reason. `notAfter` is read by monitor-core's `cert_not_after`.
 
 use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
@@ -15,8 +15,8 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::client::WebPkiServerVerifier;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme};
+use senvakara_monitor_core::security::{cert_not_after, utc_date};
 
-use super::der::{date, not_after};
 use super::Net;
 
 /// What the handshake found.
@@ -67,10 +67,10 @@ pub(crate) fn expiry(
     let Some(leaf) = leaf else {
         return Err(refused.unwrap_or_else(|| "no certificate was received".to_owned()));
     };
-    let expires = not_after(&leaf).ok_or("the certificate's expiry date cannot be read")?;
+    let expires = cert_not_after(&leaf).ok_or("the certificate's expiry date cannot be read")?;
     Ok(Expiry {
         days_left: (expires - now_secs).div_euclid(86_400),
-        date: date(expires),
+        date: utc_date(expires),
         untrusted: refused,
         handshake_ms,
     })
