@@ -17,10 +17,12 @@ CREATE TABLE project_keys (
 
 -- One row per grouping hash and project. issue is the grouping::Issue as
 -- JSON; state, count and last_seen_ms repeat it for filtering and
--- sorting. first_event_id is the event kept whatever the cap.
+-- sorting. first_event_id is the event kept longest.
 -- regressed_ms and regressed_count are set when a resolved issue happened
--- again (the errors.newest_regression signal). Issue rows are never
--- pruned; they go with their project.
+-- again (the errors.newest_regression signal). Issue rows count toward the
+-- project's quota (MON-IMPL-51): over it, resolved and ignored issues go
+-- before first events and open issues; the size cap of hub.db removes
+-- resolved and ignored issues only. Otherwise they go with their project.
 CREATE TABLE issues (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,

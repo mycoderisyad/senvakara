@@ -110,7 +110,7 @@ Still open: a maintenance plan; tracking dependency advisories and agent compati
 
 ## 11. Monitoring round (Phase 13, MONITORING.md section 10)
 
-What the code of plan phases 1 to 7 does, as built on 2026-12-12. Each paragraph is backed by unit tests with fakes unless it says otherwise; the security review (MON-IMPL-51) has not been done, and nothing here has run on a Linux host or against a live provider (TESTING.md section 11).
+What the code of plan phases 1 to 7 does, as built on 2026-12-12. Each paragraph is backed by unit tests with fakes unless it says otherwise. The security review (MON-IMPL-51) is at the end of this section; nothing here has run on a Linux host or against a live provider (TESTING.md section 11).
 
 **Agentless reads (MON-IMPL-17 to 20).** Monitoring reads logs, access logs and security parts over the host's existing SSH connection, only while the Monitoring section is on screen and the user asked. Every exec is read-only and none uses sudo; a host that would need a password, passphrase, security-key touch or host-key trust is skipped and never prompted. Units, container names, cursors and paths are checked before any exec; every word is POSIX-quoted, and a path travels as one quoted positional argument of a fixed script. A followed or long reader prints its process id first; stopping runs a second fixed script that signals that id only if the process belongs to the SSH user and has the expected name (TERM, then KILL after about 2 s); every remote reader is gone within 9 s. Security reads use a fresh random nonce for their separators. Log lines are never written to disk or to the application log; only counts and outcomes are logged. Nothing is created on the host. Without the agent, a change made while the desktop was closed shows only as current state. In the UI every string that came from a host or a provider is drawn as plain text with a length cap.
 
@@ -120,26 +120,125 @@ What the code of plan phases 1 to 7 does, as built on 2026-12-12. Each paragraph
 
 **Background polling (MON-IMPL-32, ADR-045).** It never prompts: a host whose key is unknown or changed, or that would need a password, passphrase or security-key touch, is skipped and marked, and is not contacted again until the next background start. No provider token is sent to any host.
 
-**The agent and its install (MON-IMPL-38, 39).** The Linux agent installs once per host as root through the `monitoring.agent` module. The app ships the agent for `x86_64` and `aarch64` and compiles their SHA-256 in at release (`crates/app/src/agentbin.rs`). It refuses a bundled file with another hash before upload, where the file is checked against both the bundled hash and the step's `agent_sha256` and uploaded with mode 0600. The host refuses it again before install: it copies the file into a root-owned staging file and hashes and runs only that copy. Nothing is downloaded on the host. The agent runs as `senvakara-agent` under the systemd sandbox of MON-SPIKE-03, answers only on `/run/senvakara/agent.sock` (0660, group `senvakara-agent`) and keeps only the SHA-256 of the write secret. Members of the `senvakara-agent` group (the signed-in account when "Let me read the agent" is on) can read what the agent reads, including logs.
+**The agent and its install (MON-IMPL-38, 39).** The Linux agent installs once per host as root through the `monitoring.agent` module. The app ships the agent for `x86_64` and `aarch64` and compiles their SHA-256 in at release (`crates/app/src/agentbin.rs`). It refuses a bundled file with another hash before upload, where the file is checked against both the bundled hash and the step's `agent_sha256` and uploaded with mode 0600. The host refuses it again before install: it copies the file into a root-owned staging file and hashes and runs only that copy. Nothing is downloaded on the host. The agent runs as `senvakara-agent` under the systemd sandbox of MON-SPIKE-03, answers only on `/run/senvakara/agent.sock` (0660, group `senvakara-agent`) and keeps only the SHA-256 of the write secret. Removing the agent or the hub takes the hub's proxy sites down before the intake port is freed, and hands the kept data folder to root (0700) before the agent's account is deleted. Members of the `senvakara-agent` group (the signed-in account when "Let me read the agent" is on) can read what the agent reads, including logs.
 
 **The agent's write secret (MON-IMPL-40).** 32 random bytes per host, kept only in Credential Manager under `monitor-agent-<host id>`; SQLite, logs, errors and workflow parameters hold only its SHA-256. Removing the agent forgets the secret.
 
-**Docker (MON-IMPL-39, 47).** The agent reaches Docker only through the read-only gate (`senvakara-agent docker-gate`), a socket-activated service per connection (at most 48 connections). It runs as `senvakara-gate`, with the `docker` group granted only to that unit, with no network, and with an allow-list of `GET` requests (container list, logs, stats, events) that are rebuilt from parsed parts; no client header is forwarded and inspect is not offered. The agent's client bounds a response head to 16 KiB and 10 s and a frame to 1 MiB.
+**Docker (MON-IMPL-39, 47).** The agent reaches Docker only through the read-only gate (`senvakara-agent docker-gate`), a socket-activated service per connection (at most 48 connections), whose socket only the `senvakara-agent` user may open (0600; group members such as the signed-in account cannot reach Docker through it). It runs as `senvakara-gate`, with the `docker` group granted only to that unit, with no network, and with an allow-list of `GET` requests (container list, logs, stats, events) that are rebuilt from parsed parts; no client header is forwarded and inspect is not offered. The agent's client bounds a response head to 16 KiB and 10 s and a frame to 1 MiB.
 
-**What the desktop accepts from an agent (MON-IMPL-40, 52).** Handshake within 10 s, a call within 20 s, a stream idle for at most 45 s, END within 5 s after CANCEL, one history series within 60 s and 200,000 points, text from something that is not an agent cut at 512 bytes; a number sent by an agent is not used in arithmetic that can overflow.
+**What the desktop accepts from an agent (MON-IMPL-40, 52).** Handshake within 10 s, a call within 20 s, a stream idle for at most 45 s, END within 5 s after CANCEL, one history series within 60 s and 200,000 points, text from something that is not an agent cut at 512 bytes, and an agent's own words (sentence, version, subject) shown as one short line without controls. The desktop folds only transitions for rules it gave that host and subjects those rules name, keeps their time between 30 days ago and now, refuses an events cursor that goes back or is above `i64::MAX` before anything is folded, and sums up more than 5 alerts of one sync in one notification. Sums and differences of an agent's numbers saturate (thinning counts, inbox counts, transition times); before MON-IMPL-51 some of them could overflow (finding D-F2).
 
 **The hub (MON-IMPL-42 to 48, ADR-052).** Intake binds to loopback by default and is published only through a proxy or tunnel that forwards `/hb/` and `/api/` with capped bodies. Bound off loopback, it accepts only loopback and `intake_trusted_proxies`. `X-Forwarded-For` is read only from a trusted proxy. Uptime checks add `IPAddressAllow=any` to the agent's sandbox through a drop-in; the intake's peer filter still applies. The module opens no firewall port. Intake refuses before parsing what is over its size, rate or key limits, and a gzip body of more than 16 members. Client addresses, cookies, authorisation headers and fields that look like secrets are removed before an event is stored.
 
 **Source map uploads (MON-IMPL-50, ADR-050, ADR-051).** The upload token is stored only as its SHA-256 and shown once. The upload endpoints check route, rate, token, encoding and `Content-Length` before the body is read. A bundle is checked from its end record first (no ZIP64 or multi-disk archive, at most 10,000 entries), then for safe entry names, ratio, CRC and the total size; a bundle that fails leaves nothing behind. An `original` frame sent by an SDK is dropped.
 
-**Open for the review (MON-IMPL-51).** Recorded by the lanes, not yet judged:
+### 11.1 Requirements of MONITORING.md section 10 (MON-IMPL-51)
 
-- A provider token passes through a Slint string before the field is emptied; that copy cannot be wiped from Rust.
-- Whether the owner keeps the upload token of ADR-050 or wants the DSN key.
-- The hand-over of a rule from the desktop to an agent (ADR-053): an open entry left behind, a notification sent twice, and the disk rule judged differently on the two sides.
-- A security read that is under way cannot be cancelled; it ends at its own limits.
-- `fold_inbox` adds to a `u32` without saturation; not shown to be reachable.
-- The limits chosen and not measured: 16 gzip members, 60 s per history series.
-- Each requirement of MONITORING.md section 10 is not yet listed here with its test, which the pass line of MON-IMPL-51 asks for.
+Reviewed on branch `mon/secreview` on 2026-12-12. Paths are from the repository root; a test is named by its function and the file that holds it. **Met** means the control is in the code and a test checks it; **met, untested** means the control is in the code or a unit file but no automated test checks it; **not met** means the control is missing or only partly there. Tests marked *(Linux)* are compiled only on Linux and did not run in this review, which ran on Windows; the module-test cases run only in CI (`modules.yml`).
+
+| # | Requirement | Enforced at | Test | State |
+|---|---|---|---|---|
+| 1 | Agent: unprivileged user | `crates/workflow/modules/monitoring/agent/agent.service` (`User=senvakara-agent`, `Group=senvakara-agent`) | none | met, untested |
+| 2 | Agent: sandboxed unit | same file: `NoNewPrivileges`, `ProtectSystem=strict`, `CapabilityBoundingSet=`, `RestrictAddressFamilies`, `IPAddressDeny=any` with `IPAddressAllow=localhost`, `UMask=0077`, `TasksMax=1024` | none | met, untested |
+| 3 | Agent: no listening TCP port | `apps/senvakara-agent/src/server/unix.rs` `bind`, `serve` (Unix socket only); the hub role is the exception: its intake listens on TCP in the same process (`apps/senvakara-agent/src/hub/config.rs` `bind_address`), see open item R3 | `the_intake_is_never_bound_to_every_network` (`hub/config.rs`) covers the hub's bind only | met, untested (agent without hub roles) |
+| 4 | Agent: no shell-outs with caller text | `apps/senvakara-agent/src/follow/child.rs` (`Command::new`, no shell), `follow/journal.rs`; desktop side `crates/monitor-core/src/logquery/command` | `a_follow_command_carries_only_checked_words` (`follow/journal.rs`), `hostile_unit_identifier_and_container_names_are_refused`, `a_hostile_file_path_cannot_break_out_of_the_remote_command` (`logquery/command/tests.rs`) | met |
+| 5 | Agent: parsers fuzzed on hostile input | no fuzz target in the tree; hostile-input unit tests only | `random_garbage_in_random_pieces_never_panics` (`monitor-core/src/protocol/frame/tests.rs`), `hostile_lines_never_panic_and_are_unreadable` (`monitor-core/src/access/tests.rs`), `smuggling_and_malformed_heads_are_refused` (`agent/src/gate/tests.rs`), `compressed_bombs_are_refused_quickly_and_store_nothing` (`agent/src/hub/intake/tests/hostile.rs`) | not met |
+| 6 | Socket limited to the agent's group | `server/unix.rs` `bind` (0660 on a staging name, then renamed), `agent.service` `RuntimeDirectoryMode=0750` | none | met, untested |
+| 7 | Read-only except rule and configuration updates, which need the per-host secret | `apps/senvakara-agent/src/server/answer/alerts.rs` `authorize`; `crates/monitor-core/src/protocol/secret.rs` `SecretHash::matches`, `constant_time_eq` | `writes_need_the_secret_and_a_current_version` (`agent/src/rules/tests.rs`), `search_reads_files_and_journals_at_the_source_and_writes_need_the_secret` (`agent/src/follow/tests.rs`), `the_secret_matches_its_hash_and_nothing_else_does`, `the_comparison_looks_at_every_byte` (`protocol/secret.rs`) | met |
+| 8 | Agent hash compiled into the desktop | `crates/app/src/agentbin.rs` `expected_sha256`, `verify`, `is_bundled` | `a_release_build_ships_files_that_match_the_compiled_hashes` (`agentbin.rs`), `a_binary_that_does_not_hash_right_is_never_sent` (`crates/app/src/wfrun/remote/tests.rs`) | met |
+| 9 | Hash verified on the host before install | `crates/workflow/modules/monitoring/agent/apply.sh`: the offered file, then the root-owned staged copy, is hashed against `agent_sha256` before it runs | module-test run `wrong_hash` (`tools/module-test/cases/monitoring/agent.json`), CI only | met (test not run here) |
+| 10 | Release builds reproducibly from CI | none | none | not met (R7) |
+| 11 | Intake: loopback listener behind a TLS proxy | `hub/config.rs` `bind_address`, `accepts_peer`, `is_proxy` | `the_intake_is_never_bound_to_every_network`, `a_bind_off_loopback_needs_the_proxy_that_connects_to_it`, `on_loopback_every_local_peer_is_accepted` (`hub/config.rs`), `off_loopback_only_the_trusted_proxy_may_connect` (`hub/intake/tests.rs`) | met |
+| 12 | Intake: key per project | `crates/monitor-core/src/envelope/route.rs` `parse_auth_header`, `is_known`; `envelope/decide.rs` `decide`; uploads `crates/monitor-core/src/sourcemap/upload/token.rs` `token_matches` | `a_project_is_created_with_a_key_and_the_dsn_parts` (`hub/errors/tests.rs`), `every_refusal_stores_nothing` (`hub/intake/events/tests.rs`), `a_wrong_or_public_key_is_refused_before_the_body` (`hub/intake/upload/tests.rs`), `tokens_are_secret_per_project_and_replaced_on_request` (`hub/sourcemaps/tests/refusals.rs`) | met |
+| 13 | Intake: size caps before and after decompression | `envelope/decode.rs` `decode_body`, `MAX_GZIP_MEMBERS` (16) | `caps_apply_before_and_after_inflating`, `gzip_members_in_a_row_are_read_as_one_up_to_the_member_cap`, `a_body_of_fifty_thousand_empty_gzip_members_is_refused_at_once` (`envelope/decode.rs`), `truncated_oversized_or_compressed_uploads_store_nothing` (`hub/intake/upload/tests.rs`) | met |
+| 14 | Intake: rate limits per key and per address | `envelope/rate.rs` `RateLimiter::check_address`, `check_key`; `hub/intake.rs` `client_address`, `forwarded_address`, `ClientSlots`, `HEAD_DEADLINE` | `a_flood_from_one_address_is_refused_with_retry_after_and_stores_nothing` (`hub/intake/events/tests.rs`), `a_slow_key_rate_gives_a_longer_wait`, `memory_stays_bounded_under_many_addresses` (`envelope/rate.rs`), `forwarded_for_counts_only_from_a_trusted_proxy_and_only_its_right_most_entry`, `pings_are_rate_limited_per_address_unknown_tokens_included` (`hub/intake/tests.rs`), `one_forwarded_client_holds_at_most_one_worker` (`hub/intake/tests/hostile.rs`) | met (M3 remainder and L5 open) |
+| 15 | Intake: no reflection of input | `hub/intake/http.rs` answers | `answers_always_close_and_never_copy_framing_headers`, `debug_output_hides_heartbeat_tokens_and_header_values` (`hub/intake/http.rs`) | met (note H-N1) |
+| 16 | Intake: storage quota per project | `hub/store/issues.rs` `keep_quota`; `hub/store/prune.rs` size cap | `a_project_over_its_quota_loses_its_oldest_events_before_any_issue`, `issue_rows_count_toward_the_quota_and_closed_ones_go_first`, `the_size_cap_drops_closed_issues_but_keeps_open_ones` (`hub/errors/tests.rs`) | met |
+| 17 | Host and event text is plain text with a length cap | `crates/app/src/monitoring/hub/text.rs` `line`, `plain`; `crates/app/src/monitoring/agent/client.rs` `SAID_BYTES`; `crates/monitor-core/src/envelope/event/json.rs` `cap` | `text_from_the_network_is_cut_on_a_character_and_loses_its_controls` (`hub/text.rs`), `an_agent_text_reaches_the_screen_as_one_short_line` (`agent/status.rs`), `a_welcome_without_the_magic_or_a_flood_of_text_is_not_an_agent` (`agent/tests/hostile.rs`), `control_characters_are_dropped_but_newlines_and_tabs_stay` (`envelope/event/json.rs`) | met (Slint side not reviewed) |
+| 18 | Agent data is data: bounded and scoped to its host | `agent/client.rs` timeouts; `crates/app/src/monitoring/agent/events.rs` `scoped`, `checked` | `an_oversized_frame_is_refused_before_it_is_read` (`agent/tests.rs`), `an_agent_speaks_only_for_the_rules_and_subjects_of_its_own_host`, `an_agent_time_is_kept_between_a_month_ago_and_now`, `a_cursor_that_goes_back_is_refused_before_anything_is_folded`, `a_cursor_past_what_the_database_keeps_is_refused_before_anything_is_folded`, `a_transition_at_either_end_of_time_folds_without_overflow` (`agent/tests/trust.rs`) | met |
+| 19 | No automatic link opening | no code under `crates/app/src` opens a URL (searched for `open_url`, `ShellExecute`, `open::that`) | none | met, untested (`apps/senvakara` not reviewed) |
+| 20 | Scrubbing at intake | `crates/monitor-core/src/scrub.rs` `scrub_event`, `scrub_originals` | `events_are_scrubbed_before_they_are_grouped_and_stored` (`hub/errors/tests.rs`), `names_are_matched_as_parts_ignoring_case`, `frame_urls_names_categories_and_original_lines_are_scrubbed_too` (`scrub.rs`), `source_lines_from_an_uploaded_map_are_scrubbed_before_they_are_stored` (`hub/sourcemaps/tests.rs`) | met |
+| 21 | Log lines stay on the host and travel only when the user searches | agent `follow` search; desktop `crates/app/src/monitoring/logs` | `search_reads_files_and_journals_at_the_source_and_writes_need_the_secret` (`agent/src/follow/tests.rs`), `nothing_is_read_while_the_section_is_off_screen` (`monitoring/logs/tests.rs`) | met |
+| 22 | `crates/secrets` redaction on what the desktop stores | `crates/app/src/monitoring/connections.rs` `cut` (connection notes) | `a_stored_note_loses_what_looks_like_a_secret` (`connections/tests.rs`) | met (connection notes; other stored monitoring text not audited) |
+| 23 | Provider token in Credential Manager only | `crates/app/src/monitoring/connections.rs`; `crates/storage/src/connections` | `an_accepted_token_is_kept_in_the_credential_store_only`, `removing_a_connection_deletes_its_secret_then_its_row` (`connections/tests.rs`), `no_column_of_a_connection_is_meant_for_a_token` (`crates/storage/src/connections/tests.rs`) | met |
+| 24 | Read-only scopes where the provider has them | advice only: `crates/app/src/monitoring/connections/permissions.rs` `permissions`; a token's scopes are not checked | none | met, untested (advice; note P-F10) |
+| 25 | Fixed host allow-list per provider | `crates/adapters-providers/src/https/host.rs` `Host::allows`; `check_id` on ids from answers (`cloudflare.rs`, `supabase.rs`) | `every_host_is_one_of_the_four_providers_api_hosts_or_github_sign_in`, `paths_that_could_reach_another_host_or_climb_out_are_refused` (`https/host.rs`), `an_account_id_from_the_answer_is_checked_before_it_reaches_a_path` (`cloudflare/tests.rs`), `a_project_ref_from_the_answer_is_checked_before_it_reaches_a_path` (`supabase/tests.rs`) | met (per host, not per provider: P-F3) |
+| 26 | No redirects | `crates/adapters-providers/src/https.rs` `.max_redirects(0)` | `a_redirect_fails_closed_and_is_not_followed`, `a_304_is_a_response_not_a_redirect` (`https/tests.rs`) | met |
+| 27 | Token never in a log or error | `https/token.rs` `Debug`; `crates/adapters-providers/src/api.rs` `blank`; `crates/adapters-github/src/wire.rs` `blank` | `debug_shows_no_part_of_the_token` (`https/token.rs`), `the_token_travels_only_in_the_authorization_header`, `a_network_error_never_holds_the_token` (`https/tests.rs`), `a_server_that_echoes_the_token_does_not_get_it_into_the_error`, `a_token_echoed_where_the_message_is_cut_leaves_no_part_behind` (`adapters-providers/src/api/tests.rs`, `adapters-github/src/client/tests.rs`), `no_outcome_error_or_debug_output_shows_the_token` (`connections/tests.rs`) | met |
+| 28 | Background: no prompts, no new host keys | `crates/app/src/monitoring/collect.rs` `access` | `a_host_key_unknown_or_changed_is_skipped_without_a_prompt_and_marked` (`background/tests.rs`), `a_host_that_needs_a_password_is_skipped_and_never_prompted` (`logs/tests.rs`, `scheduler/tests.rs`) | met |
+| 29 | Background: no writes | none: background mode sends `rules.put` to an agent | none | not met (D-F7) |
+| 30 | Background: a stated budget | `crates/app/src/monitoring/scheduler/budget.rs` | `no_more_reads_run_at_once_than_the_budget_allows` (`scheduler/tests.rs`), `a_failed_host_backs_off_as_in_the_visible_mode` (`background/tests.rs`) | met |
+| 31 | Background: a visible switch per app | `crates/app/src/monitoring/background.rs` | `only_switched_on_apps_are_read_once_per_background_interval`, `it_runs_only_while_hidden_with_the_tray_on_and_an_app_switched_on` (`background/tests.rs`) | met (switch UI not reviewed) |
+| 32 | Generic notification text on request | `crates/app/src/monitoring/alerts/notify.rs` `one`, `summary`, `notifications` | `notifications_hide_details_when_asked_and_sum_up_a_catch_up` (`alerts/tests/engine.rs`), `a_flood_of_agent_alerts_in_one_sync_is_one_notification` (`agent/tests/trust.rs`) | met |
+| 33 | No `docker` group by default | `agent.service` has no `SupplementaryGroups`; only `docker-gate.service` has `SupplementaryGroups=docker` | none | met, untested |
+| 34 | Read-only gate with a fixed list of endpoints | `apps/senvakara-agent/src/gate/decide.rs` `decide`; `gate/client.rs` | `inspect_export_archive_exec_and_every_other_path_are_refused`, `any_method_but_get_is_refused`, `traversal_encoded_slashes_and_odd_targets_are_refused`, `the_upstream_request_carries_none_of_the_clients_headers` (`gate/tests.rs`), `a_refused_request_gets_403_and_never_connects_to_docker` (`gate/serve.rs`), `every_target_the_client_builds_is_on_the_gates_list` (`gate/client/tests.rs`) | met |
+| 35 | Gate held by a separate helper only the agent reaches | `docker-gate.service` (`User=senvakara-gate`, `RestrictAddressFamilies=AF_UNIX`, `IPAddressDeny=any`); `docker-gate.socket` (`SocketUser=senvakara-agent`, `SocketMode=0600`, `MaxConnections=48`) | none | met, untested |
+| 36 | No copyleft code: a line in `CONTRIBUTING.md` | `CONTRIBUTING.md`, "Code rules" | no test applies | met |
+| 37 | Licence audit covers the agent | `tools/licenses/gen-notices.mjs` lists `senvakara-agent` for both musl targets | none; it does not fail on a licence and is not in CI | met, untested (R6) |
+
+Count: 25 met (one, row 9, with its test not run here), 9 met but untested, 3 not met (rows 5, 10 and 29).
+
+### 11.2 Findings of the review
+
+No finding was high. Each fix carries a regression test that failed before it, unless the row says otherwise.
+
+| Id | Finding | Severity | State | Commit |
+|---|---|---|---|---|
+| A-F1 | A followed log path swapped for a FIFO or a symbolic link hangs the follower or exposes a file | medium | fixed: opened with `O_NOFOLLOW` and `O_NONBLOCK`, non-regular files refused (`follow/file.rs` `open_plain`); tests *(Linux)*, not run | fa941776 |
+| A-F2 | A user FUSE mount named after a block device feeds fake disk numbers or hangs `statvfs` | medium | fixed | 3a8842da |
+| A-F3 | The Docker gate socket was open to the whole `senvakara-agent` group | low-medium | fixed in the socket unit; no test | 987bfcf7 |
+| A-F4 | Group members can exhaust the agent without the secret | low | partly fixed (`TasksMax=1024`); rest open | cc76c789 |
+| H-M1 | Issue rows outside a project's quota | medium | fixed | a1259b6f |
+| H-M2 | A flood of new issues floods notices and pushes other events out of the event log | medium | fixed: 10 notices per project per 10 minutes, then `hub.issue.throttled` | a45ccb16 |
+| H-M3 | Slow heads and bodies hold every intake worker | medium | partly fixed (head deadline 10 s, one request per forwarded client, unknown heartbeat token refused before the body); rest open | e5f0986a |
+| H-M4 | An issue page over one frame breaks the list | medium | fixed: pages cut by bytes, control characters dropped | b5d13836 |
+| H-M5 | One event can make the hub parse many source maps | medium (suspected) | fixed: at most 8 uncached maps per event | f173f684 |
+| H-L3 | Gaps in scrubbing (frame paths, logger, breadcrumb category, original lines) | low | fixed | 387ace4b |
+| H-L4 | A forwarded entry with a port falls back to the proxy's address | low | fixed | 38aef6ea |
+| P-F1 | A token prefix survives redaction when the message is cut first | low | fixed | 8829dc70 |
+| P-F2 | Provider-returned ids reach a request path unchecked | low | fixed | 2c2c6bf4 |
+| P-F4 | Vercel deployment paging bounded by items only | low | fixed | 8cd78248 |
+| P-F5 | `crates/secrets` redaction not applied to stored connection notes | low | fixed | d0144cbb |
+| D-F1 | Agent alert events trusted fully (other rules, times, cursor, notification flood) | medium | fixed | 358de05a |
+| D-8b | Rule hand-over between desktop and agent: second notification, stale state, disk subject | medium | fixed; residual below | 3d44da95 |
+| D-F2, D-8a | Overflow on an agent's numbers; `fold_inbox` adds without saturation | low | fixed | 105f1dae |
+| D-F3 | An agent's own text not cut or cleaned | low | fixed | 3641971b |
+| D-F6 | Deleting a host left its agent write secret in Credential Manager | low | fixed | 431a08f5 |
+| D-8c | A security read cannot be stopped | low | partly fixed: 5-minute deadline per read; the UI still cannot stop one | ff298092 |
+| R1 | The release token could write while third-party build code ran | medium | fixed: read-only by default, `persist-credentials: false`, separate `publish` job; no test | f5a8ae68 |
+| R4, R9 | Removing the agent or the hub freed the intake port before the proxy site was gone; the data folder kept an orphaned uid | medium, low | fixed | d91a438c |
+
+### 11.3 Open items
+
+| Id | Item | Severity |
+|---|---|---|
+| R2 | CI actions pinned by tag, not by commit; `dtolnay/rust-toolchain@master` | medium |
+| R3 | The hub roles run in the collector's process and user, with `IPAddressAllow=any` from the drop-in; a separate `senvakara-hub` user and unit needs an ADR | medium |
+| H-M3 rest | Two slow heads still hold both intake workers for 10 s; a slow body with a valid DSN key holds a worker for up to 30 s; the per-client limit works only behind a trusted proxy | medium |
+| H-L1 | No per-project cap on source maps: one project's uploads can evict another's | low |
+| H-L2 | `hub.sourcemaps.list` is not cut by bytes and may exceed one frame (suspected) | low |
+| H-L5 | The address limit can be spread over an IPv6 /64; a known key's bucket can be used up by others | low |
+| H-L6 | Uptime checks do not refuse the NAT64 prefix `64:ff9b:1::/48` | low |
+| A-F4 rest | No per-uid connection cap, no search cap, no `MemoryMax` | low |
+| P-F3 | The provider allow-list is per host, not per provider or method | low |
+| D-F4 | The kill script can signal a reused process id between its two checks | low |
+| D-F5 | Security output separators can be forged by a reader that sees the nonce in the process list | low |
+| R5 | Root reads module files from the SSH user's run folder | low |
+| R6 | The licence script never fails a build and is not run in CI | low |
+| R7 | Reproducible release builds not shown | low |
+| R8 | `SHA256SUMS` travels in the same artifact as the binaries | low |
+| R10 | The Caddy `import /etc/caddy/conf.d/*.caddy` line is added and never removed | low |
+| — | No total deadline for one history call (up to 16 series of 60 s each) | low |
+| D-8b rest | An inbox entry can stay open while the agent holds a rule when the condition ends within the agent's hold time; the disk rule is judged only while the desktop runs | low |
+| D-F7 | Background mode sends `rules.put`, a write outside the budget | note |
+| N1 | The write secret is a static bearer: a captured request can be replayed | note |
+| P-F6 to P-F10 | Token checked before the name; an environment proxy is honoured; plain `String` copies of secrets; a reconnect race; read-only scopes are advice only | note |
+| R11 to R14 | The binary runs as root for `version`; the offered file can be a symbolic link; remove can stop half-way; a local client can spoof `X-Forwarded-For` on loopback | note |
+| H-N1 to H-N4 | The `Host` header goes back in the upload URL to the token holder; the end record is parsed twice; heartbeat tokens reach the proxy's access log; maps inflate under the store lock | note |
+| H-L3 rest | Grouping hashes original lines before they are scrubbed | note |
+| — | A provider token passes through a Slint string before the field is emptied | note |
+| — | Upload token or DSN key for source maps (ADR-050) is the owner's choice; the code keeps them separate | decision |
+
+**Not covered by this review.** `apps/senvakara` (the Slint UI: token copies in Slint strings, how untrusted text is drawn, the second-launch named pipe, toast activation) was not reviewed. Nothing ran on a Linux host, against a live provider, or against a real agent or hub; the *(Linux)* tests of A-F1 were never compiled. The limits of 16 gzip members and 60 s per history series were judged, not measured.
 
 **References:** [API.md](API.md), [ARCHITECTURE.md](ARCHITECTURE.md), [TESTING.md](TESTING.md).
