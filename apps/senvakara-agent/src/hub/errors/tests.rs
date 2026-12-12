@@ -5,8 +5,8 @@ use senvakara_monitor_core::grouping::IssueState;
 use senvakara_monitor_core::protocol::{
     from_payload, DsnParts, End, EndStatus, ErrorCode, EventFull, HubRequest, IssueAction,
     IssueDetail, IssueQuery, IssueRow, IssueSort, IssueStateSet, IssuesChunk, IssuesQuery, KeyAdd,
-    KeyRemove, Kind, ProjectCreate, ProjectDelete, ProjectList, SignalList, WriteAuth,
-    MAX_ISSUE_OFFSET, MAX_ISSUE_TEXT,
+    KeyRemove, Kind, ProjectCreate, ProjectDelete, ProjectList, SignalList, SourceMapsList,
+    SourceMapsQuery, WriteAuth, MAX_ISSUE_OFFSET, MAX_ISSUE_TEXT,
 };
 use senvakara_monitor_core::rules::Value;
 use serde_json::json;
@@ -280,12 +280,35 @@ fn a_project_over_its_quota_loses_its_oldest_events_but_no_issue() {
     }
     let rows = issues(&test, None, IssueSort::LastSeen);
     assert_eq!(rows.len(), 60, "issue rows are never pruned");
+    let maps: SourceMapsList = reply(
+        &test.hub,
+        HubRequest::SourceMapsList(SourceMapsQuery {
+            project_id: 1,
+            release: None,
+        }),
+    );
     let store = test.hub.store.lock().unwrap();
     let used: i64 = store
         .conn
         .query_row("SELECT SUM(size) FROM events", [], |row| row.get(0))
         .unwrap();
     assert!(used <= 40 * 1024, "{used}");
+    assert!(used > 0);
+    assert_eq!(maps.event_bytes, Some(used as u64), "the list reports it");
+}
+
+#[test]
+fn a_project_without_events_reports_no_event_bytes_used() {
+    let test = hub();
+    project(&test);
+    let maps: SourceMapsList = reply(
+        &test.hub,
+        HubRequest::SourceMapsList(SourceMapsQuery {
+            project_id: 1,
+            release: None,
+        }),
+    );
+    assert_eq!(maps.event_bytes, Some(0));
 }
 
 #[test]

@@ -314,8 +314,13 @@ async fn an_upload_token_is_shown_once_and_maps_are_listed_and_deleted() {
         .await
         .is_err());
 
+    *w.fake.hub.event_bytes.lock().unwrap() = 12_345;
     let quota = w.app.monitoring_hub_quota(project.id).await.unwrap();
     assert_eq!(quota.maps_bytes, 1_000);
-    assert_eq!(quota.project_bytes, None);
+    assert_eq!(quota.project_bytes, Some(12_345));
     assert!(quota.has_upload_token);
+    // A hub older than `event_bytes` leaves it unknown.
+    *w.fake.hub.old.lock().unwrap() = true;
+    let quota = w.app.monitoring_hub_quota(project.id).await.unwrap();
+    assert_eq!(quota.project_bytes, None);
 }

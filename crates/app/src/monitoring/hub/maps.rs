@@ -46,7 +46,8 @@ pub struct QuotaView {
     /// Events and issues one project may keep, from the hub's settings as
     /// last set up from this desktop; `None` when not known.
     pub project_quota_mb: Option<u32>,
-    /// Bytes the project's events take: the hub does not report it yet.
+    /// Bytes the project's stored events take, as its quota counts them;
+    /// `None` from a hub too old to report it.
     pub project_bytes: Option<u64>,
     /// Bytes of the project's source maps.
     pub maps_bytes: u64,
@@ -175,7 +176,7 @@ impl App {
             Ok(QuotaView {
                 project_id,
                 project_quota_mb: options.map(|o| o.errors_project_quota_mb),
-                project_bytes: None,
+                project_bytes: list.event_bytes,
                 maps_bytes: list.releases.iter().map(|r| r.bytes).sum(),
                 maps_total_bytes: list.total_bytes,
                 maps_cap_bytes: list.cap_bytes,

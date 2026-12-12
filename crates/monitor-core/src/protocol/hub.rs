@@ -324,6 +324,22 @@ mod tests {
     }
 
     #[test]
+    fn the_event_bytes_of_a_source_map_list_are_additive() {
+        let older: SourceMapsList = serde_json::from_value(json!({
+            "project_id": 1, "releases": [], "maps": [], "truncated": false,
+            "total_bytes": 0, "cap_bytes": 1, "has_token": false
+        }))
+        .unwrap();
+        assert_eq!(older.event_bytes, None, "an older hub does not say");
+        let newer = SourceMapsList {
+            event_bytes: Some(4_096),
+            ..older
+        };
+        let sent = serde_json::to_value(&newer).unwrap();
+        assert_eq!(sent["event_bytes"], 4_096);
+    }
+
+    #[test]
     fn debug_output_of_every_type_with_a_token_or_secret_hides_it() {
         const TOKEN: &str = "hb_token_0123456789abcdef0123456789abcdef";
         const UPLOAD: &str = "svk_upload_feedfacefeedfacefeedfacefeedface";

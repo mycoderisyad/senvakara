@@ -33,8 +33,11 @@ pub(crate) struct FakeHub {
     pub event: Mutex<Option<EventFull>>,
     pub maps: Mutex<Vec<ReleaseMaps>>,
     pub has_token: Mutex<bool>,
-    /// Answers as a hub older than the check's `paused` flag and than
-    /// issue paging and search: it drops what it does not know.
+    /// Bytes of the projects' stored events, as `hub.sourcemaps.list`
+    /// reports them.
+    pub event_bytes: Mutex<u64>,
+    /// Answers as a hub older than the check's `paused` flag, issue paging
+    /// and search, and `event_bytes`: it drops what it does not know.
     pub old: Mutex<bool>,
 }
 
@@ -70,6 +73,7 @@ impl FakeHub {
             truncated: false,
             cap_bytes: 64 << 20,
             has_token: *self.has_token.lock().unwrap(),
+            event_bytes: (!*self.old.lock().unwrap()).then(|| *self.event_bytes.lock().unwrap()),
         }
     }
 

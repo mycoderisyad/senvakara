@@ -71,6 +71,11 @@ pub struct SourceMapsList {
     pub cap_bytes: u64,
     /// Whether the project has an upload token.
     pub has_token: bool,
+    /// Bytes the project's stored events take, as its quota
+    /// (`errors_project_quota_mb`) counts them. Absent from a hub older
+    /// than this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_bytes: Option<u64>,
 }
 
 /// The maps of one release.

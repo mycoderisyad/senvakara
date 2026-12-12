@@ -182,16 +182,21 @@ impl HubStore {
         Ok(())
     }
 
+    /// Bytes the project's stored events take, as its quota counts them.
+    pub(crate) fn event_bytes(&self, project_id: i64) -> Result<u64> {
+        let used: i64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(size), 0) FROM events WHERE project_id = ?1",
+            [project_id],
+            |row| row.get(0),
+        )?;
+        Ok(u64::try_from(used).unwrap_or(0))
+    }
+
     /// Deletes the project's oldest events while it holds more than
     /// `quota` bytes: events other than first events, then first events.
     fn keep_quota(&self, project_id: i64, quota: u64) -> Result<()> {
         for _ in 0..MAX_QUOTA_ROUNDS {
-            let used: i64 = self.conn.query_row(
-                "SELECT COALESCE(SUM(size), 0) FROM events WHERE project_id = ?1",
-                [project_id],
-                |row| row.get(0),
-            )?;
-            if u64::try_from(used).unwrap_or(0) <= quota {
+            if self.event_bytes(project_id)? <= quota {
                 return Ok(());
             }
             if self.drop_oldest_events(Some(project_id), false)? == 0

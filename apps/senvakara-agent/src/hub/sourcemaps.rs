@@ -147,6 +147,7 @@ impl Hub {
             total_bytes: store.map_bytes().map_err(store_failed)?,
             cap_bytes: self.config.sourcemaps_cap_bytes,
             has_token: store.has_upload_token(project_id).map_err(store_failed)?,
+            event_bytes: Some(store.event_bytes(project_id).map_err(store_failed)?),
         })
     }
 
