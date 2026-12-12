@@ -44,7 +44,7 @@ fn what_the_hub_does_not_report_of_a_quota_is_said_and_never_a_zero() {
     let lines = quota_lines(&quota());
     assert_eq!(
         lines[0],
-        "This project may keep 64 MiB of events. The oldest go first."
+        "This project may keep 64 MiB of events and issues together. The oldest go first."
     );
     assert_eq!(
         lines[1],
@@ -61,7 +61,10 @@ fn what_the_hub_does_not_report_of_a_quota_is_said_and_never_a_zero() {
     };
     let lines = quota_lines(&unknown);
     assert!(lines[0].starts_with("The quota of a project is not known here"));
-    assert_eq!(lines[1], "Its events take 2 MiB.");
+    assert_eq!(
+        lines[1],
+        "Its events take 2 MiB. Its issues count toward the quota too."
+    );
 }
 
 #[test]

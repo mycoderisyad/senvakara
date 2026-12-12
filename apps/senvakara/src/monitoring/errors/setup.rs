@@ -48,13 +48,18 @@ pub(super) struct Setup {
 pub(super) fn quota_lines(quota: &QuotaView) -> Vec<String> {
     vec![
         match quota.project_quota_mb {
-            Some(mb) => format!("This project may keep {mb} MiB of events. The oldest go first."),
+            Some(mb) => format!(
+                "This project may keep {mb} MiB of events and issues together. The oldest go first."
+            ),
             None => "The quota of a project is not known here: the hub was not set up from \
                      this computer."
                 .to_string(),
         },
         match quota.project_bytes {
-            Some(used) => format!("Its events take {}.", bytes(used)),
+            Some(used) => format!(
+                "Its events take {}. Its issues count toward the quota too.",
+                bytes(used)
+            ),
             None => "How much its events take is not reported by the hub yet.".to_string(),
         },
         format!(
