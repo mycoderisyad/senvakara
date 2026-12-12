@@ -344,6 +344,35 @@ pub(crate) fn fold_agent(
     Ok(fired.len())
 }
 
+/// Evaluates `rounds` in their order (observations a hub recorded, each
+/// at the time it happened, then its current values) and tells the UI and
+/// the notifier once; a catch-up is summed up. Returns how many
+/// transitions there were. Blocking.
+pub(crate) fn fold_rounds(app: &App, rounds: Vec<Round>, catch_up: bool) -> CmdResult<usize> {
+    let rounds: Vec<Round> = rounds.into_iter().filter(|r| !r.is_empty()).collect();
+    if rounds.is_empty() {
+        return Ok(0);
+    }
+    let state = &app.monitor.service.alerts;
+    let _one = state.round.lock().unwrap();
+    let (fired, notices, generic) = {
+        let mut db = app.state.db.lock().unwrap();
+        if !state.seeded.swap(true, Ordering::SeqCst) {
+            seed_all(&mut db)?;
+        }
+        let mut fired = Vec::new();
+        for round in &rounds {
+            fired.extend(evaluate_round(&db, round)?);
+        }
+        let notices = notices_of(&db, &fired);
+        let generic = db.alert_settings().map(|s| s.generic_text).unwrap_or(false);
+        (fired, notices, generic)
+    };
+    let catch_up = catch_up || !state.started.load(Ordering::SeqCst);
+    announce(app, &fired, &notices, generic, catch_up);
+    Ok(fired.len())
+}
+
 /// Runs one round and tells the UI and the notifier. Blocking.
 pub(crate) fn process(app: &App, round: Round) {
     if let Err(error) = try_process(app, round) {

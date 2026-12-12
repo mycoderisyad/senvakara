@@ -44,7 +44,11 @@ pub enum JumpTarget {
         app_id: String,
         component_id: String,
     },
-    /// An issue of an error project.
+    /// An issue of an error project: `component_id` is the error project
+    /// component (its locator is the hub's project id) and `issue` the
+    /// hub's issue id in decimal, for `App::monitoring_hub_issue`, when the
+    /// alert names one (a new issue or a regression; an error spike does
+    /// not).
     Issue {
         app_id: String,
         component_id: String,

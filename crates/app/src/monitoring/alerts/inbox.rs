@@ -258,8 +258,10 @@ impl App {
     }
 
     /// Polls the provider signals the rules need now (the Alerts tab's
-    /// refresh); host signals come with every live read.
+    /// refresh) and starts a sync of the hub, if any (at most once a
+    /// minute); host signals come with every live read.
     pub async fn monitoring_poll_alerts(self: &Arc<Self>) -> CmdResult<()> {
+        crate::monitoring::hub::sync_soon(self);
         let app = self.clone();
         self.blocking(move || {
             poll_providers(&app, None);
