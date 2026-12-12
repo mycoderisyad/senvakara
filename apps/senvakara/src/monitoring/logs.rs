@@ -4,8 +4,7 @@
 //! Nothing is read until the tab is on screen, and a search or a tail ends when the tab, the
 //! app or the section is left; the backend ends the remote readers. Log lines stay in memory
 //! for as long as the tab shows them and are never written to disk or to the application log.
-//! The files the user names for a component are kept for the session only: the backend does
-//! not store them yet.
+//! The files the user names for a component are stored in the database (`files`).
 //!
 //! Threads: the sink of a search or a tail runs on a backend thread and only queues the event
 //! (`Inbox`); the UI thread drains the queue.
@@ -22,7 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use senvakara_app::monitoring::{
-    LogRunId, LogScope, LogSourceView, NamedFile, SearchEvent, SourceOutcome, TailEvent,
+    LogRunId, LogScope, LogSourceView, SearchEvent, SourceOutcome, TailEvent,
 };
 use senvakara_app::{CoreError, Sink};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -114,8 +113,6 @@ pub(super) struct Logs {
     /// The component picked in that list; empty means all of them.
     scope: RefCell<String>,
     query: RefCell<String>,
-    /// Log files named by the user, for every app, until the desktop closes.
-    named: RefCell<Vec<NamedFile>>,
     probes: RefCell<Vec<LogSourceView>>,
     /// Bumped by every probe: an answer to an older one is dropped.
     probe_request: Cell<u64>,
@@ -258,8 +255,8 @@ impl App {
         self.monitoring_logs_probe();
     }
 
-    /// The tab left the screen: its run ends and nothing it read is kept. The query and the
-    /// named files stay for the next visit.
+    /// The tab left the screen: its run ends and nothing it read is kept. The query stays
+    /// for the next visit; the named files are in the database.
     pub(super) fn monitoring_logs_leave(&self) {
         let logs = &self.mon.logs;
         if logs.entered.borrow_mut().take().is_none() {
@@ -375,7 +372,7 @@ impl App {
         logs.probe_error.borrow_mut().clear();
         self.monitoring_logs_publish_sources(true);
         let backend = self.backend.clone();
-        let named = logs.named.borrow().clone();
+        let named = self.monitoring_named_files();
         self.run(
             async move { backend.monitoring_log_sources(scope, named).await },
             move |app, result| app.monitoring_logs_probed(request, result),

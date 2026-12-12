@@ -74,7 +74,7 @@ impl App {
             max_results: MAX_RESULTS,
             line_cap: None,
             byte_cap: None,
-            named_files: logs.named.borrow().clone(),
+            named_files: self.monitoring_named_files(),
             resume,
         };
         match self
@@ -123,7 +123,7 @@ impl App {
         let tail = LogTail {
             scope,
             query: (!query.is_empty()).then_some(query),
-            named_files: logs.named.borrow().clone(),
+            named_files: self.monitoring_named_files(),
         };
         match self
             .backend
