@@ -42,6 +42,9 @@ AmbientCapabilities=
 KeyringMode=private
 RemoveIPC=yes
 UMask=0077
+# A member of the agent's group may fill every connection with requests that each start a
+# thread and a journalctl; past this the agent refuses new work instead of taking the host's pids.
+TasksMax=1024
 IPAddressDeny=any
 IPAddressAllow=localhost
 
