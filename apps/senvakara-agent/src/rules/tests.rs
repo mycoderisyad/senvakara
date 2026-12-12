@@ -321,3 +321,68 @@ fn a_new_rule_set_drops_the_states_of_rules_and_subjects_it_no_longer_covers() {
         .states
         .is_empty());
 }
+
+/// The hub's default rules are judged by the desktop only (`docs/API.md`
+/// §12.9): their signals are not fed here, so even a value posted under
+/// their names starts no alert. One alert per incident, not two.
+#[test]
+fn the_hub_default_rules_are_unsupported_here_and_never_fire() {
+    let agent = Agent::new();
+    let mut rules = Vec::new();
+    for kind in ["web_endpoint", "error_project"] {
+        let scope = Scope::Component {
+            component: SubjectId::new(format!("{kind}-1")),
+        };
+        rules.extend(
+            default_rules(&KindKey::new(kind), &scope)
+                .into_iter()
+                .map(|rule| HostRule {
+                    rule,
+                    subjects: None,
+                }),
+        );
+    }
+    let mut keys: Vec<String> = rules
+        .iter()
+        .map(|r| match &r.rule.origin {
+            Origin::Default { key } => key.clone(),
+            other => panic!("not a default rule: {other:?}"),
+        })
+        .collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            "certificate_expiring",
+            "endpoint_down",
+            "error_spike",
+            "new_issue",
+            "regression"
+        ]
+    );
+    for rule in &rules {
+        assert!(!fed(rule.rule.signal.as_str()), "{}", rule.rule.signal);
+    }
+    let answer = agent.put(1, rules.clone());
+    assert_eq!(answer.unsupported.len(), rules.len());
+    assert!(agent.rules.get().rules.iter().all(|r| !r.supported));
+    for minute in 0..20 {
+        let at = T0 + minute * 60;
+        agent.rules.board().post(
+            "uptime.status",
+            "web_endpoint-1",
+            at * 1000,
+            Value::Text("down".into()),
+        );
+        agent.post("tls.days_left", "web_endpoint-1", at, 1.0);
+        agent.post("errors.events_5m", "error_project-1", at, 1_000.0);
+        agent.rules.board().post(
+            "errors.newest_issue",
+            "error_project-1",
+            at * 1000,
+            Value::Text(minute.to_string()),
+        );
+        assert!(agent.evaluate(at).is_empty(), "minute {minute}");
+    }
+    assert!(agent.rules.get().states.is_empty());
+}

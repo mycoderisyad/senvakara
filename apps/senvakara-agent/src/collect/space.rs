@@ -31,7 +31,7 @@ pub(super) fn filesystems(mounts: &str) -> Vec<Filesystem> {
         else {
             continue;
         };
-        if SKIPPED_TYPES.contains(&kind) {
+        if SKIPPED_TYPES.contains(&kind) || is_user_fuse(kind) {
             continue;
         }
         let Some(name) = device.strip_prefix("/dev/") else {
@@ -52,6 +52,15 @@ pub(super) fn filesystems(mounts: &str) -> Vec<Filesystem> {
         }
     }
     out.into_iter().map(|(_, fs)| fs).collect()
+}
+
+/// A FUSE mount any user can make with `fusermount`: `fuse` or
+/// `fuse.<subtype>`. Its source field is whatever the user wrote, `/dev/...`
+/// included, and its daemon answers `statvfs`, so it could stall the
+/// collector or report made-up sizes. `fuseblk` (ntfs-3g and the like)
+/// needs root and stays.
+fn is_user_fuse(kind: &str) -> bool {
+    kind == "fuse" || kind.starts_with("fuse.")
 }
 
 /// Undoes the octal escapes of the mount table (`\040` for a space).
@@ -111,6 +120,20 @@ tmpfs /run tmpfs rw 0 0
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_fuse_mount_that_names_a_block_device_is_not_measured() {
+        // Any user may mount FUSE and name its source `/dev/...`; its
+        // daemon could stall `statvfs` or make up the sizes.
+        let mounts = "\
+/dev/vda3 / ext4 rw 0 0
+/dev/evil /srv/x fuse rw,nosuid,nodev 0 0
+/dev/vda3 /a fuse.sshfs rw,nosuid,nodev 0 0
+/dev/sdb1 /mnt/win fuseblk rw 0 0
+";
+        let mounts: Vec<String> = filesystems(mounts).into_iter().map(|fs| fs.mount).collect();
+        assert_eq!(mounts, ["/", "/mnt/win"]);
     }
 
     #[test]

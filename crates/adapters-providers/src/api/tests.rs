@@ -118,6 +118,25 @@ fn a_server_that_echoes_the_token_does_not_get_it_into_the_error() {
     }
 }
 
+/// Keeps the first 200 characters, as the providers' `describe` does.
+fn shortened(response: &Response) -> Error {
+    let text = String::from_utf8_lossy(&response.body);
+    Error::from_status(response.status, text.chars().take(200).collect())
+}
+
+#[test]
+fn a_token_echoed_where_the_message_is_cut_leaves_no_part_behind() {
+    let body = format!("{} {SECRET}", "x".repeat(190));
+    let server = FakeServer::start(vec![reply(403, &[], &body)]);
+    let api = api(&server);
+    let error = api.send(&token(), &request(), &[], shortened).unwrap_err();
+    let text = format!("{error} {error:?}");
+    assert!(
+        !text.contains("tok_api"),
+        "a part of the token leaked: {text}"
+    );
+}
+
 #[test]
 fn no_error_variant_shows_the_token_once_redacted() {
     let leak = format!("echo {SECRET} echo");

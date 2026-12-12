@@ -12,8 +12,8 @@ mod uptime;
 pub use errors::{
     DsnParts, EventFull, EventQuery, EventSummary, IssueAction, IssueDetail, IssueQuery, IssueRow,
     IssueSort, IssueStateSet, IssuesChunk, IssuesQuery, KeyAdd, KeyRemove, ProjectCreate,
-    ProjectDelete, ProjectList, ProjectRow, MAX_EVENTS_PER_ISSUE, MAX_ISSUES_PER_LIST, MAX_KEYS,
-    MAX_PROJECTS,
+    ProjectDelete, ProjectList, ProjectRow, MAX_EVENTS_PER_ISSUE, MAX_ISSUES_PER_LIST,
+    MAX_ISSUE_OFFSET, MAX_ISSUE_TEXT, MAX_KEYS, MAX_PROJECTS,
 };
 pub use sourcemaps::{
     ReleaseMaps, SourceMapRow, SourceMapsDelete, SourceMapsList, SourceMapsQuery, UploadToken,
@@ -224,6 +224,8 @@ mod tests {
                 state: Some(crate::grouping::IssueState::Resolved),
                 sort: IssueSort::Count,
                 limit: 10,
+                offset: 20,
+                text: Some("TypeError".into()),
             }),
             HubRequest::IssuesSetState(IssueStateSet {
                 auth: auth.clone(),
@@ -282,6 +284,116 @@ mod tests {
             HubRequest::parse("hub.sourcemaps.delete", delete).is_err(),
             "a delete names its release, even the empty one"
         );
+    }
+
+    #[test]
+    fn the_paused_flag_is_sent_only_when_set_and_defaults_to_running() {
+        let mut check: CheckSpec = serde_json::from_value(json!({
+            "id": "db",
+            "target": {"type": "tcp", "host": "db.example.org", "port": 5432}
+        }))
+        .unwrap();
+        assert!(!check.paused, "a set from an older desktop runs");
+        assert!(serde_json::to_value(&check)
+            .unwrap()
+            .get("paused")
+            .is_none());
+        check.paused = true;
+        let sent = serde_json::to_value(&check).unwrap();
+        assert_eq!(sent["paused"], json!(true));
+        assert_eq!(serde_json::from_value::<CheckSpec>(sent).unwrap(), check);
+        let status: CheckStatus = serde_json::from_value(json!({
+            "id": "db", "name": "", "kind": "tcp", "status": "up",
+            "last": null, "open_incident": null, "days_left": null
+        }))
+        .unwrap();
+        assert!(!status.paused, "an older hub's status reads as running");
+    }
+
+    #[test]
+    fn issue_paging_and_search_are_additive_fields() {
+        let older: IssuesQuery = serde_json::from_value(json!({"project_id": 1})).unwrap();
+        assert_eq!(
+            (older.offset, older.text.as_deref(), older.limit),
+            (0, None, 500)
+        );
+        let sent = serde_json::to_value(&older).unwrap();
+        assert!(sent.get("offset").is_none() && sent.get("text").is_none());
+        let chunk: IssuesChunk = serde_json::from_value(json!({"issues": []})).unwrap();
+        assert_eq!(chunk.offset, None, "an older hub's chunk has no offset");
+    }
+
+    #[test]
+    fn the_event_bytes_of_a_source_map_list_are_additive() {
+        let older: SourceMapsList = serde_json::from_value(json!({
+            "project_id": 1, "releases": [], "maps": [], "truncated": false,
+            "total_bytes": 0, "cap_bytes": 1, "has_token": false
+        }))
+        .unwrap();
+        assert_eq!(older.event_bytes, None, "an older hub does not say");
+        let newer = SourceMapsList {
+            event_bytes: Some(4_096),
+            ..older
+        };
+        let sent = serde_json::to_value(&newer).unwrap();
+        assert_eq!(sent["event_bytes"], 4_096);
+    }
+
+    #[test]
+    fn debug_output_of_every_type_with_a_token_or_secret_hides_it() {
+        const TOKEN: &str = "hb_token_0123456789abcdef0123456789abcdef";
+        const UPLOAD: &str = "svk_upload_feedfacefeedfacefeedfacefeedface";
+        let auth = WriteAuth {
+            secret: SECRET.into(),
+        };
+        let check: CheckSpec = serde_json::from_value(json!({
+            "id": "backup",
+            "target": {"type": "heartbeat", "token": TOKEN, "period_secs": 3600}
+        }))
+        .unwrap();
+        let put = ChecksPut {
+            auth: auth.clone(),
+            version: 1,
+            checks: vec![check.clone()],
+        };
+        let token = UploadToken {
+            project_id: 2,
+            upload_token: UPLOAD.into(),
+        };
+        let printed = [
+            format!("{:?}", check.target),
+            format!("{check:?}"),
+            format!("{put:?}"),
+            format!(
+                "{:?}",
+                ChecksList {
+                    version: 1,
+                    checks: vec![check],
+                }
+            ),
+            format!("{:?}", Request::Hub(HubRequest::ChecksPut(put))),
+            format!("{token:?}"),
+            format!(
+                "{:?}",
+                HubRequest::SourceMapsToken(UploadTokenNew {
+                    auth,
+                    project_id: 2,
+                })
+            ),
+        ];
+        for text in printed {
+            for secret in [TOKEN, UPLOAD, SECRET] {
+                assert!(!text.contains(secret), "{text}");
+            }
+        }
+        let shown = format!("{token:?}");
+        assert!(shown.contains("<redacted>") && shown.contains("project_id: 2"));
+        let empty = Target::Heartbeat {
+            token: None,
+            period_secs: 60,
+            grace_secs: 0,
+        };
+        assert!(format!("{empty:?}").contains("token: None"));
     }
 
     #[test]

@@ -35,11 +35,18 @@ async fn a_check_is_added_linked_edited_paused_and_removed_on_the_hub() {
         .monitoring_hub_pause_check(id.clone(), true)
         .await
         .unwrap();
-    let windows = w.fake.hub.windows.lock().unwrap().clone();
-    assert_eq!(windows.len(), 1);
-    assert_eq!(windows[0].label, PAUSE_LABEL);
+    // The hub's flag, not a window; the check's next edit keeps it.
+    assert!(w.fake.hub.checks.lock().unwrap().1[0].paused);
+    assert!(w.fake.hub.windows.lock().unwrap().is_empty());
     let listed = w.app.monitoring_hub_checks().await.unwrap();
-    assert!(listed.checks[0].paused);
+    assert!(listed.checks[0].paused && listed.checks[0].spec.paused);
+    let json = serde_json::to_string(&listed.checks[0]).unwrap();
+    assert_eq!(json.matches("\"paused\"").count(), 1, "{json}");
+    w.app
+        .monitoring_hub_edit_check(id.clone(), http("Shop front", Some(site.id.clone())))
+        .await
+        .unwrap();
+    assert!(w.fake.hub.checks.lock().unwrap().1[0].paused);
     // The user's own windows do not show the pause, and keep it.
     assert!(w.app.monitoring_hub_maintenance().await.unwrap().is_empty());
     let nightly = MaintenanceEntry {
@@ -57,12 +64,13 @@ async fn a_check_is_added_linked_edited_paused_and_removed_on_the_hub() {
         .await
         .unwrap();
     assert_eq!(kept, vec![nightly]);
-    assert_eq!(w.fake.hub.windows.lock().unwrap().len(), 2);
+    assert_eq!(w.fake.hub.windows.lock().unwrap().len(), 1);
     w.app
         .monitoring_hub_pause_check(id.clone(), false)
         .await
         .unwrap();
     assert!(!w.app.monitoring_hub_checks().await.unwrap().checks[0].paused);
+    assert!(!w.fake.hub.checks.lock().unwrap().1[0].paused);
 
     w.app.monitoring_hub_remove_check(id.clone()).await.unwrap();
     assert!(w.fake.hub.checks.lock().unwrap().1.is_empty());
@@ -74,6 +82,49 @@ async fn a_check_is_added_linked_edited_paused_and_removed_on_the_hub() {
         "{}",
         missing.message
     );
+}
+
+#[tokio::test]
+async fn a_hub_older_than_the_pause_flag_gets_the_old_pause_window() {
+    let w = hub_world(&[Role::HubUptime]);
+    *w.fake.hub.old.lock().unwrap() = true;
+    let id = w
+        .app
+        .monitoring_hub_add_check(http("Shop", None))
+        .await
+        .unwrap()
+        .check
+        .spec
+        .id;
+    w.app
+        .monitoring_hub_pause_check(id.clone(), true)
+        .await
+        .unwrap();
+    assert!(!w.fake.hub.checks.lock().unwrap().1[0].paused);
+    let windows = w.fake.hub.windows.lock().unwrap().clone();
+    assert_eq!(windows.len(), 1);
+    assert_eq!(windows[0].label, PAUSE_LABEL);
+    assert_eq!(windows[0].check_id.as_deref(), Some(id.as_str()));
+    assert!(w.app.monitoring_hub_checks().await.unwrap().checks[0].paused);
+
+    // Resumed: the window goes. A newer hub with an old window loses it too.
+    w.app
+        .monitoring_hub_pause_check(id.clone(), false)
+        .await
+        .unwrap();
+    assert!(w.fake.hub.windows.lock().unwrap().is_empty());
+    assert!(!w.app.monitoring_hub_checks().await.unwrap().checks[0].paused);
+    w.app
+        .monitoring_hub_pause_check(id.clone(), true)
+        .await
+        .unwrap();
+    *w.fake.hub.old.lock().unwrap() = false;
+    w.app
+        .monitoring_hub_pause_check(id.clone(), true)
+        .await
+        .unwrap();
+    assert!(w.fake.hub.windows.lock().unwrap().is_empty());
+    assert!(w.fake.hub.checks.lock().unwrap().1[0].paused);
 }
 
 #[tokio::test]
@@ -194,7 +245,7 @@ async fn an_endpoint_shows_the_worst_of_its_checks_that_are_not_paused() {
     use senvakara_monitor_core::protocol::CheckStatus;
     let w = hub_world(&[Role::HubUptime]);
     let site = endpoint(&w);
-    for id in ["a", "b"] {
+    for id in ["a", "b", "c"] {
         w.app
             .monitoring_hub_link_check(id.into(), Some(site.id.clone()))
             .unwrap();
@@ -207,18 +258,26 @@ async fn an_endpoint_shows_the_worst_of_its_checks_that_are_not_paused() {
         last: None,
         open_incident: None,
         days_left,
+        paused: false,
     };
+    // `c` is paused by the hub's flag: its 3 days left do not count.
     *w.fake.hub.status.lock().unwrap() = vec![
         status("a", Status::Up, Some(40)),
         status("b", Status::Down, Some(12)),
+        CheckStatus {
+            paused: true,
+            ..status("c", Status::Down, Some(3))
+        },
     ];
     let states = w.app.monitoring_hub_endpoint_states().await.unwrap();
     assert_eq!(states.len(), 1);
     assert_eq!(states[0].status, Status::Down);
     assert_eq!(states[0].days_left, Some(12));
-    assert_eq!(states[0].check_ids, vec!["a".to_string(), "b".to_string()]);
+    assert_eq!(states[0].check_ids, ["a", "b", "c"]);
     let listed = w.app.monitoring_hub_check_status().await.unwrap();
     assert_eq!(listed[0].name, "x y");
+    let paused: Vec<bool> = listed.iter().map(|c| c.paused).collect();
+    assert_eq!(paused, [false, false, true]);
 
     // A cached answer serves the next 30 s; a hub gone after that is said.
     let asked = w.fake.count("hub.status");

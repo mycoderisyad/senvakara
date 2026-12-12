@@ -168,6 +168,8 @@ impl Cloudflare {
                 missing,
             });
         };
+        // An id from Cloudflare's answer goes into paths like one typed in.
+        check_id("account id", &chosen)?;
         // A refusal names a missing permission; a dead token ends the check;
         // anything else (no data, a plan limit) says nothing about it.
         let mut note = |result: Result<(), Error>, permission: &str| match result {

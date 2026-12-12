@@ -29,6 +29,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
+use crate::monitoring::hub::text;
+
 /// Longest the agent may take to answer HELLO.
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Longest a one-shot request may wait for its answer.
@@ -77,9 +79,10 @@ pub(crate) enum AgentError {
 }
 
 impl AgentError {
-    /// One plain sentence for a details line or the log.
+    /// One plain sentence for a details line or the log. The agent's own
+    /// words in it are data: one line, capped.
     pub(crate) fn sentence(&self) -> String {
-        match self {
+        let sentence = match self {
             AgentError::NotAgent { .. } => {
                 "Something other than the agent answered (a forced command or a banner)".into()
             }
@@ -100,7 +103,8 @@ impl AgentError {
                 _ => format!("The agent refused the request ({message})"),
             },
             AgentError::BadAnswer(why) => format!("The agent's answer could not be read ({why})"),
-        }
+        };
+        text::line(&sentence, text::SHORT)
     }
 }
 

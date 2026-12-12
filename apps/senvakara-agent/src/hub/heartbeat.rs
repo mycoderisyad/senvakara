@@ -88,7 +88,7 @@ impl Hub {
         });
     }
 
-    /// Judges every heartbeat, at most once per
+    /// Judges every heartbeat that is not paused, at most once per
     /// [`HEARTBEAT_EVERY_SECS`].
     pub(crate) fn judge_heartbeats(&self, now_ms: i64) {
         let last = self.last_judged_ms.load(Ordering::SeqCst);
@@ -100,7 +100,7 @@ impl Hub {
         let ids: Vec<String> = self
             .check_specs()
             .into_iter()
-            .filter(|spec| heartbeat_of(&spec.target).is_some())
+            .filter(|spec| !spec.paused && heartbeat_of(&spec.target).is_some())
             .map(|spec| spec.id)
             .collect();
         for id in ids {

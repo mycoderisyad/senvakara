@@ -208,6 +208,15 @@ impl Client {
                 Instant::now().checked_add(Duration::from_secs(retry_after_secs));
             return Err(Error::RateLimited { retry_after_secs });
         }
+        if !(200..=299).contains(&response.status) {
+            // The token goes before the message is read: it is shortened, and
+            // a cut-off token would no longer match the redaction.
+            wire::check_status(&Response {
+                status: response.status,
+                headers: response.headers.clone(),
+                body: wire::blank(&response.body, token.as_bytes()),
+            })?;
+        }
         wire::check_status(&response)?;
         if let (Some(key), 200, Some(etag)) = (cache_key, response.status, response.header("etag"))
         {

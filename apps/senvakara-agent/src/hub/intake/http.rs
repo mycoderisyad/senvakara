@@ -7,6 +7,7 @@
 //! other than `chunked`, never both it and `Content-Length`, one
 //! `Content-Length` only, no bare CR. Lines may end in CRLF or LF.
 
+use std::fmt;
 use std::io::{self, BufRead, Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
@@ -88,12 +89,29 @@ pub(crate) enum BodyKind {
     Chunked,
 }
 
-/// A request head. Header names are lowercase.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A request head. Header names are lowercase. Its `Debug` shows no
+/// header value (an upload token rides in `authorization`) and no
+/// heartbeat token (`/hb/<token>`).
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Request {
     pub(crate) method: String,
     pub(crate) target: String,
     headers: Vec<(String, String)>,
+}
+
+impl fmt::Debug for Request {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let target = match self.target.strip_prefix("/hb/") {
+            Some(_) => "/hb/<redacted>",
+            None => self.target.as_str(),
+        };
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("Request")
+            .field("method", &self.method)
+            .field("target", &target)
+            .field("headers", &names)
+            .finish()
+    }
 }
 
 impl Request {
@@ -416,6 +434,21 @@ mod tests {
         assert_eq!((request.method.as_str(), request.path()), ("POST", "/hb/x"));
         assert_eq!(request.header("x-a"), Ok(Some("v")));
         assert_eq!(request.body_kind(), Ok(BodyKind::Empty));
+    }
+
+    #[test]
+    fn debug_output_hides_heartbeat_tokens_and_header_values() {
+        let token = "0123456789abcdef0123456789abcdef";
+        let upload = "svk_upload_feedfacefeedfacefeedface";
+        let text = format!(
+            "POST /hb/{token} HTTP/1.1\r\nAuthorization: Bearer {upload}\r\nHost: h\r\n\r\n"
+        );
+        let printed = format!("{:?}", head(&text).unwrap());
+        assert!(!printed.contains(token), "{printed}");
+        assert!(!printed.contains(upload), "{printed}");
+        assert!(printed.contains("/hb/<redacted>") && printed.contains("authorization"));
+        let envelope = head("POST /api/3/envelope/ HTTP/1.1\r\n\r\n").unwrap();
+        assert!(format!("{envelope:?}").contains("/api/3/envelope/"));
     }
 
     #[test]

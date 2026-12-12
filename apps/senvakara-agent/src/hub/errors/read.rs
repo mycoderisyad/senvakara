@@ -6,16 +6,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use senvakara_monitor_core::protocol::{
     to_payload, End, EndStatus, ErrorCode, ErrorReply, EventFull, Frame, HubSignal, IssueDetail,
-    IssueQuery, IssueSort, IssuesChunk, IssuesQuery, Kind, SignalList, MAX_EVENTS_PER_ISSUE,
-    MAX_ISSUES_PER_LIST,
+    IssueQuery, IssueRow, IssueSort, IssuesChunk, IssuesQuery, Kind, SignalList,
+    MAX_EVENTS_PER_ISSUE, MAX_FRAME_LEN, MAX_ISSUES_PER_LIST, MAX_ISSUE_OFFSET, MAX_ISSUE_TEXT,
+    MIN_FRAME_LEN,
 };
 use senvakara_monitor_core::rules::Value;
 
 use super::not_found;
+use crate::hub::store::IssueFilter;
 use crate::hub::uptime::store_failed;
 use crate::hub::Hub;
 
-/// Issues per CHUNK of `hub.issues.list` (about 1 KiB each).
+/// Issues read per page of `hub.issues.list` (about 1 KiB each, up to
+/// about 20 KiB); a page too large for one CHUNK is split.
 const ISSUES_PER_CHUNK: u32 = 200;
 /// The window of `errors.events_5m`.
 const FIVE_MINUTES_MS: i64 = 5 * 60_000;
@@ -76,7 +79,9 @@ impl Hub {
 }
 
 /// Streams the issues of a project (`hub.issues.list`) as CHUNKs and
-/// returns the END.
+/// returns the END. The query's `offset` skips that many matching issues
+/// before the first one sent, and its `text` keeps the issues whose title
+/// or culprit contains it, ASCII letters compared case-insensitively.
 pub(crate) fn stream_issues(
     hub: &Hub,
     id: u32,
@@ -94,19 +99,35 @@ pub(crate) fn stream_issues(
         let reply = ErrorReply::new(ErrorCode::BadParams, "limit must be at least 1");
         return Ok(reply.to_frame(id));
     }
+    if query.offset > MAX_ISSUE_OFFSET {
+        let message = format!("offset must be at most {MAX_ISSUE_OFFSET}");
+        return Ok(ErrorReply::new(ErrorCode::BadParams, message).to_frame(id));
+    }
+    let text = query.text.as_deref().map(str::trim).unwrap_or_default();
+    if text.len() > MAX_ISSUE_TEXT {
+        let message = format!("text must be at most {MAX_ISSUE_TEXT} bytes");
+        return Ok(ErrorReply::new(ErrorCode::BadParams, message).to_frame(id));
+    }
+    let text = text.to_ascii_lowercase();
+    let filter = IssueFilter {
+        state: query.state,
+        sort: query.sort,
+        text: (!text.is_empty()).then_some(text.as_str()),
+    };
+    let mut offset = query.offset;
     let mut after = None;
     while left > 0 {
         if cancel.load(Ordering::SeqCst) {
             return Ok(End::new(EndStatus::Cancelled, "cancelled").to_frame(id));
         }
         let wanted = left.min(ISSUES_PER_CHUNK);
-        let page = hub.store.lock().unwrap().issues_page(
-            query.project_id,
-            query.state,
-            query.sort,
-            after,
-            wanted,
-        );
+        let page =
+            hub.store
+                .lock()
+                .unwrap()
+                .issues_page(query.project_id, &filter, after, offset, wanted);
+        // Later pages go on from the last issue sent.
+        offset = 0;
         let issues = match page {
             Ok(issues) => issues,
             Err(error) => {
@@ -123,17 +144,51 @@ pub(crate) fn stream_issues(
             (key, row.id)
         });
         left -= issues.len() as u32;
-        if !issues.is_empty() {
-            match to_payload(&IssuesChunk { issues }) {
-                Ok(payload) => send(&Frame::new(Kind::Chunk, id, payload))?,
-                Err(error) => {
-                    return Ok(End::new(EndStatus::Failed, error.to_string()).to_frame(id));
-                }
-            }
+        if let Some(end) = send_fitting(id, issues, query.offset, send)? {
+            return Ok(end.to_frame(id));
         }
         if !full {
             break;
         }
     }
     Ok(End::new(EndStatus::Complete, "").to_frame(id))
+}
+
+/// Sends `issues` as CHUNKs that each fit in a frame: a page whose JSON is
+/// too large (fifty long releases and environments make an issue about
+/// 20 KiB) is halved until its parts fit, in order. Returns the END to stop
+/// with when an issue cannot be written or does not fit alone.
+fn send_fitting(
+    id: u32,
+    issues: Vec<IssueRow>,
+    offset: u32,
+    send: &mut dyn FnMut(&Frame) -> io::Result<()>,
+) -> io::Result<Option<End>> {
+    let mut pending = vec![issues];
+    while let Some(issues) = pending.pop() {
+        if issues.is_empty() {
+            continue;
+        }
+        let chunk = IssuesChunk {
+            issues,
+            offset: Some(offset),
+        };
+        let payload = match to_payload(&chunk) {
+            Ok(payload) => payload,
+            Err(error) => return Ok(Some(End::new(EndStatus::Failed, error.to_string()))),
+        };
+        if payload.len() + MIN_FRAME_LEN as usize <= MAX_FRAME_LEN as usize {
+            send(&Frame::new(Kind::Chunk, id, payload))?;
+            continue;
+        }
+        let mut front = chunk.issues;
+        if front.len() == 1 {
+            let reason = format!("issue {} is too large for one frame", front[0].id);
+            return Ok(Some(End::new(EndStatus::Failed, reason)));
+        }
+        let back = front.split_off(front.len() / 2);
+        pending.push(back);
+        pending.push(front);
+    }
+    Ok(None)
 }

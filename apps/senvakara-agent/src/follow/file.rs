@@ -40,6 +40,13 @@ pub trait LogFiles: Send + Sync {
 }
 
 /// The files of this system.
+///
+/// On Linux a path is opened without following a symbolic link in its last
+/// part and without waiting (`O_NOFOLLOW | O_NONBLOCK`), and anything but a
+/// regular file is refused before a byte is read. Whoever can write the
+/// directory of a followed log could otherwise swap the log for a FIFO,
+/// whose open blocks the follower for good, or for a link to a file only
+/// this agent's groups may read.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemLogFiles;
 
@@ -48,9 +55,31 @@ struct SystemFile {
     id: FileId,
 }
 
+/// Opens `path` for reading, refusing a symbolic link and never blocking.
+#[cfg(target_os = "linux")]
+fn open_plain(path: &str) -> io::Result<std::fs::File> {
+    use rustix::fs::{Mode, OFlags};
+    use rustix::io::Errno;
+
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY;
+    match rustix::fs::open(path, flags | OFlags::CLOEXEC, Mode::empty()) {
+        Ok(fd) => Ok(std::fs::File::from(fd)),
+        Err(Errno::LOOP) => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a symbolic link; name the file it points to",
+        )),
+        Err(errno) => Err(errno.into()),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn open_plain(path: &str) -> io::Result<std::fs::File> {
+    std::fs::File::open(path)
+}
+
 impl LogFiles for SystemLogFiles {
     fn open(&self, path: &str) -> io::Result<Box<dyn LogFile>> {
-        let file = std::fs::File::open(path)?;
+        let file = open_plain(path)?;
         let meta = file.metadata()?;
         if !meta.is_file() {
             return Err(io::Error::new(
@@ -302,4 +331,47 @@ fn read_lines(
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use rustix::fs::{FileType, Mode, CWD};
+
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sv-follow-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_fifo_at_a_followed_path_is_refused_at_once() {
+        let path = scratch("fifo").join("app.log");
+        rustix::fs::mknodat(CWD, &path, FileType::Fifo, Mode::from_raw_mode(0o600), 0).unwrap();
+        let text = path.to_str().unwrap().to_string();
+        let (sender, opened) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(SystemLogFiles.open(&text).is_ok());
+        });
+        let opened = opened.recv_timeout(Duration::from_secs(5));
+        assert_eq!(opened, Ok(false), "the open of a FIFO blocked or passed");
+    }
+
+    #[test]
+    fn a_symbolic_link_at_a_followed_path_is_refused() {
+        let dir = scratch("link");
+        let target = dir.join("readable-by-the-agent-only");
+        std::fs::write(&target, "not a log\n").unwrap();
+        let link = dir.join("app.log");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let refused = SystemLogFiles.open(link.to_str().unwrap()).err();
+        assert_eq!(refused.map(|e| e.kind()), Some(io::ErrorKind::InvalidInput));
+        assert!(SystemLogFiles.open(target.to_str().unwrap()).is_ok());
+    }
 }

@@ -483,6 +483,30 @@ mod tests {
     }
 
     #[test]
+    fn removing_the_agent_or_the_hub_takes_the_proxy_sites_down_before_the_port_is_free() {
+        // MON-IMPL-51: a hub site left behind forwards public intake (keys
+        // and tokens) to whoever binds the freed loopback port next.
+        let catalog = Catalog::bundled().unwrap();
+        for (module, frees_port) in [
+            (
+                "monitoring.agent",
+                "systemctl disable --now senvakara-agent",
+            ),
+            ("monitoring.hub", "systemctl restart senvakara-agent"),
+        ] {
+            let remove = &catalog.get(module).unwrap().files["remove.sh"];
+            let port = remove.find(frees_port).expect(frees_port);
+            for site in [
+                "/etc/caddy/conf.d/senvakara-hub.caddy",
+                "/etc/nginx/conf.d/senvakara-hub.conf",
+            ] {
+                let gone = remove.find(site).unwrap_or(usize::MAX);
+                assert!(gone < port, "{module} removes {site} first");
+            }
+        }
+    }
+
+    #[test]
     fn os_release_gives_id_and_version() {
         let text = "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\n\
                     VERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\n";

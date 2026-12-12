@@ -29,6 +29,14 @@ pub(crate) struct NewEvent<'a> {
     pub(crate) received_ms: i64,
 }
 
+/// Which issues of a project a list reads, in which order.
+pub(crate) struct IssueFilter<'a> {
+    pub(crate) state: Option<IssueState>,
+    pub(crate) sort: IssueSort,
+    /// Lowercase text the title or culprit must contain.
+    pub(crate) text: Option<&'a str>,
+}
+
 fn state_word(state: IssueState) -> &'static str {
     match state {
         IssueState::Unresolved => "unresolved",
@@ -151,7 +159,7 @@ impl HubStore {
              ON CONFLICT (project_id, minute_ms) DO UPDATE SET count = count + 1",
             params![new.project_id, minute],
         )?;
-        self.keep_quota(new.project_id, quota)?;
+        self.keep_quota(new.project_id, issue_id, quota)?;
         tx.commit()?;
         let row = IssueRow {
             id: issue_id,
@@ -174,25 +182,66 @@ impl HubStore {
         Ok(())
     }
 
-    /// Deletes the project's oldest events while it holds more than
-    /// `quota` bytes: events other than first events, then first events.
-    fn keep_quota(&self, project_id: i64, quota: u64) -> Result<()> {
+    /// Bytes the project's stored events take; its quota also counts its
+    /// issue rows ([`Self::issue_bytes`]).
+    pub(crate) fn event_bytes(&self, project_id: i64) -> Result<u64> {
+        let used: i64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(size), 0) FROM events WHERE project_id = ?1",
+            [project_id],
+            |row| row.get(0),
+        )?;
+        Ok(u64::try_from(used).unwrap_or(0))
+    }
+
+    /// Bytes the project's issue rows take. `octet_length` reads only the
+    /// record headers, not the JSON itself.
+    fn issue_bytes(&self, project_id: i64) -> Result<u64> {
+        let used: i64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(octet_length(issue)), 0) FROM issues WHERE project_id = ?1",
+            [project_id],
+            |row| row.get(0),
+        )?;
+        Ok(u64::try_from(used).unwrap_or(0))
+    }
+
+    /// Deletes from the project while its events and issue rows take more
+    /// than `quota` bytes, oldest first: events other than first events,
+    /// then resolved and ignored issues with their events, then first
+    /// events, then open issues. Never the issue `keep`, which the event
+    /// being stored belongs to.
+    fn keep_quota(&self, project_id: i64, keep: i64, quota: u64) -> Result<()> {
         for _ in 0..MAX_QUOTA_ROUNDS {
-            let used: i64 = self.conn.query_row(
-                "SELECT COALESCE(SUM(size), 0) FROM events WHERE project_id = ?1",
-                [project_id],
-                |row| row.get(0),
-            )?;
-            if u64::try_from(used).unwrap_or(0) <= quota {
+            if self.event_bytes(project_id)? + self.issue_bytes(project_id)? <= quota {
                 return Ok(());
             }
             if self.drop_oldest_events(Some(project_id), false)? == 0
+                && self.drop_oldest_issues(Some(project_id), Some(keep), false)? == 0
                 && self.drop_oldest_events(Some(project_id), true)? == 0
+                && self.drop_oldest_issues(Some(project_id), Some(keep), true)? == 0
             {
                 return Ok(());
             }
         }
         Ok(())
+    }
+
+    /// Deletes the [`PRUNE_BATCH`] issues of `project_id` (or of every
+    /// project) seen least recently, with their events: resolved and
+    /// ignored ones only unless `open` is set, and never `keep`.
+    pub(crate) fn drop_oldest_issues(
+        &self,
+        project_id: Option<i64>,
+        keep: Option<i64>,
+        open: bool,
+    ) -> Result<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM issues WHERE id IN (
+                 SELECT id FROM issues
+                 WHERE (?1 IS NULL OR project_id = ?1) AND id <> COALESCE(?2, -1)
+                   AND (?3 OR state <> 'unresolved')
+                 ORDER BY last_seen_ms, id LIMIT ?4)",
+            params![project_id, keep, open, PRUNE_BATCH],
+        )?)
     }
 
     /// Deletes the oldest [`PRUNE_BATCH`] events of `project_id` (or of
@@ -229,16 +278,19 @@ impl HubStore {
     }
 
     /// Up to `limit` issues of a project after `after` (the sort key and id
-    /// of the previous page's last issue).
+    /// of the previous page's last issue), skipping `offset` first, and only
+    /// those whose title or culprit contains `text` (already lowercase;
+    /// SQLite's `lower` folds ASCII letters only, so only those match
+    /// without case). The text is a bound parameter, never part of the SQL.
     pub(crate) fn issues_page(
         &self,
         project_id: i64,
-        state: Option<IssueState>,
-        sort: IssueSort,
+        filter: &IssueFilter<'_>,
         after: Option<(i64, i64)>,
+        offset: u32,
         limit: u32,
     ) -> Result<Vec<IssueRow>> {
-        let key = match sort {
+        let key = match filter.sort {
             IssueSort::LastSeen => "last_seen_ms",
             IssueSort::Count => "count",
         };
@@ -247,15 +299,20 @@ impl HubStore {
             "SELECT id, project_id, issue FROM issues
              WHERE project_id = ?1 AND (?2 IS NULL OR state = ?2)
                AND ({key}, id) < (?3, ?4)
-             ORDER BY {key} DESC, id DESC LIMIT ?5"
+               AND (?6 IS NULL
+                    OR instr(lower(json_extract(issue, '$.title')), ?6) > 0
+                    OR instr(lower(json_extract(issue, '$.culprit')), ?6) > 0)
+             ORDER BY {key} DESC, id DESC LIMIT ?5 OFFSET ?7"
         ))?;
         let rows = stmt.query_map(
             params![
                 project_id,
-                state.map(state_word),
+                filter.state.map(state_word),
                 after_key,
                 after_id,
-                limit
+                limit,
+                filter.text,
+                offset
             ],
             issue_row,
         )?;

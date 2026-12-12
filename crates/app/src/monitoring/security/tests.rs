@@ -1,6 +1,8 @@
 //! The Security tab against the fake SSH host, with the combined read of
 //! an Ubuntu 24.04 host (scrubbed) as the first answer.
 
+use std::time::Duration;
+
 use senvakara_monitor_core::security::{EventKind, SecurityPart, Unavailable};
 use senvakara_storage::SshAuth;
 
@@ -238,4 +240,19 @@ async fn a_host_without_openssl_or_an_app_without_a_host_says_why() {
     assert!(view.hosts.is_empty());
     assert_eq!(view.certs[0].reason, CERT_NO_HOST);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_read_that_hangs_is_stopped_at_its_deadline() {
+    let dir = temp_dir();
+    let (app, fake, host_id) = on_fake(&dir).await;
+    *app.monitor.service.security.deadline.lock().unwrap() = Some(Duration::from_secs(1));
+    fake.knobs.lock().unwrap().hang.push("sv-security".into());
+    let scope = SecurityScope::Host { host_id };
+    let read = tokio::time::timeout(Duration::from_secs(30), app.monitoring_security(scope));
+    let view = read
+        .await
+        .expect("still reading past its deadline")
+        .unwrap();
+    assert_eq!(view.hosts.len(), 1);
 }

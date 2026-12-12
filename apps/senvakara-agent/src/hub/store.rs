@@ -15,7 +15,7 @@ mod sourcemaps;
 mod uploads;
 
 pub(crate) use checks::{token_hash, PutRefused, StoredCheck};
-pub(crate) use issues::NewEvent;
+pub(crate) use issues::{IssueFilter, NewEvent};
 pub(crate) use prune::{hour_of, RollCheck, DAY_MS, HOUR_MS, RAW_DAYS};
 pub(crate) use sourcemaps::{NewBundle, NewMap};
 
@@ -28,6 +28,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/hub/0001_uptime.sql"),
     include_str!("../../migrations/hub/0002_errors.sql"),
     include_str!("../../migrations/hub/0003_sourcemaps.sql"),
+    include_str!("../../migrations/hub/0004_paused.sql"),
 ];
 
 /// Room kept below the cap for the write-ahead log.

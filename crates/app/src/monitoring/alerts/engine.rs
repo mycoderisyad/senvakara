@@ -6,6 +6,10 @@
 //! Rounds come from every live host read (the scheduler's observer) and
 //! from provider polls. One round runs at a time.
 
+mod from_agent;
+
+pub(crate) use from_agent::{fold_agent, tell_agent, Heard};
+
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -95,15 +99,20 @@ fn json<T: Serialize>(value: &T) -> CmdResult<String> {
 }
 
 /// Folds `transition` into the inbox of its app; returns the entry it
-/// joined or opened.
+/// joined or opened. A start of a subject the inbox already shows firing
+/// is not news: the other side of a rule handed between the desktop and an
+/// agent announced it, so `transition` stops notifying.
 fn fold(
     db: &Db,
     row: &RuleRow,
     rule: &Rule,
-    transition: &Transition,
+    transition: &mut Transition,
     detail: Option<&str>,
 ) -> CmdResult<(Option<String>, JumpTarget)> {
-    let since = transition.at_ms - INBOX_QUIET_SECS as i64 * 1000;
+    // An agent's time may be anything: no arithmetic on it may overflow.
+    let since = transition
+        .at_ms
+        .saturating_sub(INBOX_QUIET_SECS as i64 * 1000);
     let stored = db
         .inbox_to_fold(&row.app_id, &row.id, since)
         .map_err(|e| db_err("monitoring", e))?;
@@ -112,6 +121,13 @@ fn fold(
         .iter()
         .filter_map(|r| Some((r, serde_json::from_str(&r.entry_json).ok()?)))
         .unzip();
+    if transition.kind == TransitionKind::StartedFiring
+        && entries
+            .iter()
+            .any(|e| e.firing.contains(&transition.subject))
+    {
+        transition.notify = false;
+    }
     let before = entries.clone();
     let app = AppId::new(row.app_id.clone())
         .ok_or_else(|| CoreError::new(ErrorCode::InternalError, "a rule without an app"))?;
@@ -193,8 +209,8 @@ pub(crate) fn evaluate_round(db: &Db, round: &Round) -> CmdResult<Vec<Fired>> {
                 .map_err(|e| db_err("monitoring", e))?;
         }
         let detail = round.details.get(&key).map(String::as_str);
-        for transition in evaluation.transitions {
-            let (entry_id, jump) = fold(db, &row, &rule, &transition, detail)?;
+        for mut transition in evaluation.transitions {
+            let (entry_id, jump) = fold(db, &row, &rule, &mut transition, detail)?;
             fired.push(Fired {
                 app_id: row.app_id.clone(),
                 entry_id,
@@ -250,6 +266,12 @@ fn notices_of(db: &Db, fired: &[Fired]) -> Vec<AlertNotice> {
 
 /// Tells the UI and the notifier about `fired`.
 fn announce(app: &App, fired: &[Fired], notices: &[AlertNotice], generic: bool, catch_up: bool) {
+    show(app, fired);
+    tell(app, notices, generic, catch_up);
+}
+
+/// Tells the UI about `fired`.
+fn show(app: &App, fired: &[Fired]) {
     let state = &app.monitor.service.alerts;
     if !fired.is_empty() {
         state.started.store(true, Ordering::SeqCst);
@@ -274,6 +296,11 @@ fn announce(app: &App, fired: &[Fired], notices: &[AlertNotice], generic: bool, 
             state.events.lock().unwrap().take();
         }
     }
+}
+
+/// Tells the notifier about `notices`.
+fn tell(app: &App, notices: &[AlertNotice], generic: bool, catch_up: bool) {
+    let state = &app.monitor.service.alerts;
     let notifier = state.notifier.lock().unwrap().clone();
     if let Some(sink) = notifier {
         for notification in notifications(notices, generic, catch_up) {
@@ -283,65 +310,6 @@ fn announce(app: &App, fired: &[Fired], notices: &[AlertNotice], generic: bool, 
             }
         }
     }
-}
-
-/// The desktop subject of an agent's subject on `host_id`: the component
-/// of a component rule, the host for `host`, else `<host id>/<subject>`.
-fn desktop_subject(row: &RuleRow, host_id: &str, agent: &str) -> String {
-    match &row.component_id {
-        Some(component) => component.clone(),
-        None if agent == "host" => host_id.to_string(),
-        None => format!("{host_id}/{agent}"),
-    }
-}
-
-/// Folds transitions an agent on `host_id` recorded into the inbox, and
-/// tells the UI and the notifier like a round does. A transition of a rule
-/// the desktop no longer has is dropped. Blocking.
-pub(crate) fn fold_agent(
-    app: &App,
-    host_id: &str,
-    transitions: Vec<Transition>,
-    catch_up: bool,
-) -> CmdResult<usize> {
-    if transitions.is_empty() {
-        return Ok(0);
-    }
-    let state = &app.monitor.service.alerts;
-    let _one = state.round.lock().unwrap();
-    let (fired, notices, generic) = {
-        let db = app.state.db.lock().unwrap();
-        let rows: HashMap<String, RuleRow> = db
-            .list_rules(None)
-            .map_err(|e| db_err("monitoring", e))?
-            .into_iter()
-            .map(|r| (r.id.clone(), r))
-            .collect();
-        let mut fired = Vec::new();
-        for mut transition in transitions {
-            let Some(row) = rows.get(transition.rule.as_str()) else {
-                continue;
-            };
-            let Ok(rule) = parse(row) else { continue };
-            let subject = desktop_subject(row, host_id, transition.subject.as_str());
-            transition.subject = SubjectId::new(&subject);
-            let (entry_id, jump) = fold(&db, row, &rule, &transition, None)?;
-            fired.push(Fired {
-                app_id: row.app_id.clone(),
-                entry_id,
-                rule,
-                subject,
-                transition,
-                target: jump,
-            });
-        }
-        let notices = notices_of(&db, &fired);
-        let generic = db.alert_settings().map(|s| s.generic_text).unwrap_or(false);
-        (fired, notices, generic)
-    };
-    let catch_up = catch_up || !state.started.load(Ordering::SeqCst);
-    announce(app, &fired, &notices, generic, catch_up);
-    Ok(fired.len())
 }
 
 /// Evaluates `rounds` in their order (observations a hub recorded, each

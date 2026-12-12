@@ -282,9 +282,10 @@ fn stored(outcome: &CheckOutcome) -> (&'static str, Option<String>) {
     }
 }
 
-/// A note short enough for the table.
+/// A note short enough for the table, with what looks like a secret
+/// (`crates/secrets`) blanked out first: it is stored in SQLite.
 fn cut(text: &str) -> String {
-    text.chars().take(400).collect()
+    senvakara_secrets::redact(text).chars().take(400).collect()
 }
 
 /// Checks `text` as a token of `provider`. Blocking.

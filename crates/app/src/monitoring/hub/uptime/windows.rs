@@ -1,15 +1,16 @@
-//! Maintenance windows and pauses. The hub has no pause: a paused check
-//! is a maintenance window of its own, labelled [`PAUSE_LABEL`].
+//! Maintenance windows and pauses. A pause is the hub's flag on the check;
+//! on a hub older than the flag it is a maintenance window of the check's
+//! own, labelled [`PAUSE_LABEL`], which is also read as a pause.
 //!
 //! [`PAUSE_LABEL`]: crate::monitoring::hub::checks::PAUSE_LABEL
 
 use std::sync::Arc;
 
 use senvakara_monitor_core::protocol::{
-    ChecksList, HubRequest, MaintenanceEntry, MaintenanceList, MaintenancePut,
+    HubRequest, MaintenanceEntry, MaintenanceList, MaintenancePut,
 };
 
-use super::maintenance;
+use super::{edit_checks, maintenance};
 use crate::monitoring::connections::now_ms;
 use crate::monitoring::hub::checks::{self, is_pause, window_problem};
 use crate::monitoring::hub::text::{tidy, SHORT};
@@ -42,9 +43,11 @@ pub(super) async fn edit_windows(
 }
 
 impl App {
-    /// Pauses or resumes check `check_id`. The hub has no pause: a paused
-    /// check still runs, but opens no incident, its time counts as
-    /// maintenance and its alerts are not observed.
+    /// Pauses or resumes check `check_id` with the hub's flag: a paused
+    /// check does not run, is not judged and gives no signal. A hub older
+    /// than the flag sends the set back without it; there the pause is the
+    /// old maintenance window, under which the check still runs but opens
+    /// no incident. An old pause window of the check goes either way.
     pub async fn monitoring_hub_pause_check(
         self: &Arc<Self>,
         check_id: String,
@@ -53,14 +56,29 @@ impl App {
         let app = self.clone();
         self.run(async move {
             let hub = open(&app, Need::Uptime).await?;
-            let list: ChecksList = call(&hub, HubRequest::ChecksGet, Need::Uptime).await?;
-            if !list.checks.iter().any(|c| c.id == check_id) {
-                return Err(invalid("The hub has no such check"));
+            let (stored, ()) = edit_checks(&app, &hub, |checks| {
+                let spec = checks
+                    .iter_mut()
+                    .find(|c| c.id == check_id)
+                    .ok_or_else(|| invalid("The hub has no such check"))?;
+                spec.paused = pause;
+                Ok(())
+            })
+            .await?;
+            let flag_kept = stored
+                .checks
+                .iter()
+                .any(|c| c.id == check_id && c.paused == pause);
+            let window = pause && !flag_kept;
+            let own =
+                |w: &MaintenanceEntry| is_pause(w) && w.check_id.as_deref() == Some(&check_id);
+            if !window && !maintenance(&hub).await?.iter().any(own) {
+                return Ok(());
             }
             let now = now_ms();
             edit_windows(&app, &hub, |windows| {
-                windows.retain(|w| !(is_pause(w) && w.check_id.as_deref() == Some(&check_id)));
-                if pause {
+                windows.retain(|w| !own(w));
+                if window {
                     windows.push(checks::pause(&check_id, now));
                 }
             })

@@ -254,6 +254,8 @@ impl Supabase {
             .map(str::to_owned)
             .or_else(|| projects.first().map(|found| found.reference.clone()));
         if let Some(chosen) = chosen {
+            // A ref from Supabase's answer goes into paths like one typed in.
+            check_id("project ref", &chosen)?;
             let usage = format!(
                 "{}/analytics/endpoints/usage.api-requests-count",
                 base(&chosen)

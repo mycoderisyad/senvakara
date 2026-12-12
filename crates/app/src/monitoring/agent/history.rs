@@ -104,13 +104,18 @@ pub(crate) fn thin(points: Vec<HistoryPoint>, max: usize) -> Vec<HistoryPoint> {
     points
         .chunks(per)
         .map(|run| {
-            let count: u32 = run.iter().map(|p| p.count.max(1)).sum();
+            // The agent's counts: their sum stops at the largest count, and
+            // the mean is weighted in f64, where it cannot overflow.
+            let count = run
+                .iter()
+                .fold(0u32, |sum, p| sum.saturating_add(p.count.max(1)));
+            let weight: f64 = run.iter().map(|p| f64::from(p.count.max(1))).sum();
             let weighted: f64 = run.iter().map(|p| p.mean * f64::from(p.count.max(1))).sum();
             HistoryPoint {
                 ts: run[0].ts,
                 min: run.iter().map(|p| p.min).fold(f64::INFINITY, f64::min),
                 max: run.iter().map(|p| p.max).fold(f64::NEG_INFINITY, f64::max),
-                mean: weighted / f64::from(count.max(1)),
+                mean: weighted / weight,
                 count,
             }
         })
@@ -221,7 +226,7 @@ pub(crate) async fn history(
     if from >= to {
         return Err(invalid("the start must be before the end"));
     }
-    if to - from > MAX_HISTORY_SPAN_SECS {
+    if to.saturating_sub(from) > MAX_HISTORY_SPAN_SECS {
         return Err(invalid("history goes back 180 days at most"));
     }
     if signals.is_empty() || signals.len() > MAX_HISTORY_SIGNALS {

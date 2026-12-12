@@ -16,7 +16,10 @@
 //! (`intake_queue`, 16). When every worker is busy and the queue is full,
 //! the connection goes to one refuser thread (queue of 32) that answers
 //! 503 with `Retry-After: 5`; past that queue too, it is closed unread.
-//! One request per connection, always `Connection: close`.
+//! One request per connection, always `Connection: close`. The head must
+//! arrive within 10 s and the whole request within 30 s; a client known
+//! from `X-Forwarded-For` has one request in the workers at a time, a
+//! second answers 429 unread.
 //!
 //! Memory: each worker holds an 8 KiB read buffer, at most `max_body + 1`
 //! bytes of body (512 KiB) and the decoded envelope (at most 1 MiB,
@@ -30,8 +33,9 @@ mod events;
 mod http;
 mod upload;
 
+use std::collections::HashSet;
 use std::io::{BufReader, Read};
-use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::mpsc::{sync_channel, Receiver, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -50,6 +54,9 @@ const ACCEPT_STACK: usize = 128 * 1024;
 const WORKER_STACK: usize = 512 * 1024;
 /// How long one read or write may wait.
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the head of a request may take to arrive: at most 32 KiB, so
+/// a client still sending it after this is holding a worker on purpose.
+const HEAD_DEADLINE: Duration = Duration::from_secs(10);
 /// How long one whole request may take to arrive.
 const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
 /// Longest gentle close, and most bytes dropped during it.
@@ -65,6 +72,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Timing {
     pub(crate) io: Duration,
+    pub(crate) head: Duration,
     pub(crate) deadline: Duration,
 }
 
@@ -72,6 +80,7 @@ impl Default for Timing {
     fn default() -> Self {
         Self {
             io: IO_TIMEOUT,
+            head: HEAD_DEADLINE,
             deadline: REQUEST_DEADLINE,
         }
     }
@@ -93,6 +102,51 @@ pub(crate) struct Intake {
     keys: Mutex<(Option<u64>, Vec<ProjectKey>)>,
     /// Monotonic origin of the rate limiters' clock.
     started: Instant,
+    /// Requests in the workers per forwarded client.
+    clients: ClientSlots,
+}
+
+/// Requests being answered per client address known from
+/// `X-Forwarded-For`: one at a time, so one client cannot hold every
+/// worker with bodies it never finishes. A client that is the peer itself
+/// (the proxy, when forwarded addresses are not trusted) is not counted:
+/// every request would share it. At most one entry per worker.
+#[derive(Default)]
+struct ClientSlots {
+    busy: Mutex<HashSet<IpAddr>>,
+}
+
+/// A client's place in [`ClientSlots`], given back when dropped.
+struct ClientSlot<'a> {
+    slots: &'a ClientSlots,
+    client: Option<IpAddr>,
+}
+
+impl ClientSlots {
+    /// The client's slot; `None` while it has a request in a worker.
+    fn enter(&self, client: IpAddr, peer: IpAddr) -> Option<ClientSlot<'_>> {
+        if client == peer {
+            return Some(ClientSlot {
+                slots: self,
+                client: None,
+            });
+        }
+        // `then`, not `then_some`: a slot built and dropped here would
+        // free the client's other request.
+        let entered = self.busy.lock().unwrap().insert(client);
+        entered.then(|| ClientSlot {
+            slots: self,
+            client: Some(client),
+        })
+    }
+}
+
+impl Drop for ClientSlot<'_> {
+    fn drop(&mut self) {
+        if let Some(client) = self.client {
+            self.slots.busy.lock().unwrap().remove(&client);
+        }
+    }
 }
 
 impl Intake {
@@ -107,6 +161,7 @@ impl Intake {
             limits: events::limits(),
             keys: Mutex::new((None, Vec::new())),
             started: Instant::now(),
+            clients: ClientSlots::default(),
         }
     }
 
@@ -228,17 +283,26 @@ fn handle(intake: &Intake, stream: &TcpStream) {
     };
     let _ = stream.set_write_timeout(Some(intake.timing.io));
     let _ = stream.set_nodelay(true);
+    let started = Instant::now();
     let source = DeadlineReader {
         stream,
         io_timeout: intake.timing.io,
-        deadline: Instant::now() + intake.timing.deadline,
+        deadline: started + intake.timing.head.min(intake.timing.deadline),
     };
     let mut reader = BufReader::with_capacity(READ_BUFFER, source);
     let mut out = stream;
     let (answer, head_only) = match http::read_head(&mut reader) {
         Ok(request) => {
+            reader.get_mut().deadline = started + intake.timing.deadline;
             let client = client_address(peer.ip(), &request, &intake.hub.config);
-            let answer = route(intake, &request, client, &mut reader, &mut out);
+            let answer = match intake.clients.enter(client, peer.ip()) {
+                Some(_slot) => route(intake, &request, client, &mut reader, &mut out),
+                None => {
+                    let mut answer = http::plain(429, "");
+                    answer.headers.push(("Retry-After", "1".to_owned()));
+                    Some(answer)
+                }
+            };
             (answer, request.method == "HEAD")
         }
         Err(error) => match error.status() {
@@ -305,7 +369,7 @@ fn route(
 /// proxy. A proxy appends the address it accepted the connection from to
 /// the end of the list; every entry left of the first proxy's came from
 /// the client and can be forged, so it is never read. An entry that is not
-/// an address leaves the peer.
+/// an address ([`forwarded_address`]) leaves the peer.
 pub(crate) fn client_address(peer: IpAddr, request: &Request, config: &HubConfig) -> IpAddr {
     if !config.trust_forwarded_for || !config.is_proxy(peer) {
         return peer;
@@ -317,7 +381,7 @@ pub(crate) fn client_address(peer: IpAddr, request: &Request, config: &HubConfig
         .collect();
     let mut client = peer;
     for entry in entries.iter().rev() {
-        let Ok(address) = entry.parse::<IpAddr>() else {
+        let Some(address) = forwarded_address(entry) else {
             return peer;
         };
         client = address.to_canonical();
@@ -326,6 +390,20 @@ pub(crate) fn client_address(peer: IpAddr, request: &Request, config: &HubConfig
         }
     }
     client
+}
+
+/// An `X-Forwarded-For` entry as an address: bare, with a port
+/// (`203.0.113.9:443`, `[2001:db8::1]:443`, as some proxies write it) or
+/// an IPv6 address in brackets.
+fn forwarded_address(entry: &str) -> Option<IpAddr> {
+    if let Ok(address) = entry.parse::<IpAddr>() {
+        return Some(address);
+    }
+    if let Ok(socket) = entry.parse::<SocketAddr>() {
+        return Some(socket.ip());
+    }
+    let inner = entry.strip_prefix('[')?.strip_suffix(']')?;
+    inner.parse::<Ipv6Addr>().ok().map(IpAddr::V6)
 }
 
 /// Sends `100 Continue` when the client waits for it, then reads the

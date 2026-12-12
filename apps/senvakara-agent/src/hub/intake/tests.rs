@@ -22,6 +22,7 @@ use crate::hub::{HubConfig, MsClock};
 const TOKEN: &str = "nightly-backup-0123456789abcdef0123";
 pub(crate) const TIMING: Timing = Timing {
     io: Duration::from_millis(300),
+    head: Duration::from_millis(400),
     deadline: Duration::from_millis(800),
 };
 
@@ -261,6 +262,31 @@ fn forwarded_for_counts_only_from_a_trusted_proxy_and_only_its_right_most_entry(
     );
     let forged = head("GET / HTTP/1.1\r\nX-Forwarded-For: not an address\r\n\r\n");
     assert_eq!(client_address(proxy, &forged, &on), proxy);
+}
+
+#[test]
+fn a_forwarded_entry_with_a_port_or_brackets_names_its_address() {
+    let on = trusting(&["127.0.0.1"]);
+    for (entry, client) in [
+        ("203.0.113.9:4711", "203.0.113.9"),
+        ("[2001:db8::7]:443", "2001:db8::7"),
+        ("[2001:db8::7]", "2001:db8::7"),
+    ] {
+        let request = head(&format!(
+            "GET / HTTP/1.1\r\nX-Forwarded-For: {entry}\r\n\r\n"
+        ));
+        assert_eq!(
+            client_address(ip("127.0.0.1"), &request, &on),
+            ip(client),
+            "{entry}"
+        );
+    }
+    let forged = head("GET / HTTP/1.1\r\nX-Forwarded-For: [203.0.113.9]\r\n\r\n");
+    assert_eq!(
+        client_address(ip("127.0.0.1"), &forged, &on),
+        ip("127.0.0.1"),
+        "brackets hold only IPv6"
+    );
 }
 
 #[test]

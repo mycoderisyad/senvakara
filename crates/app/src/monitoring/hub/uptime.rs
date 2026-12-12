@@ -41,8 +41,12 @@ use windows::edit_windows;
 /// One check with what the desktop knows of it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CheckView {
+    /// Its `paused` is the same as [`CheckView::paused`].
     #[serde(flatten)]
     pub spec: CheckSpec,
+    /// The hub's flag, or the old pause window from an older hub or
+    /// desktop. Serialised once, as the flattened spec's `paused`.
+    #[serde(skip)]
     pub paused: bool,
     /// The web endpoint it stands for.
     pub component_id: Option<String>,
@@ -120,8 +124,9 @@ fn views(
             .take(MAX_CHECKS)
             .map(|mut spec| {
                 tidy_spec(&mut spec);
+                spec.paused = spec.paused || paused(windows, &spec.id, now);
                 CheckView {
-                    paused: paused(windows, &spec.id, now),
+                    paused: spec.paused,
                     component_id: links.get(&spec.id).cloned(),
                     spec,
                 }
@@ -207,7 +212,11 @@ async fn save_check(
             None
         };
         match (at, existing) {
-            (Some(i), true) => checks[i] = spec,
+            (Some(i), true) => {
+                // An edit keeps the pause; only a pause or resume moves it.
+                spec.paused = checks[i].paused;
+                checks[i] = spec;
+            }
             (None, false) => checks.push(spec),
             (None, true) => return Err(invalid("The hub has no such check")),
             (Some(_), false) => return Err(invalid("A check with that id exists")),
@@ -235,7 +244,8 @@ async fn save_check(
 }
 
 impl App {
-    /// The hub's checks, with pause and link.
+    /// The hub's checks, with pause (the hub's flag or an old pause window)
+    /// and link.
     pub async fn monitoring_hub_checks(self: &Arc<Self>) -> CmdResult<ChecksView> {
         let app = self.clone();
         self.run(async move {

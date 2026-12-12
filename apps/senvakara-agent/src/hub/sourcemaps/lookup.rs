@@ -14,6 +14,11 @@ use super::super::{log, Hub};
 /// Parsed maps kept, and the bytes of their sources together.
 const CACHED_MAPS: usize = 8;
 const CACHED_BYTES: usize = 64 * 1024 * 1024;
+/// Maps one event may read and parse past the cache. An event names up to
+/// 100 images and 100 files, each map up to 32 MiB; more maps than the
+/// cache holds would only push each other out. Frames past this keep
+/// their raw location.
+const PARSES_PER_EVENT: usize = CACHED_MAPS;
 
 /// Recently used parsed maps by row id, the most recent first. Row ids are
 /// never reused, so a deleted map is simply never asked for again.
@@ -57,12 +62,16 @@ pub(crate) struct ProjectMaps<'a> {
     pub(crate) release: Option<&'a str>,
     /// The event's dist, `""` for none.
     pub(crate) dist: &'a str,
+    /// Maps read and parsed for this event, at most
+    /// [`PARSES_PER_EVENT`].
+    pub(crate) parsed: usize,
 }
 
 impl ProjectMaps<'_> {
     /// The parsed map of row `found`. A store failure counts as no map, so
-    /// the event is stored with its raw frames.
-    fn load(&self, found: Result<Option<i64>, HubStoreError>) -> Fetched {
+    /// the event is stored with its raw frames; so does a map past
+    /// [`PARSES_PER_EVENT`] that is not cached.
+    fn load(&mut self, found: Result<Option<i64>, HubStoreError>) -> Fetched {
         let id = match found {
             Ok(Some(id)) => id,
             Ok(None) => return Ok(None),
@@ -74,6 +83,11 @@ impl ProjectMaps<'_> {
         if let Some(map) = self.hub.map_cache.lock().unwrap().get(id) {
             return Ok(Some(map));
         }
+        if self.parsed >= PARSES_PER_EVENT {
+            return Ok(None);
+        }
+        // Counted before the read: a map that fails to parse cost as much.
+        self.parsed += 1;
         let body = match self.hub.store.lock().unwrap().map_body(id) {
             Ok(Some(body)) => body,
             Ok(None) => return Ok(None),

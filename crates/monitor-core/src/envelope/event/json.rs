@@ -14,8 +14,10 @@ pub(super) const TREE_STRING: usize = 1024;
 /// Bytes of an object key inside a free-form tree.
 pub(super) const TREE_KEY: usize = 128;
 
-/// `text` cut to at most `max` bytes on a character boundary, without NUL
-/// characters (they break storage and display).
+/// `text` cut to at most `max` bytes on a character boundary, without
+/// control characters other than newline and tab: NUL breaks storage, the
+/// rest only hide text, and JSON writes each as six bytes (`\u0001`), so a
+/// capped field could grow sixfold on the way to the desktop.
 pub(crate) fn cap(text: &str, max: usize) -> String {
     let mut end = max.min(text.len());
     while !text.is_char_boundary(end) {
@@ -24,16 +26,17 @@ pub(crate) fn cap(text: &str, max: usize) -> String {
     text.get(..end)
         .unwrap_or_default()
         .chars()
-        .filter(|&c| c != '\0')
+        .filter(|&c| !c.is_control() || c == '\n' || c == '\t')
         .collect()
 }
 
-/// The string at `key`, capped; `None` when absent, not a string or empty.
+/// The string at `key`, capped; `None` when absent, not a string or empty
+/// once capped.
 pub(super) fn text(map: &Map<String, Value>, key: &str, max: usize) -> Option<String> {
     map.get(key)
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
         .map(|s| cap(s, max))
+        .filter(|s| !s.is_empty())
 }
 
 /// A scalar shown as text: strings as they are, numbers and booleans
@@ -238,6 +241,19 @@ mod tests {
     fn strings_are_cut_on_a_character_boundary() {
         assert_eq!(cap("héllo", 2), "h");
         assert_eq!(cap("a\0b", 10), "ab");
+    }
+
+    #[test]
+    fn control_characters_are_dropped_but_newlines_and_tabs_stay() {
+        assert_eq!(
+            cap("a\u{1}b\u{1b}[31mc\r\nd\te\u{7f}\u{85}", 100),
+            "ab[31mc\nd\te"
+        );
+        let body = json!({"release": "\u{1}".repeat(200), "environment": "prod"});
+        let body = serde_json::to_vec(&body).unwrap();
+        let event = crate::envelope::normalize_event(&body, None).unwrap();
+        assert_eq!(event.release, None, "nothing is left of it");
+        assert_eq!(event.environment.as_deref(), Some("prod"));
     }
 
     #[test]

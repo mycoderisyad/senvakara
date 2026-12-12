@@ -34,6 +34,7 @@ use senvakara_monitor_core::protocol::{CheckSpec, Role, SecretHash};
 use serde_json::Value;
 
 use checks::Net;
+use errors::NoticeGate;
 use sourcemaps::MapCache;
 use store::HubStore;
 
@@ -113,6 +114,8 @@ pub struct Hub {
     keys_generation: AtomicU64,
     /// Source maps parsed recently, for symbolication.
     map_cache: Mutex<MapCache>,
+    /// The throttle of `hub.issue.new` notices.
+    notices: Mutex<NoticeGate>,
 }
 
 impl Hub {
@@ -163,6 +166,7 @@ impl Hub {
             last_judged_ms: AtomicI64::new(i64::MIN),
             keys_generation: AtomicU64::new(0),
             map_cache: Mutex::new(MapCache::default()),
+            notices: Mutex::new(NoticeGate::default()),
         }
     }
 

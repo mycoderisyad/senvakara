@@ -4,7 +4,7 @@
 //!
 //! | Rule signal                | From                                     |
 //! |----------------------------|------------------------------------------|
-//! | `uptime.status`            | `hub.incident.opened` (`down`), `hub.incident.closed` (`up`, when the endpoint has one check); `hub.signals`, the worst of the linked checks that are not paused |
+//! | `uptime.status`            | `hub.incident.opened` (`down`), `hub.incident.closed` (`up`, when the endpoint has one check); `hub.signals`, the worst of the linked checks that are not paused (the hub leaves out checks paused by its flag; checks under an old pause window are left out here) |
 //! | `tls.days_left`            | `hub.signals`, the fewest of the linked checks |
 //! | `errors.events_5m`         | `hub.signals` of the project             |
 //! | `errors.newest_issue`      | `hub.issue.new`; `hub.signals`           |

@@ -33,6 +33,12 @@ pub(crate) struct FakeHub {
     pub event: Mutex<Option<EventFull>>,
     pub maps: Mutex<Vec<ReleaseMaps>>,
     pub has_token: Mutex<bool>,
+    /// Bytes of the projects' stored events, as `hub.sourcemaps.list`
+    /// reports them.
+    pub event_bytes: Mutex<u64>,
+    /// Answers as a hub older than the check's `paused` flag, issue paging
+    /// and search, and `event_bytes`: it drops what it does not know.
+    pub old: Mutex<bool>,
 }
 
 fn reply<T: Serialize>(id: u32, answer: &T) -> Vec<Frame> {
@@ -67,6 +73,7 @@ impl FakeHub {
             truncated: false,
             cap_bytes: 64 << 20,
             has_token: *self.has_token.lock().unwrap(),
+            event_bytes: (!*self.old.lock().unwrap()).then(|| *self.event_bytes.lock().unwrap()),
         }
     }
 
@@ -83,7 +90,9 @@ impl FakeHub {
                     return error(id, ErrorCode::BadParams, "version is not newer");
                 }
                 let mut stored = put.checks;
+                let old = *self.old.lock().unwrap();
                 for spec in &mut stored {
+                    spec.paused &= !old;
                     if let Target::Heartbeat { token, .. } = &mut spec.target {
                         if let Some(token) = token.take() {
                             self.tokens.lock().unwrap().insert(spec.id.clone(), token);
@@ -263,11 +272,22 @@ impl FakeHub {
                     }
                     IssueSort::Count => issues.sort_by_key(|i| std::cmp::Reverse(i.issue.count)),
                 }
+                let old = *self.old.lock().unwrap();
+                if !old {
+                    let text = query.text.as_deref().unwrap_or_default().trim();
+                    let text = text.to_ascii_lowercase();
+                    issues.retain(|i| {
+                        i.issue.title.to_ascii_lowercase().contains(&text)
+                            || i.issue.culprit.to_ascii_lowercase().contains(&text)
+                    });
+                    issues.drain(..issues.len().min(query.offset as usize));
+                }
                 issues.truncate(query.limit as usize);
                 let chunks: Vec<IssuesChunk> = issues
                     .chunks(200)
                     .map(|run| IssuesChunk {
                         issues: run.to_vec(),
+                        offset: (!old).then_some(query.offset),
                     })
                     .collect();
                 stream(id, chunks)

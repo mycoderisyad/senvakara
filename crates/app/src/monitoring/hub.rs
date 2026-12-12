@@ -15,8 +15,9 @@
 //!   Manager; heartbeat and upload tokens are made or received here, shown
 //!   once and never stored, logged or printed by `Debug`.
 //! - Check definitions live on the hub: an edit reads the set, changes it
-//!   and puts it back with the next version. The hub has no pause, so a
-//!   paused check is a maintenance window of its own ([`checks`]).
+//!   and puts it back with the next version. A pause is the check's
+//!   `paused` flag; a hub older than the flag gets the old maintenance
+//!   window of the check's own instead, which is still read ([`checks`]).
 //! - Text that came from the network (titles, messages, stack frames,
 //!   URLs, causes) is passed on as plain data, cut to the caps of [`text`].
 //! - Incidents and issues reach the alert engine twice: as `hub.*` events
@@ -31,7 +32,7 @@ mod maps;
 mod setup;
 mod signals;
 mod status;
-mod text;
+pub(crate) mod text;
 mod uptime;
 
 #[cfg(test)]

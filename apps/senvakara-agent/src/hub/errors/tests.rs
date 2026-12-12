@@ -1,11 +1,12 @@
 //! Projects, the issue store and its answers (MON-IMPL-48).
 
 use senvakara_monitor_core::envelope::{normalize_event, Accepted, Answer};
-use senvakara_monitor_core::grouping::IssueState;
+use senvakara_monitor_core::grouping::{IssueState, MAX_RELEASES};
 use senvakara_monitor_core::protocol::{
     from_payload, DsnParts, End, EndStatus, ErrorCode, EventFull, HubRequest, IssueAction,
     IssueDetail, IssueQuery, IssueRow, IssueSort, IssueStateSet, IssuesChunk, IssuesQuery, KeyAdd,
-    KeyRemove, Kind, ProjectCreate, ProjectDelete, ProjectList, SignalList, WriteAuth,
+    KeyRemove, Kind, ProjectCreate, ProjectDelete, ProjectList, SignalList, SourceMapsList,
+    SourceMapsQuery, WriteAuth, MAX_ISSUE_OFFSET, MAX_ISSUE_TEXT,
 };
 use senvakara_monitor_core::rules::Value;
 use serde_json::json;
@@ -16,7 +17,7 @@ use crate::hub::checks::Net;
 use crate::hub::testing::{auth, hub, hub_with, TestHub};
 use crate::hub::HubConfig;
 
-fn project(test: &TestHub) -> DsnParts {
+pub(super) fn project(test: &TestHub) -> DsnParts {
     let create = HubRequest::ProjectsCreate(ProjectCreate {
         auth: auth(),
         name: "Shop".into(),
@@ -24,7 +25,7 @@ fn project(test: &TestHub) -> DsnParts {
     reply(&test.hub, create)
 }
 
-fn event(message: &str, extra: serde_json::Value) -> Accepted {
+pub(super) fn event(message: &str, extra: serde_json::Value) -> Accepted {
     let mut body = json!({
         "event_id": "0123456789abcdef0123456789abcdef",
         "platform": "python",
@@ -61,7 +62,16 @@ fn issues(test: &TestHub, state: Option<IssueState>, sort: IssueSort) -> Vec<Iss
         state,
         sort,
         limit: 1_000,
+        offset: 0,
+        text: None,
     };
+    listed(test, query)
+}
+
+/// The issues `hub.issues.list` streams for `query`; every CHUNK echoes
+/// the query's offset.
+fn listed(test: &TestHub, query: IssuesQuery) -> Vec<IssueRow> {
+    let offset = query.offset;
     let frames = ask(&test.hub, HubRequest::IssuesList(query));
     let (last, chunks) = frames.split_last().unwrap();
     assert_eq!(
@@ -72,9 +82,15 @@ fn issues(test: &TestHub, state: Option<IssueState>, sort: IssueSort) -> Vec<Iss
         .iter()
         .flat_map(|frame| {
             assert_eq!(frame.kind, Kind::Chunk);
-            from_payload::<IssuesChunk>(&frame.payload).unwrap().issues
+            let chunk = from_payload::<IssuesChunk>(&frame.payload).unwrap();
+            assert_eq!(chunk.offset, Some(offset));
+            chunk.issues
         })
         .collect()
+}
+
+fn titles(rows: &[IssueRow]) -> Vec<&str> {
+    rows.iter().map(|row| row.issue.title.as_str()).collect()
 }
 
 fn set_state(test: &TestHub, issue_id: i64, action: IssueAction) -> IssueRow {
@@ -248,8 +264,21 @@ fn an_issue_keeps_its_newest_thirty_events_and_its_first() {
     assert_eq!(store.event_count().unwrap(), 31);
 }
 
+/// Bytes the issue rows of project 1 take.
+fn issue_bytes(test: &TestHub) -> i64 {
+    let store = test.hub.store.lock().unwrap();
+    store
+        .conn
+        .query_row(
+            "SELECT COALESCE(SUM(octet_length(issue)), 0) FROM issues WHERE project_id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
 #[test]
-fn a_project_over_its_quota_loses_its_oldest_events_but_no_issue() {
+fn a_project_over_its_quota_loses_its_oldest_events_before_any_issue() {
     let config = HubConfig {
         project_quota_bytes: 40 * 1024,
         ..HubConfig::default()
@@ -263,13 +292,267 @@ fn a_project_over_its_quota_loses_its_oldest_events_but_no_issue() {
         test.hub.ingest(event("x", tags));
     }
     let rows = issues(&test, None, IssueSort::LastSeen);
-    assert_eq!(rows.len(), 60, "issue rows are never pruned");
+    assert_eq!(rows.len(), 60, "dropping events was enough");
+    let maps: SourceMapsList = reply(
+        &test.hub,
+        HubRequest::SourceMapsList(SourceMapsQuery {
+            project_id: 1,
+            release: None,
+        }),
+    );
     let store = test.hub.store.lock().unwrap();
     let used: i64 = store
         .conn
         .query_row("SELECT SUM(size) FROM events", [], |row| row.get(0))
         .unwrap();
-    assert!(used <= 40 * 1024, "{used}");
+    assert!(used > 0);
+    assert_eq!(maps.event_bytes, Some(used as u64), "the list reports it");
+    drop(store);
+    let total = used + issue_bytes(&test);
+    assert!(total <= 40 * 1024, "{total}");
+}
+
+#[test]
+fn issue_rows_count_toward_the_quota_and_closed_ones_go_first() {
+    let config = HubConfig {
+        project_quota_bytes: 16 * 1024,
+        ..HubConfig::default()
+    };
+    let test = hub_with(Net::public(), config);
+    project(&test);
+    let raise = |name: String| {
+        let raised = json!({"exception": {"values": [{"type": name, "value": "x"}]}});
+        test.hub.ingest(event("x", raised));
+        test.clock.advance(1_000);
+    };
+    for n in 0..10 {
+        raise(format!("E{n}"));
+    }
+    for row in issues(&test, None, IssueSort::LastSeen).iter().take(5) {
+        set_state(&test, row.id, IssueAction::Resolve);
+    }
+    for n in 0..100 {
+        raise(format!("F{n}"));
+    }
+    let store = test.hub.store.lock().unwrap();
+    let events: i64 = store
+        .conn
+        .query_row("SELECT COALESCE(SUM(size), 0) FROM events", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    drop(store);
+    let total = events + issue_bytes(&test);
+    assert!(total <= 16 * 1024, "{total}");
+    let rows = issues(&test, None, IssueSort::LastSeen);
+    assert!(rows.len() > 10, "{}", rows.len());
+    assert!(
+        rows.iter()
+            .all(|row| row.issue.state == IssueState::Unresolved),
+        "the resolved issues went first, though newer"
+    );
+    let open: Vec<String> = (0..100)
+        .rev()
+        .map(|n| format!("F{n}: x"))
+        .chain((0..5).rev().map(|n| format!("E{n}: x")))
+        .collect();
+    assert_eq!(
+        titles(&rows),
+        open[..rows.len()],
+        "then the oldest open ones"
+    );
+}
+
+#[test]
+fn the_size_cap_drops_closed_issues_but_keeps_open_ones() {
+    let config = HubConfig {
+        store_cap_bytes: 1024 * 1024 + 512 * 1024,
+        ..HubConfig::default()
+    };
+    let test = hub_with(Net::public(), config);
+    project(&test);
+    for n in 0..100 {
+        let raised = json!({"exception": {"values": [{"type": format!("E{n}"), "value": "x"}]}});
+        test.hub.ingest(event("x", raised));
+        test.clock.advance(1_000);
+    }
+    let seen: Vec<String> = (0..MAX_RELEASES).map(|n| format!("{n:0>200}")).collect();
+    let store = test.hub.store.lock().unwrap();
+    store
+        .conn
+        .execute(
+            "UPDATE issues SET issue = json_set(issue, '$.releases', json(?1),
+                                                '$.environments', json(?1))",
+            [serde_json::to_string(&seen).unwrap()],
+        )
+        .unwrap();
+    store
+        .conn
+        .execute("UPDATE issues SET state = 'resolved' WHERE id <= 95", [])
+        .unwrap();
+    assert!(store.used_bytes().unwrap() > store.budget_bytes());
+    let pruned = store.prune(test.hub.now_ms()).unwrap();
+    assert!(store.used_bytes().unwrap() <= store.budget_bytes());
+    assert_eq!(pruned.issues, 95);
+    drop(store);
+    let rows = issues(&test, None, IssueSort::LastSeen);
+    assert_eq!(
+        titles(&rows),
+        ["E99: x", "E98: x", "E97: x", "E96: x", "E95: x"]
+    );
+}
+
+#[test]
+fn a_project_without_events_reports_no_event_bytes_used() {
+    let test = hub();
+    project(&test);
+    let maps: SourceMapsList = reply(
+        &test.hub,
+        HubRequest::SourceMapsList(SourceMapsQuery {
+            project_id: 1,
+            release: None,
+        }),
+    );
+    assert_eq!(maps.event_bytes, Some(0));
+}
+
+#[test]
+fn issues_are_paged_by_offset_across_chunks() {
+    let test = hub();
+    project(&test);
+    for n in 0..210 {
+        let raised = json!({"exception": {"values": [{"type": format!("E{n}"), "value": "x"}]}});
+        test.hub.ingest(event("x", raised));
+        test.clock.advance(1_000);
+    }
+    let page = |offset, limit| {
+        let query = IssuesQuery {
+            project_id: 1,
+            state: None,
+            sort: IssueSort::LastSeen,
+            limit,
+            offset,
+            text: None,
+        };
+        listed(&test, query)
+    };
+    assert_eq!(titles(&page(2, 2)), ["E207: x", "E206: x"]);
+    let rest = page(5, 1_000);
+    assert_eq!(
+        rest.len(),
+        205,
+        "the offset skips only before the first chunk"
+    );
+    let expected: Vec<String> = (0..205).rev().map(|n| format!("E{n}: x")).collect();
+    assert_eq!(titles(&rest), expected);
+    assert!(page(210, 10).is_empty());
+}
+
+#[test]
+fn a_page_of_issues_too_large_for_one_frame_is_split_across_chunks() {
+    let test = hub();
+    project(&test);
+    for n in 0..80 {
+        let raised = json!({"exception": {"values": [{"type": format!("E{n}"), "value": "x"}]}});
+        test.hub.ingest(event("x", raised));
+        test.clock.advance(1_000);
+    }
+    // Fifty releases and fifty environments of 200 bytes, as fifty events
+    // can leave them: about 20 KiB an issue, 1.6 MiB for the page.
+    let seen: Vec<String> = (0..MAX_RELEASES).map(|n| format!("{n:0>200}")).collect();
+    test.hub
+        .store
+        .lock()
+        .unwrap()
+        .conn
+        .execute(
+            "UPDATE issues SET issue = json_set(issue, '$.releases', json(?1),
+                                                '$.environments', json(?1))",
+            [serde_json::to_string(&seen).unwrap()],
+        )
+        .unwrap();
+    let query = IssuesQuery {
+        project_id: 1,
+        state: None,
+        sort: IssueSort::LastSeen,
+        limit: 200,
+        offset: 0,
+        text: None,
+    };
+    let rows = listed(&test, query);
+    let expected: Vec<String> = (0..80).rev().map(|n| format!("E{n}: x")).collect();
+    assert_eq!(titles(&rows), expected);
+    assert!(rows
+        .iter()
+        .all(|row| row.issue.releases.len() == MAX_RELEASES));
+}
+
+#[test]
+fn issues_are_searched_in_title_and_culprit_without_case_or_sql_wildcards() {
+    let test = hub();
+    project(&test);
+    test.hub.ingest(event("'sku-1'", json!({})));
+    test.hub.ingest(event(
+        "x",
+        json!({"transaction": "Checkout_Page",
+               "exception": {"values": [{"type": "TypeError", "value": "100% off"}]}}),
+    ));
+    test.hub.ingest(event(
+        "x",
+        json!({"exception": {"values": [{"type": "ValueError", "value": "1000 off"}]}}),
+    ));
+    let search = |text: &str| {
+        let query = IssuesQuery {
+            project_id: 1,
+            state: None,
+            sort: IssueSort::LastSeen,
+            limit: 100,
+            offset: 0,
+            text: Some(text.into()),
+        };
+        let mut found: Vec<String> = titles(&listed(&test, query))
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        found.sort();
+        found
+    };
+    assert_eq!(search("keyERROR"), ["KeyError: 'sku-1'"]);
+    assert_eq!(search(" CART.PY "), ["KeyError: 'sku-1'"], "the culprit");
+    assert_eq!(search("checkout_page"), ["TypeError: 100% off"]);
+    assert_eq!(search("100%"), ["TypeError: 100% off"], "% is literal");
+    assert_eq!(search("t_page"), ["TypeError: 100% off"], "_ is literal");
+    assert_eq!(
+        search(": 'sku"),
+        ["KeyError: 'sku-1'"],
+        "a quote is literal"
+    );
+    assert_eq!(search("   ").len(), 3, "blank text filters nothing");
+    assert!(search("nothing like it").is_empty());
+}
+
+#[test]
+fn a_too_long_search_or_too_far_offset_is_refused() {
+    let test = hub();
+    project(&test);
+    let query = |offset, text: String| IssuesQuery {
+        project_id: 1,
+        state: None,
+        sort: IssueSort::LastSeen,
+        limit: 10,
+        offset,
+        text: Some(text),
+    };
+    let long = "a".repeat(MAX_ISSUE_TEXT + 1);
+    let request = HubRequest::IssuesList(query(0, long));
+    assert_eq!(refused(&test.hub, request), ErrorCode::BadParams);
+    let request = HubRequest::IssuesList(query(MAX_ISSUE_OFFSET + 1, String::new()));
+    assert_eq!(refused(&test.hub, request), ErrorCode::BadParams);
+    let padded = format!("  {}  ", "a".repeat(MAX_ISSUE_TEXT));
+    assert!(
+        listed(&test, query(MAX_ISSUE_OFFSET, padded)).is_empty(),
+        "the limits themselves are allowed and spaces around the text do not count"
+    );
 }
 
 #[test]

@@ -8,11 +8,17 @@
 //!
 //! | Rule of                 | Agent subjects                               |
 //! |-------------------------|----------------------------------------------|
-//! | a host, `disk.used_percent` | every disk (`None`)                      |
+//! | a host, `disk.used_percent` | not pushed: the desktop keeps it         |
 //! | a host, any other signal | `host`, so `pressure.memory` of `memory_pressure` does not judge every unit |
 //! | a systemd unit          | `unit:<unit>`                                |
 //! | a container             | `container:<first 12 hex digits>`            |
 //! | anything else           | not pushed: the desktop keeps it             |
+//!
+//! The disk rule stays here because the two sides judge different
+//! subjects: the desktop the root file system as the host's one subject,
+//! the agent every disk on its own (`disk:<device>`). An alert one side
+//! announced could not be handed to the other, so it would be announced
+//! twice and left open on one side when the rule changes hands.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -57,12 +63,10 @@ pub(crate) fn agent_subject(locator: &Locator) -> Option<String> {
     }
 }
 
+/// The agent subjects of a rule of the host itself, `None` for one the
+/// desktop keeps.
 fn host_subjects(signal: &str) -> Option<Vec<SubjectId>> {
-    if signal == "disk.used_percent" {
-        None
-    } else {
-        Some(vec![SubjectId::new("host")])
-    }
+    (signal != "disk.used_percent").then(|| vec![SubjectId::new("host")])
 }
 
 /// The enabled rules that concern `host_id`, by id, as `rules.put` takes
@@ -85,7 +89,10 @@ pub(crate) fn host_rules(db: &Db, host_id: &str) -> CmdResult<Vec<HostRule>> {
             continue;
         }
         let subjects = if row.host_id.as_deref() == Some(host_id) {
-            host_subjects(rule.signal.as_str())
+            match host_subjects(rule.signal.as_str()) {
+                Some(subjects) => Some(subjects),
+                None => continue,
+            }
         } else {
             let locator = row.component_id.as_ref().and_then(|c| components.get(c));
             match locator.and_then(agent_subject) {

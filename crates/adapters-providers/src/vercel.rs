@@ -153,7 +153,7 @@ impl Vercel {
         let max = max.clamp(1, MAX_PAGES * DEPLOYMENTS_PAGE);
         let mut items = Vec::new();
         let mut until: Option<i64> = None;
-        loop {
+        for _ in 0..MAX_PAGES {
             let mut params = vec![
                 ("projectId", project.to_owned()),
                 ("limit", DEPLOYMENTS_PAGE.min(max - items.len()).to_string()),
@@ -166,10 +166,10 @@ impl Vercel {
             let (batch, next) = wire::parse_deployments(&self.send(token, &request)?)?;
             let empty = batch.is_empty();
             items.extend(batch);
+            // A cursor must go back in time, or the paging would not end.
+            let older = |next: i64| until.is_none_or(|until| next < until);
             match next {
-                Some(next) if !empty && items.len() < max && Some(next) != until => {
-                    until = Some(next)
-                }
+                Some(next) if !empty && items.len() < max && older(next) => until = Some(next),
                 next => {
                     let more = next.is_some() && !empty;
                     items.truncate(max);
@@ -177,6 +177,8 @@ impl Vercel {
                 }
             }
         }
+        items.truncate(max);
+        Ok(Listed { items, more: true })
     }
 
     /// The last `lines` lines (1 to 1,000) of a deployment's build log,

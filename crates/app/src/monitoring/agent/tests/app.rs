@@ -89,7 +89,7 @@ pub(crate) fn world() -> World {
 }
 
 /// The id of the enabled rule on `signal`.
-fn rule_on(app: &App, signal: &str) -> String {
+pub(super) fn rule_on(app: &App, signal: &str) -> String {
     let db = app.state.db.lock().unwrap();
     db.list_rules(None)
         .unwrap()
@@ -117,7 +117,6 @@ async fn the_rules_go_to_the_agent_once_and_the_engine_leaves_them_to_it() {
     // The memory rule judges the host, not every unit.
     let memory = of("pressure.memory");
     assert_eq!(memory.subjects, Some(vec![SubjectId::new("host")]));
-    assert_eq!(of("disk.used_percent").subjects, None);
     let down = of("service.state");
     assert_eq!(
         down.subjects,
@@ -195,7 +194,7 @@ async fn without_a_saved_secret_nothing_is_pushed_and_the_status_says_why() {
     assert_eq!(w.fake.count("rules.put"), 0);
 }
 
-fn transition(rule: &str, kind: TransitionKind, at_ms: i64) -> serde_json::Value {
+pub(super) fn transition(rule: &str, kind: TransitionKind, at_ms: i64) -> serde_json::Value {
     serde_json::to_value(Transition {
         rule: RuleId::new(rule),
         subject: SubjectId::new("host"),
@@ -208,7 +207,7 @@ fn transition(rule: &str, kind: TransitionKind, at_ms: i64) -> serde_json::Value
     .unwrap()
 }
 
-fn event(seq: u64, kind: &str, body: serde_json::Value) -> Event {
+pub(super) fn event(seq: u64, kind: &str, body: serde_json::Value) -> Event {
     Event {
         seq,
         ts: 1_800_000_000 + seq as i64,
@@ -407,6 +406,31 @@ fn thinning_keeps_the_extremes_and_weights_the_mean() {
     assert!((one[0].mean - (2.0 + 15.0 + 4.0) / 5.0).abs() < 1e-9);
 }
 
+#[test]
+fn thinning_counts_an_agent_cannot_overflow() {
+    let p = |ts| HistoryPoint {
+        ts,
+        min: 1.0,
+        max: 1.0,
+        mean: 1.0,
+        count: u32::MAX,
+    };
+    let one = thin(vec![p(0), p(60)], 1);
+    assert_eq!(one[0].count, u32::MAX);
+    assert!((one[0].mean - 1.0).abs() < 1e-9);
+}
+
+#[tokio::test]
+async fn a_history_span_from_the_start_to_the_end_of_time_is_refused() {
+    let w = world();
+    let scope = HistoryScope::Host {
+        host_id: w.host.clone(),
+    };
+    let signals = vec!["cpu.percent".into()];
+    let all = history(&w.app, scope, signals, i64::MIN, i64::MAX, 5).await;
+    assert_eq!(all.unwrap_err().code, ErrorCode::InvalidInput);
+}
+
 #[tokio::test]
 async fn the_agent_workflow_checks_out_and_holds_only_the_secrets_hash() {
     let w = world();
@@ -457,6 +481,18 @@ async fn forgetting_the_agent_drops_the_secret_and_the_record() {
     let w = world();
     sync_host(&w.app, &w.host, true).await.unwrap();
     w.app.monitoring_agent_forget(w.host.clone()).unwrap();
+    assert!(secret::saved(w.vault.as_ref(), &w.host).unwrap().is_none());
+    let db = w.app.state.db.lock().unwrap();
+    assert!(db.agent_record(&w.host).unwrap().is_none());
+    drop(db);
+    assert!(delegated(&w.app).is_empty());
+}
+
+#[tokio::test]
+async fn deleting_the_host_forgets_its_agent_secret() {
+    let w = world();
+    sync_host(&w.app, &w.host, true).await.unwrap();
+    w.app.host_delete(w.host.clone()).await.unwrap();
     assert!(secret::saved(w.vault.as_ref(), &w.host).unwrap().is_none());
     let db = w.app.state.db.lock().unwrap();
     assert!(db.agent_record(&w.host).unwrap().is_none());

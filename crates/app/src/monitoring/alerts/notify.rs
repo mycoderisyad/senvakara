@@ -105,8 +105,8 @@ pub(crate) fn target(cause: &Cause<'_>) -> JumpTarget {
             component_id: component,
             host_id: host,
             signal: signal.into(),
-            from_ms: cause.first_ms - 15 * MINUTE_MS,
-            to_ms: cause.last_ms + 5 * MINUTE_MS,
+            from_ms: cause.first_ms.saturating_sub(15 * MINUTE_MS),
+            to_ms: cause.last_ms.saturating_add(5 * MINUTE_MS),
         },
     }
 }

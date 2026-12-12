@@ -18,6 +18,10 @@ pub const MAX_PROJECTS: usize = 100;
 pub const MAX_KEYS: usize = 10;
 /// Most issues one `hub.issues.list` streams.
 pub const MAX_ISSUES_PER_LIST: u32 = 5_000;
+/// Most issues `hub.issues.list` skips before the first one it sends.
+pub const MAX_ISSUE_OFFSET: u32 = 100_000;
+/// Most bytes of the text `hub.issues.list` searches for.
+pub const MAX_ISSUE_TEXT: usize = 200;
 /// Most event summaries one `hub.issues.get` carries.
 pub const MAX_EVENTS_PER_ISSUE: u32 = 31;
 
@@ -101,10 +105,23 @@ pub struct IssuesQuery {
     pub sort: IssueSort,
     #[serde(default = "default_issue_limit")]
     pub limit: u32,
+    /// Issues to skip, in this order, before the first one sent: 0 to
+    /// [`MAX_ISSUE_OFFSET`].
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset: u32,
+    /// Only issues whose title or culprit contains this text, ASCII
+    /// letters matched without case; at most [`MAX_ISSUE_TEXT`] bytes, and
+    /// blank text filters nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 fn default_issue_limit() -> u32 {
     500
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 /// One issue as stored.
@@ -120,6 +137,11 @@ pub struct IssueRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssuesChunk {
     pub issues: Vec<IssueRow>,
+    /// The offset the hub applied, on every chunk of a hub that pages and
+    /// searches. Absent from an older hub, which ignored `offset` and
+    /// `text` and listed from the first issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u32>,
 }
 
 /// Params of `hub.issues.get`.

@@ -48,7 +48,7 @@ pub use messages::{
     RequestError, Role, SeriesChunk, SeriesEntry, SeriesList, SeriesReadParams, StoreInfo, Tier,
     TierChoice, MAX_EVENTS_PER_PAGE,
 };
-pub use secret::{SecretHash, WriteAuth, SECRET_LEN};
+pub use secret::{Redacted, SecretHash, WriteAuth, SECRET_LEN};
 pub use units::{from_fixed, series_unit, signal_scale, to_fixed, Derived, SeriesUnit};
 
 /// First bytes of every HELLO, WELCOME and MISMATCH payload. A peer whose

@@ -176,6 +176,18 @@ fn a_token_check_names_the_owner_and_each_refused_permission() {
 }
 
 #[test]
+fn a_project_ref_from_the_answer_is_checked_before_it_reaches_a_path() {
+    let projects = PROJECTS.replacen("\"ref\":\"abcdefghijklmnopqrst\"", "\"ref\":\"a%2F..\"", 1);
+    let server = FakeServer::start(vec![
+        reply(200, &[], PROFILE),
+        reply(200, &[], &projects),
+        reply(200, &[], TOTAL),
+    ]);
+    assert!(client(&server).check_token(&token(), None).is_err());
+    assert!(server.seen().iter().all(|request| !request.contains('%')));
+}
+
+#[test]
 fn a_revoked_token_ends_in_connect_again() {
     let server = FakeServer::start(vec![
         reply(401, &[], r#"{"message":"Unauthorized"}"#),
