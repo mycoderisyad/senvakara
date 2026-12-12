@@ -114,6 +114,10 @@ pub enum Pending {
     RemoveMonitoringConnection(String),
     /// Id of an alert rule of Monitoring.
     RemoveMonitoringRule(String),
+    /// Id of a host: run the remove of its monitoring agent.
+    RemoveMonitoringAgent(String),
+    /// Id of a host: forget its monitoring agent and the secret saved for it.
+    ForgetMonitoringAgent(String),
 }
 
 impl App {
@@ -279,6 +283,8 @@ impl App {
             }
             Pending::RemoveMonitoringConnection(id) => self.monitoring_conn_remove_confirmed(id),
             Pending::RemoveMonitoringRule(id) => self.monitoring_rule_remove_confirmed(id),
+            Pending::RemoveMonitoringAgent(id) => self.monitoring_agent_remove_confirmed(id),
+            Pending::ForgetMonitoringAgent(id) => self.monitoring_agent_forget_confirmed(id),
         }
     }
 }

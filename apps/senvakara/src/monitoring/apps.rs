@@ -121,6 +121,7 @@ impl App {
         if hosts_changed {
             self.monitoring_watch_hosts();
         }
+        self.monitoring_agents_ensure();
         self.monitoring_publish();
         // A clicked notification waited for this read to know its app.
         self.monitoring_land(true);
@@ -278,6 +279,7 @@ impl App {
 
     pub(super) fn monitoring_open_hosts(self: &Rc<Self>) {
         self.monitoring_show(Page::Hosts, 1);
+        self.monitoring_agents_load();
     }
 
     pub(super) fn monitoring_open_connections(self: &Rc<Self>) {
@@ -469,6 +471,7 @@ impl App {
         self.monitoring_provider_closed();
         self.monitoring_conn_closed();
         self.monitoring_deploys_log_closed();
+        self.monitoring_agent_dialog_closed();
         if let Some(ui) = self.ui.upgrade() {
             ui.global::<Monitoring>().set_dialog("".into());
         }

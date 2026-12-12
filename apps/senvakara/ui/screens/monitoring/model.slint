@@ -9,8 +9,9 @@ import { StatView } from "../../components/monitoring/stat.slint";
 import { TimeRangeView } from "../../components/monitoring/time-range.slint";
 import { MonConnection, MonDiscover, MonDeploy } from "provider-model.slint";
 import { MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost } from "alert-model.slint";
+import { MonAgent } from "agent-model.slint";
 
-export { MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost }
+export { MonAgent, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost }
 
 // One app in the list on the left.
 export struct MonApp {
@@ -100,6 +101,7 @@ export struct MonHost {
     // "Load 0.42  ·  Up 3d 2h"
     facts: string,
     apps: [MonHostApp],
+    agent: MonAgent,
 }
 
 // One proposal of a scan.
@@ -494,7 +496,38 @@ export global Monitoring {
     callback alert-interval-save(text: string);
     callback alert-app-background(id: string, on: bool);
 
-    // The dialog over the page: "" | "name" | "scan" | "provider" | "connection" | "build-log".
+    // The host agent (MON-IMPL-40): the actions of a host card, by host id.
+    callback agent-setup(host: string);
+    callback agent-check(host: string);
+    callback agent-remove(host: string);
+    callback agent-forget(host: string);
+    callback agent-cancel(host: string);
+    // The dialog "agent": what is installed, the options with a sentence each, and the button.
+    in property <string> agent-title;
+    in property <string> agent-action;
+    in property <string> agent-what;
+    in property <string> agent-root;
+    in property <[string]> agent-intervals;
+    in-out property <int> agent-interval;
+    in property <string> agent-interval-help;
+    in-out property <string> agent-cap;
+    in property <string> agent-cap-help;
+    in-out property <bool> agent-docker-gate;
+    in property <string> agent-docker-help;
+    in-out property <bool> agent-session-user;
+    in property <string> agent-session-help;
+    in-out property <bool> agent-downgrade;
+    in property <string> agent-downgrade-help;
+    // Why the options cannot be used or the password was not taken; "" when they can.
+    in property <string> agent-problem;
+    callback agent-apply();
+    // The dialog "agent-sudo": the sudo password of one run.
+    in property <string> agent-sudo-host;
+    in property <string> agent-sudo-note;
+    callback agent-sudo-submit(text: string);
+
+    // The dialog over the page: "" | "name" | "scan" | "provider" | "connection" | "build-log"
+    // | "agent" | "agent-sudo".
     in property <string> dialog;
     callback dialog-close();
 

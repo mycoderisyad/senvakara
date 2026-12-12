@@ -1,5 +1,5 @@
-//! The Hosts page: every SSH host with its own metrics, the state of its read and its
-//! components grouped by app.
+//! The Hosts page: every SSH host with its own metrics, the state of its read, its agent
+//! (`agent`) and its components grouped by app.
 
 use senvakara_app::monitoring::{ComponentRecord, HostSummary};
 use senvakara_app::Metrics;
@@ -192,6 +192,7 @@ impl App {
             meters: ModelRc::new(VecModel::from(meter_list)),
             facts: facts.into(),
             apps: ModelRc::new(VecModel::from(apps)),
+            agent: self.monitoring_agent_view(&host.host_id),
         }
     }
 

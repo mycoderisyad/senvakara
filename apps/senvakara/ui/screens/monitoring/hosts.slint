@@ -5,6 +5,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../../theme.slint";
 import { Button, Card, EmptyState, GroupTitle, Hint, MeterRow, Notice, StatusMark } from "../../components/widgets.slint";
 import { Monitoring, MonHost, MonHostLine } from "model.slint";
+import { AgentBlock } from "agent.slint";
 
 component HostLine inherits HorizontalLayout {
     in property <MonHostLine> line;
@@ -77,6 +78,12 @@ component HostCard inherits Card {
 
     if root.host.facts != "": Hint {
         text: root.host.facts;
+    }
+
+    AgentBlock {
+        agent: root.host.agent;
+        host: root.host.id;
+        host-name: root.host.name;
     }
 
     if root.host.apps.length == 0: Hint {

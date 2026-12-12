@@ -1,0 +1,31 @@
+// What a host card draws for the host's agent (MON-IMPL-40). Rust words every line
+// (`src/monitoring/agent.rs`); text from a host is plain text, cut in Rust.
+
+// The agent of a host (MON-IMPL-40), as its card on the Hosts page shows it.
+export struct MonAgent {
+    // "live" | "idle" | "busy" | "attention", always with `status` as its word.
+    tone: string,
+    // "Installed 0.5.0" | "Outdated 0.4.0" | "Not installed" | "Unreachable" | "Checking" | "Not checked"
+    status: string,
+    // The backend's sentence with the next step.
+    sentence: string,
+    // "12 rules are judged on this host, also while Senvakara is closed."; "" when none is.
+    rules: string,
+    // Names of the rules the agent took but cannot judge.
+    unsupported: [string],
+    // Why the rules could not be sent; "" when they were.
+    rules-note: string,
+    // "Set up monitoring" | "Update agent" | "Change agent settings"
+    setup-label: string,
+    can-remove: bool,
+    // The agent is gone but its secret is still saved.
+    can-forget: bool,
+    checking: bool,
+    // An install, an update or a remove is under way.
+    running: bool,
+    run-tone: string,
+    // "Installing: step 2 of 5, Start the agent"; "" when no run was started.
+    run-title: string,
+    // What the failing step said and what to do, or how the run ended.
+    run-detail: string,
+}

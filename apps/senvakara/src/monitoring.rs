@@ -19,6 +19,7 @@
 pub(crate) mod chart;
 
 mod access;
+mod agent;
 mod alerts;
 mod apps;
 mod connections;
@@ -137,6 +138,7 @@ pub(crate) struct State {
     provider: provider_add::Flow,
     deploys: deploys::Deploys,
     alerts: alerts::Alerts,
+    agents: agent::Agents,
     /// Moves the charts with the clock; runs only while the Metrics tab is on screen.
     clock: slint::Timer,
     app_model: Rc<VecModel<MonApp>>,

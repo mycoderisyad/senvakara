@@ -110,6 +110,21 @@ impl App {
         wire!(on_access_read, |app| app.monitoring_access_read());
         wire!(on_sec_read, |app| app.monitoring_security_read());
 
+        // The host agent on the Hosts page.
+        wire!(on_agent_setup, |app, host| app
+            .monitoring_agent_setup(&host));
+        wire!(on_agent_check, |app, host| app
+            .monitoring_agent_check(&host));
+        wire!(on_agent_remove, |app, host| app
+            .monitoring_agent_remove(&host));
+        wire!(on_agent_forget, |app, host| app
+            .monitoring_agent_forget(&host));
+        wire!(on_agent_cancel, |app, host| app
+            .monitoring_agent_cancel(&host));
+        wire!(on_agent_apply, |app| app.monitoring_agent_apply());
+        wire!(on_agent_sudo_submit, |app, text| app
+            .monitoring_agent_sudo_submit(&text));
+
         // Connections and the provider path of "Add components".
         wire!(on_open_connections, |app| app.monitoring_open_connections());
         wire!(on_conn_add, |app| app.monitoring_conn_add());
