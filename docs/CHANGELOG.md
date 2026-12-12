@@ -33,12 +33,14 @@ On the branch `integration/monitoring` and its lane branches; not released. Unit
 - `crates/metrics` is absorbed into `crates/monitor-core` (ADR-049); the host metrics on Home read the same values through it.
 - The GitHub client uses the shared HTTPS client of `crates/adapters-providers` with a closed list of hosts (ADR-046).
 - The GitHub App needs three more read permissions for the security alerts (GITHUB_APP_SETUP.md).
+- The monitoring hub runs as its own service and user, `senvakara-hub`, instead of inside the agent; the agent passes the desktop's hub requests to it and collects its notices. Its data moves to `/var/lib/senvakara-hub`. Run `Monitoring agent` and then `Monitoring hub` again on a host that has a hub: until the second run the hub and its proxy sites are down. Built, not run on a host. (ADR-057, MON-IMPL-56)
 
 ### Security — App monitoring
 
 From the review of MON-IMPL-51; the requirements, findings and open items are in `SECURITY.md` section 11.
 
 - Monitoring security review: followed log paths refuse FIFOs and symbolic links; user FUSE mounts are not measured; the Docker gate is reachable only by the agent's user; the hub counts issue rows toward a project's quota, throttles new-issue notices, splits large issue pages, bounds slow clients (partly: `SECURITY.md` section 11.3, H-M3) and source-map parsing, and scrubs more event fields; the desktop accepts from an agent only what its own host may say; provider errors and stored notes are redacted; removing the agent or hub takes the proxy sites down first; the release token is read-only while builds run.
+- The internet-facing hub no longer shares the collector's process, user and sandbox: it cannot read host logs, the journal, the agent's data or Docker, only the agent's user can open its socket, and the agent's unit allows no IP socket at all (`SECURITY.md` section 11.2, R3; ADR-057).
 
 ## [0.5.0] - 2026-12-07
 
