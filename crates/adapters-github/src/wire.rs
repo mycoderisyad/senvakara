@@ -168,6 +168,25 @@ fn message(response: &Response) -> String {
     }
 }
 
+/// `body` with every copy of `secret` replaced by `[redacted]`.
+pub(crate) fn blank(body: &[u8], secret: &[u8]) -> Vec<u8> {
+    if secret.is_empty() {
+        return body.to_vec();
+    }
+    let mut out = Vec::with_capacity(body.len());
+    let mut rest = body;
+    while !rest.is_empty() {
+        if rest.starts_with(secret) {
+            out.extend_from_slice(b"[redacted]");
+            rest = &rest[secret.len()..];
+        } else {
+            out.push(rest[0]);
+            rest = &rest[1..];
+        }
+    }
+    out
+}
+
 /// The error for a body over `limit` bytes.
 pub(crate) fn too_large(status: u16, limit: usize) -> Error {
     let size = if limit.is_multiple_of(1024 * 1024) {

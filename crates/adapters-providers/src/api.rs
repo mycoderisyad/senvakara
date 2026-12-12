@@ -107,7 +107,10 @@ impl Api {
             });
         }
         if !(200..=299).contains(&response.status) {
-            return Err(describe(&response));
+            // The token goes before `describe` reads the body: it shortens the
+            // message, and a cut-off token would no longer match the redaction.
+            let body = blank(&response.body, token.expose().as_bytes());
+            return Err(describe(&Response { body, ..response }));
         }
         Ok(response)
     }
@@ -123,6 +126,25 @@ impl Api {
         }
         Some(secs_up(until - now))
     }
+}
+
+/// `body` with every copy of `secret` replaced by `[redacted]`.
+fn blank(body: &[u8], secret: &[u8]) -> Vec<u8> {
+    if secret.is_empty() {
+        return body.to_vec();
+    }
+    let mut out = Vec::with_capacity(body.len());
+    let mut rest = body;
+    while !rest.is_empty() {
+        if rest.starts_with(secret) {
+            out.extend_from_slice(b"[redacted]");
+            rest = &rest[secret.len()..];
+        } else {
+            out.push(rest[0]);
+            rest = &rest[1..];
+        }
+    }
+    out
 }
 
 fn secs_up(wait: Duration) -> u64 {
