@@ -35,7 +35,7 @@ mod upload;
 
 use std::collections::HashSet;
 use std::io::{BufReader, Read};
-use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::mpsc::{sync_channel, Receiver, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -369,7 +369,7 @@ fn route(
 /// proxy. A proxy appends the address it accepted the connection from to
 /// the end of the list; every entry left of the first proxy's came from
 /// the client and can be forged, so it is never read. An entry that is not
-/// an address leaves the peer.
+/// an address ([`forwarded_address`]) leaves the peer.
 pub(crate) fn client_address(peer: IpAddr, request: &Request, config: &HubConfig) -> IpAddr {
     if !config.trust_forwarded_for || !config.is_proxy(peer) {
         return peer;
@@ -381,7 +381,7 @@ pub(crate) fn client_address(peer: IpAddr, request: &Request, config: &HubConfig
         .collect();
     let mut client = peer;
     for entry in entries.iter().rev() {
-        let Ok(address) = entry.parse::<IpAddr>() else {
+        let Some(address) = forwarded_address(entry) else {
             return peer;
         };
         client = address.to_canonical();
@@ -390,6 +390,20 @@ pub(crate) fn client_address(peer: IpAddr, request: &Request, config: &HubConfig
         }
     }
     client
+}
+
+/// An `X-Forwarded-For` entry as an address: bare, with a port
+/// (`203.0.113.9:443`, `[2001:db8::1]:443`, as some proxies write it) or
+/// an IPv6 address in brackets.
+fn forwarded_address(entry: &str) -> Option<IpAddr> {
+    if let Ok(address) = entry.parse::<IpAddr>() {
+        return Some(address);
+    }
+    if let Ok(socket) = entry.parse::<SocketAddr>() {
+        return Some(socket.ip());
+    }
+    let inner = entry.strip_prefix('[')?.strip_suffix(']')?;
+    inner.parse::<Ipv6Addr>().ok().map(IpAddr::V6)
 }
 
 /// Sends `100 Continue` when the client waits for it, then reads the

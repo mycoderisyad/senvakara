@@ -265,6 +265,31 @@ fn forwarded_for_counts_only_from_a_trusted_proxy_and_only_its_right_most_entry(
 }
 
 #[test]
+fn a_forwarded_entry_with_a_port_or_brackets_names_its_address() {
+    let on = trusting(&["127.0.0.1"]);
+    for (entry, client) in [
+        ("203.0.113.9:4711", "203.0.113.9"),
+        ("[2001:db8::7]:443", "2001:db8::7"),
+        ("[2001:db8::7]", "2001:db8::7"),
+    ] {
+        let request = head(&format!(
+            "GET / HTTP/1.1\r\nX-Forwarded-For: {entry}\r\n\r\n"
+        ));
+        assert_eq!(
+            client_address(ip("127.0.0.1"), &request, &on),
+            ip(client),
+            "{entry}"
+        );
+    }
+    let forged = head("GET / HTTP/1.1\r\nX-Forwarded-For: [203.0.113.9]\r\n\r\n");
+    assert_eq!(
+        client_address(ip("127.0.0.1"), &forged, &on),
+        ip("127.0.0.1"),
+        "brackets hold only IPv6"
+    );
+}
+
+#[test]
 fn a_chain_of_trusted_proxies_is_walked_back_to_the_first_untrusted_entry() {
     // A tunnel connector on this host behind a front proxy at 10.0.0.9:
     // the client is left of the front proxy's entry, a forged entry left
