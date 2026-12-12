@@ -1,0 +1,2 @@
+2026/12/11 10:00:00 [error] 1234#1234: *1 connect() failed (111: Connection refused) while connecting to upstream, client: 192.0.2.10
+2026/12/11 10:00:01 [warn] 1234#1234: *2 an upstream response is buffered to a temporary file

@@ -1,0 +1,80 @@
+// Muting one subject of the open inbox entry (ADR-048, ADR-053): the component or the host the
+// rule fires on. Rust names the subjects (`src/monitoring/alerts/subjects.rs`); the backend
+// does not say which of them is muted now, so both actions are always offered.
+
+import { Theme } from "../../theme.slint";
+import { Button, GroupTitle, Hint, Select } from "../../components/widgets.slint";
+import { Monitoring } from "model.slint";
+
+export component SubjectMute inherits VerticalLayout {
+    // The id and the title of the entry the subjects belong to.
+    in property <string> entry;
+    in property <string> title;
+
+    private property <int> subject;
+    private property <int> choice;
+    private property <string> name: Monitoring.alert-subjects[Math.min(root.subject, Monitoring.alert-subjects.length - 1)];
+
+    spacing: Theme.space-1;
+    accessible-role: groupbox;
+    accessible-label: "Mute one subject of " + root.title;
+
+    GroupTitle {
+        text: "One subject";
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-2;
+
+        Select {
+            width: Theme.monitoring-list-width;
+            label: "Subject";
+            model: Monitoring.alert-subjects;
+            index: Math.min(root.subject, Monitoring.alert-subjects.length - 1);
+            picked(index) => {
+                root.subject = index;
+            }
+        }
+
+        Select {
+            width: Theme.alert-mute-width;
+            label: "Mute subject for";
+            model: Monitoring.mute-choices;
+            index: root.choice;
+            picked(index) => {
+                root.choice = index;
+            }
+        }
+
+        VerticalLayout {
+            alignment: end;
+
+            Button {
+                text: "Mute subject";
+                accessible-label: "Mute " + root.name + " for " + root.title;
+                clicked => {
+                    Monitoring.alert-subject-mute(root.entry, Math.min(root.subject, Monitoring.alert-subjects.length - 1), root.choice);
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: end;
+
+            Button {
+                text: "Unmute subject";
+                kind: "ghost";
+                accessible-label: "Unmute " + root.name + " for " + root.title;
+                clicked => {
+                    Monitoring.alert-subject-unmute(root.entry, Math.min(root.subject, Monitoring.alert-subjects.length - 1));
+                }
+            }
+        }
+    }
+
+    Hint {
+        text: "A muted subject sends no notification for this rule until its time is up; the other subjects still do. Mute above silences the whole entry.";
+        ink: Theme.text-faint;
+    }
+}

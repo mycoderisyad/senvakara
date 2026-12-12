@@ -55,7 +55,7 @@ fn upgrading_from_v8_keeps_runs_and_steps_with_the_defaults_filled() {
     .unwrap();
 
     let db = Db::init(conn).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 10);
+    assert_eq!(db.schema_version().unwrap(), crate::MIGRATIONS.len() as u32);
     let detail = db.get_run_detail("run-old").unwrap();
     assert_eq!(detail.run.mode, "full");
     assert_eq!(detail.run.parent_run_id, None);

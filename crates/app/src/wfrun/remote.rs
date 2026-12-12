@@ -12,6 +12,9 @@ mod dry;
 mod node;
 mod script;
 
+#[cfg(test)]
+mod tests;
+
 pub(crate) use dry::check_node;
 pub(super) use dry::verdict as dry_verdict;
 pub(crate) use node::run_node;

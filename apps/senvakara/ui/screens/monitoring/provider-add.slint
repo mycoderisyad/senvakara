@@ -1,0 +1,157 @@
+// The provider path of "Add components" (MON-IMPL-27): pick the GitHub account or a
+// connection, list what it reaches, tick what belongs to the app, add. Listing only reads the
+// provider; nothing is stored before "Add to app" (`src/monitoring/provider_add.rs`).
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { DialogFrame } from "../../components/dialogs.slint";
+import { Button, CheckBox, Hint, Notice, Segmented, Select } from "../../components/widgets.slint";
+import { Monitoring, MonDiscover } from "model.slint";
+
+// Where the components come from; both dialogs of "Add components" start with it.
+export component AddSourcePicker inherits HorizontalLayout {
+    in property <string> current;
+
+    alignment: start;
+
+    Segmented {
+        width: 2 * Theme.monitoring-tab-width + Theme.space-6;
+        items: [{ id: "host", label: "From a host" }, { id: "provider", label: "From a provider" }];
+        current: root.current;
+        accessible-role: tab-list;
+        accessible-label: "Where the components come from";
+        picked(id) => {
+            Monitoring.add-source-picked(id);
+        }
+    }
+}
+
+component DiscoverRow inherits VerticalLayout {
+    in property <MonDiscover> item;
+    callback toggled(ticked: bool);
+
+    spacing: 2px;
+
+    CheckBox {
+        text: root.item.name;
+        checked: root.item.ticked;
+        enabled: root.item.enabled;
+        reason: "This app already has it.";
+        toggled(on) => {
+            root.toggled(on);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-6 + Theme.space-1;
+        Hint {
+            text: root.item.enabled ? root.item.detail : "Already in this app. " + root.item.detail;
+            ink: Theme.text-faint;
+        }
+    }
+}
+
+export component MonProviderDialog inherits DialogFrame {
+    title: "Add components to " + Monitoring.app-name;
+    panel-width: Theme.monitoring-scan-width;
+    dismissed => {
+        Monitoring.dialog-close();
+    }
+
+    AddSourcePicker {
+        current: "provider";
+    }
+
+    Hint {
+        text: "Pick the GitHub account or a connection and list what it reaches. Listing only reads the provider; nothing is added until you confirm.";
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        Select {
+            label: "Account or connection";
+            model: Monitoring.prov-sources;
+            index: Monitoring.prov-source;
+            enabled: Monitoring.prov-state != "busy";
+            picked(index) => {
+                Monitoring.prov-source-picked(index);
+            }
+        }
+
+        Button {
+            text: Monitoring.prov-state == "done" ? "List again" : "List projects";
+            accessible-label: "List projects";
+            enabled: Monitoring.prov-state != "busy";
+            reason: "The provider is being asked.";
+            clicked => {
+                Monitoring.prov-find();
+            }
+        }
+    }
+
+    if Monitoring.prov-error != "": Notice {
+        kind: "danger";
+        text: Monitoring.prov-error;
+    }
+
+    if Monitoring.prov-gap != "": Notice {
+        kind: "warning";
+        text: Monitoring.prov-gap;
+    }
+
+    if Monitoring.prov-state == "busy": Hint {
+        text: "Asking the provider what this account reaches. Nothing is changed there.";
+    }
+
+    if Monitoring.prov-state == "done" && Monitoring.prov-gap == "": ScrollView {
+        height: Theme.monitoring-scan-list;
+
+        VerticalLayout {
+            alignment: start;
+            padding-right: Theme.space-3;
+            spacing: Theme.space-2;
+
+            if Monitoring.prov-items.length == 0: Hint {
+                text: "This account reaches no project, database or repository. Check the scope of the token, then list again.";
+            }
+
+            for item in Monitoring.prov-items: DiscoverRow {
+                item: item;
+                toggled(ticked) => {
+                    Monitoring.prov-toggle(item.index, ticked);
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: Monitoring.prov-state != "done" ? "" : Monitoring.prov-picked == 0 ? "Tick what belongs to this app." : Monitoring.prov-picked == 1 ? "1 ticked" : Monitoring.prov-picked + " ticked";
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+
+        Button {
+            text: "Cancel";
+            clicked => {
+                Monitoring.dialog-close();
+            }
+        }
+
+        Button {
+            text: "Add to app";
+            kind: "primary";
+            enabled: Monitoring.prov-state == "done" && Monitoring.prov-picked > 0 && !Monitoring.prov-adding;
+            reason: Monitoring.prov-adding ? "The components are being added." : "List the projects and tick at least one first.";
+            clicked => {
+                Monitoring.prov-confirm();
+            }
+        }
+    }
+}

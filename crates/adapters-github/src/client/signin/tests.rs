@@ -256,6 +256,7 @@ fn the_transport_is_never_reached_with_a_url_outside_the_allowed_set() {
             url,
             headers: Vec::new(),
             body: None,
+            token: None,
             max_body: 1024,
         });
         assert!(matches!(result, Err(Error::Invalid(_))), "{url}");

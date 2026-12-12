@@ -1,5 +1,74 @@
-//! Platform hooks: the Slint backend the window uses, and files dragged in from Windows
-//! Explorer.
+//! Platform hooks: the Slint backend the window uses, files dragged in from Windows Explorer,
+//! and what the tray needs of the system: bringing the window to the front, desktop
+//! notifications and the hand-over from a second launch. The last two are Windows code in
+//! `windows.rs`; other systems get `elsewhere.rs`, which does nothing yet.
+
+#[cfg(not(windows))]
+mod elsewhere;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(not(windows))]
+pub(crate) use self::elsewhere::{second_launch_name, second_launch_show, SecondLaunch, Toasts};
+#[cfg(windows)]
+pub(crate) use self::windows::{second_launch_name, second_launch_show, SecondLaunch, Toasts};
+
+/// One desktop notification to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Toast {
+    /// Handed back when the user clicks it.
+    pub(crate) id: u64,
+    pub(crate) title: String,
+    pub(crate) body: String,
+    /// What it is about: a later notification with the same tag takes its place in the
+    /// notification centre.
+    pub(crate) tag: String,
+}
+
+/// FNV-1a, 64 bit: a name for a pipe or a tag that is the same in every build of the app.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn fnv64(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// The document of a toast: a title and one line, both as plain text. A click hands back
+/// nothing the app reads; the app knows the toast by its id.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn toast_xml(toast: &Toast) -> String {
+    // XML has no place for control characters, and markup in a name must stay text.
+    let plain = |text: &str| -> String {
+        text.chars()
+            .filter(|c| !c.is_control())
+            .map(|c| match c {
+                '&' => "&amp;".to_string(),
+                '<' => "&lt;".to_string(),
+                '>' => "&gt;".to_string(),
+                '"' => "&quot;".to_string(),
+                c => c.to_string(),
+            })
+            .collect()
+    };
+    format!(
+        "<toast launch=\"toast={}\" activationType=\"foreground\"><visual>\
+         <binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding>\
+         </visual></toast>",
+        toast.id,
+        plain(&toast.title),
+        plain(&toast.body)
+    )
+}
+
+/// Show `window` if it is hidden or minimised and bring it in front of other programs. Only
+/// for something the user just did: a click on the tray icon or a notification, a second
+/// launch. On Windows winit taps Alt to be allowed in front (`force_window_active`).
+pub(crate) fn bring_to_front(window: &slint::Window) {
+    use slint::winit_030::WinitWindowAccessor;
+    let _ = window.show();
+    window.set_minimized(false);
+    window.with_winit_window(|w| w.focus_window());
+}
 
 /// Pick the Slint backend before the first window exists.
 ///
@@ -161,6 +230,28 @@ mod tests {
         assert!(drops.ended());
         assert!(!drops.ended());
         assert!(drops.hovered());
+    }
+
+    #[test]
+    fn a_toast_carries_names_as_text_and_no_control_character() {
+        let xml = toast_xml(&Toast {
+            id: 7,
+            title: "Disk <b>full</b> & \"more\"".into(),
+            body: "Started in Shop.\u{0}\u{1b}[31m\n".into(),
+            tag: "a1|disk".into(),
+        });
+        assert!(xml.starts_with("<toast launch=\"toast=7\" activationType=\"foreground\">"));
+        assert!(xml.contains("<text>Disk &lt;b&gt;full&lt;/b&gt; &amp; &quot;more&quot;</text>"));
+        assert!(xml.contains("<text>Started in Shop.[31m</text>"));
+        assert!(!xml.contains("> <"), "no layout between the elements");
+    }
+
+    #[test]
+    fn the_hash_behind_pipe_names_and_tags_never_changes() {
+        // The published FNV-1a test vectors.
+        assert_eq!(fnv64(""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fnv64("a"), 0xaf63_dc4c_8601_ec8c);
+        assert_eq!(fnv64("foobar"), 0x8594_4171_f739_67e8);
     }
 
     #[test]

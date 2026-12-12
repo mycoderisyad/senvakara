@@ -90,6 +90,7 @@ impl Client {
             url: request.url,
             headers,
             body: Some(body),
+            token: None,
             max_body: signin::MAX_BODY_BYTES,
         })
         .and_then(|response| {

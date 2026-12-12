@@ -1,0 +1,13 @@
+2026-12-11T10:00:00.123456+00:00 web-01 sshd[1201]: Accepted publickey for alice from 192.0.2.10 port 52144 ssh2: ED25519 SHA256:foUxOpXukm9EMwTf3IUB7FbmjtAdvBEfs5saw2xajxY
+2026-12-11T10:01:00.000000+00:00 web-01 sshd[1300]: Invalid user oracle from 203.0.113.50 port 41000
+2026-12-11T10:01:00.500000+00:00 web-01 sshd[1300]: Failed password for invalid user oracle from 203.0.113.50 port 41000 ssh2
+2026-12-11T10:01:01.000000+00:00 web-01 sshd[1300]: Connection closed by invalid user oracle 203.0.113.50 port 41000 [preauth]
+2026-12-11T10:02:00.000000+00:00 web-01 sshd[1310]: Received disconnect from 203.0.113.51 port 41500:11: Bye Bye [preauth]
+2026-12-11T10:02:10.000000+00:00 web-01 sshd[1311]: Disconnecting authenticating user root 203.0.113.52 port 41600: Too many authentication failures [preauth]
+2026-12-11T10:02:20.000000+00:00 web-01 sshd[1312]: ROOT LOGIN REFUSED FROM 203.0.113.53 port 41700
+2026-12-11T10:03:00.000000+00:00 web-01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/apt-get update
+2026-12-11T10:03:05.000000+00:00 web-01 sudo:      bob : user NOT in sudoers ; TTY=pts/1 ; PWD=/home/bob ; USER=root ; COMMAND=/bin/bash
+2026-12-11T10:03:10.000000+00:00 web-01 sudo:    carol : 3 incorrect password attempts ; TTY=pts/2 ; PWD=/home/carol ; USER=root ; COMMAND=/usr/bin/id
+2026-12-11T10:03:20.000000+00:00 web-01 sshd[1201]: Disconnected from user alice 192.0.2.10 port 52144
+2026-12-11T10:03:30.000000+00:00 web-01 CRON[1400]: pam_unix(cron:session): session opened for user root(uid=0) by root(uid=0)
+2026-12-11T10:04:00.000000+00:00 web-01 sshd[1500]: Accepted password for root from 192.0.2.10 port 52200 sshX

@@ -1,0 +1,341 @@
+// The host agent (MON-IMPL-40; MONITORING.md section 8): its state on a host card of the Hosts
+// page, the "Set up monitoring" dialog with the agent's options, and the sudo prompt of a run.
+// Rust words every line, checks the options and starts the run (`src/monitoring/agent.rs`).
+
+import { Theme } from "../../theme.slint";
+import { DialogFrame } from "../../components/dialogs.slint";
+import { Button, CheckBox, GroupTitle, Hint, Notice, Select, StatusMark, TextField } from "../../components/widgets.slint";
+import { Monitoring } from "model.slint";
+import { MonAgent } from "agent-model.slint";
+
+// The agent of one host: its state, what it took over, the run under way and the actions.
+export component AgentBlock inherits VerticalLayout {
+    in property <MonAgent> agent;
+    in property <string> host;
+    in property <string> host-name;
+
+    spacing: Theme.space-2;
+    accessible-role: groupbox;
+    accessible-label: "Agent on " + root.host-name + ", " + root.agent.status;
+
+    Rectangle {
+        height: 1px;
+        background: Theme.hairline;
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-3;
+
+        GroupTitle {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: "Agent";
+        }
+
+        StatusMark {
+            whole: true;
+            tone: root.agent.tone;
+            text: root.agent.status;
+        }
+    }
+
+    if root.agent.sentence != "": Hint {
+        text: root.agent.sentence;
+    }
+
+    if root.agent.rules != "": Hint {
+        text: root.agent.rules;
+    }
+
+    if root.agent.unsupported.length > 0: VerticalLayout {
+        spacing: 2px;
+        accessible-role: list;
+        accessible-label: "Rules the desktop keeps judging for " + root.host-name;
+
+        Hint {
+            text: "The agent cannot judge these rules; Senvakara keeps judging them while it is open:";
+        }
+
+        for name in root.agent.unsupported: Hint {
+            accessible-role: list-item;
+            accessible-label: name;
+            text: "•  " + name;
+            ink: Theme.text;
+        }
+    }
+
+    if root.agent.rules-note != "": Notice {
+        kind: "warning";
+        text: root.agent.rules-note;
+    }
+
+    if root.agent.run-title != "": HorizontalLayout {
+        spacing: Theme.space-3;
+        accessible-role: groupbox;
+        accessible-label: "Agent run on " + root.host-name + ": " + root.agent.run-title;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+
+            HorizontalLayout {
+                alignment: start;
+
+                StatusMark {
+                    whole: true;
+                    tone: root.agent.run-tone;
+                    text: root.agent.run-title;
+                }
+            }
+        }
+
+        if root.agent.running: Button {
+            text: "Cancel";
+            kind: "ghost";
+            accessible-label: "Cancel the agent run on " + root.host-name;
+            clicked => {
+                Monitoring.agent-cancel(root.host);
+            }
+        }
+    }
+
+    if root.agent.run-detail != "": Notice {
+        kind: root.agent.run-tone == "live" ? "success" : root.agent.run-tone == "attention" ? "danger" : "info";
+        text: root.agent.run-detail;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-2;
+
+        Button {
+            text: root.agent.setup-label;
+            kind: "primary";
+            accessible-label: root.agent.setup-label + " on " + root.host-name;
+            enabled: !root.agent.running;
+            reason: "A run is under way on this host.";
+            clicked => {
+                Monitoring.agent-setup(root.host);
+            }
+        }
+
+        Button {
+            text: "Check again";
+            accessible-label: "Check the agent of " + root.host-name + " again";
+            enabled: !root.agent.checking && !root.agent.running;
+            reason: root.agent.running ? "A run is under way on this host." : "The agent is being checked.";
+            clicked => {
+                Monitoring.agent-check(root.host);
+            }
+        }
+
+        if root.agent.can-remove: Button {
+            text: "Remove agent";
+            kind: "danger";
+            accessible-label: "Remove the agent from " + root.host-name;
+            enabled: !root.agent.running;
+            reason: "A run is under way on this host.";
+            clicked => {
+                Monitoring.agent-remove(root.host);
+            }
+        }
+
+        if root.agent.can-forget: Button {
+            text: "Forget agent";
+            kind: "ghost";
+            accessible-label: "Forget the agent of " + root.host-name;
+            enabled: !root.agent.running;
+            reason: "A run is under way on this host.";
+            clicked => {
+                Monitoring.agent-forget(root.host);
+            }
+        }
+    }
+}
+
+// One option of the dialog with the sentence that explains it.
+component Explained inherits VerticalLayout {
+    in property <string> help;
+
+    spacing: 2px;
+
+    @children
+
+    Hint {
+        text: root.help;
+        ink: Theme.text-faint;
+    }
+}
+
+export component MonAgentDialog inherits DialogFrame {
+    title: Monitoring.agent-title;
+    panel-width: Theme.monitoring-agent-width;
+    dismissed => {
+        Monitoring.dialog-close();
+    }
+
+    Hint {
+        text: Monitoring.agent-what;
+    }
+
+    Notice {
+        kind: "info";
+        text: Monitoring.agent-root;
+    }
+
+    Explained {
+        help: Monitoring.agent-interval-help;
+
+        HorizontalLayout {
+            alignment: start;
+
+            Select {
+                width: Theme.monitoring-list-width;
+                label: "Sample interval";
+                model: Monitoring.agent-intervals;
+                index: Monitoring.agent-interval;
+                picked(index) => {
+                    Monitoring.agent-interval = index;
+                }
+            }
+        }
+    }
+
+    Explained {
+        help: Monitoring.agent-cap-help;
+
+        HorizontalLayout {
+            alignment: start;
+
+            TextField {
+                width: Theme.monitoring-list-width;
+                label: "Store cap in MiB";
+                placeholder: "256";
+                text <=> Monitoring.agent-cap;
+                accepted => {
+                    Monitoring.agent-apply();
+                }
+            }
+        }
+    }
+
+    Explained {
+        help: Monitoring.agent-docker-help;
+
+        CheckBox {
+            text: "Read-only Docker gate";
+            checked: Monitoring.agent-docker-gate;
+            toggled(on) => {
+                Monitoring.agent-docker-gate = on;
+            }
+        }
+    }
+
+    Explained {
+        help: Monitoring.agent-session-help;
+
+        CheckBox {
+            text: "Let the SSH account reach the agent";
+            checked: Monitoring.agent-session-user;
+            toggled(on) => {
+                Monitoring.agent-session-user = on;
+            }
+        }
+    }
+
+    Explained {
+        help: Monitoring.agent-downgrade-help;
+
+        CheckBox {
+            text: "Replace a newer agent";
+            checked: Monitoring.agent-downgrade;
+            toggled(on) => {
+                Monitoring.agent-downgrade = on;
+            }
+        }
+    }
+
+    if Monitoring.agent-problem != "": Notice {
+        kind: "danger";
+        text: Monitoring.agent-problem;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-2;
+
+        Button {
+            text: "Cancel";
+            clicked => {
+                Monitoring.dialog-close();
+            }
+        }
+
+        Button {
+            text: Monitoring.agent-action;
+            kind: "primary";
+            clicked => {
+                Monitoring.agent-apply();
+            }
+        }
+    }
+}
+
+// The sudo password of one run, as Workflows asks it (ADR-037). The field's text is handed to
+// Rust and emptied at once: no property keeps it after submit.
+export component MonAgentSudoDialog inherits DialogFrame {
+    title: "Sudo password for " + Monitoring.agent-sudo-host;
+    panel-width: 440px;
+    take-focus: false;
+    dismissed => {
+        field.text = "";
+        Monitoring.dialog-close();
+    }
+
+    function submit() {
+        Monitoring.agent-sudo-submit(field.text);
+        field.text = "";
+        field.focus-input();
+    }
+
+    field := TextField {
+        label: "Sudo password for " + Monitoring.agent-sudo-host;
+        secret: true;
+        accepted => {
+            root.submit();
+        }
+        init => {
+            self.focus-input();
+        }
+    }
+
+    Hint {
+        text: Monitoring.agent-sudo-note;
+    }
+
+    if Monitoring.agent-problem != "": Notice {
+        kind: "danger";
+        text: Monitoring.agent-problem;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-2;
+
+        Button {
+            text: "Cancel";
+            clicked => {
+                field.text = "";
+                Monitoring.dialog-close();
+            }
+        }
+
+        Button {
+            text: "Continue";
+            kind: "primary";
+            clicked => {
+                root.submit();
+            }
+        }
+    }
+}

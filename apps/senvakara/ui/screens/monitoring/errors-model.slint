@@ -1,0 +1,168 @@
+// The view model of error tracking (MON-IMPL-49, MON-IMPL-50; MONITORING.md section 7): the
+// projects of the hub, their issues and events, and their source maps. Shown on the Hub page
+// for every project and on the Errors tab of an app for its own. Rust words every row
+// (`src/monitoring/errors.rs`). Everything an application sent (titles, messages, stack
+// frames, breadcrumbs, tags, URLs) is untrusted: plain text, cut in Rust, never a link.
+
+// One issue of the list.
+export struct ErrIssue {
+    id: string,
+    // "attention" (unresolved) | "live" (resolved) | "idle" (ignored)
+    tone: string,
+    state: string,
+    // "Fatal" | "Error" | "Warning" | "Info" | "Debug"
+    level: string,
+    title: string,
+    culprit: string,
+    // "1,204 events"
+    count: string,
+    // "Last Dec 12 14:05:09  ·  first Dec 1 09:00:00"
+    seen: string,
+}
+
+// One stored event of the open issue.
+export struct ErrEvent {
+    id: string,
+    // "Dec 12 14:05:09  ·  Error  ·  release 1.4.2  ·  production"
+    text: string,
+    current: bool,
+}
+
+// One frame of a stack trace.
+export struct ErrFrame {
+    // "handler in src/app.ts:12:5": the original place when the hub had the source map.
+    place: string,
+    // "Minified: chunk.js:1:20481" for a symbolicated frame; "" otherwise.
+    raw: string,
+    // The line of code, when the event or the map carries it.
+    code: string,
+    // A frame of the application itself, not of a library.
+    own: bool,
+}
+
+export struct ErrException {
+    // "TypeError: x is undefined"
+    title: string,
+    // "Unhandled  ·  module app.orders"; "" when there is nothing to add.
+    detail: string,
+    frames: [ErrFrame],
+}
+
+export struct ErrPair {
+    key: string,
+    value: string,
+}
+
+// One key of a project with its DSN.
+export struct ErrKey {
+    key: string,
+    // "" until the hub's public address is known.
+    dsn: string,
+}
+
+// The source maps of one release.
+export struct ErrRelease {
+    index: int,
+    // The release name, or "No release".
+    name: string,
+    // "2 uploads, 14 maps, 1.2 MiB  ·  last Dec 12 14:05:09"
+    detail: string,
+}
+
+export global MonErrors {
+    in property <bool> for-app;
+    in property <string> status;
+    in property <bool> failed;
+    in property <bool> reading;
+    // The projects in scope, by name ("checkout (Shop)"), and the one that is shown.
+    in property <[string]> projects;
+    in property <int> project: -1;
+    callback read();
+    callback project-picked(index: int);
+    // "issues" | "setup"
+    in property <string> view: "issues";
+    callback view-picked(id: string);
+    // Why projects and issues cannot be changed; "" when they can.
+    in property <string> write-reason;
+
+    // The issues of the project.
+    in property <[string]> state-names;
+    in property <int> state-filter;
+    callback state-picked(index: int);
+    in property <[string]> sorts;
+    in property <int> sort;
+    callback sort-picked(index: int);
+    in-out property <string> text;
+    callback search(text: string);
+    in property <[ErrIssue]> issues;
+    // "Issues 1 to 50"; "No issue matches."
+    in property <string> page-note;
+    in property <bool> has-previous;
+    in property <bool> has-next;
+    // -1 the page before, 1 the page after.
+    callback page(delta: int);
+    callback issue-toggle(id: string);
+
+    // The open issue ("" when none is open).
+    in property <string> open;
+    in property <string> issue-title;
+    in property <string> issue-culprit;
+    in property <string> issue-tone;
+    in property <string> issue-state;
+    // Counts, first and last seen, releases and environments, one sentence each.
+    in property <[string]> issue-facts;
+    in property <string> issue-status;
+    in property <bool> acting;
+    // "resolve" | "ignore" | "reopen"
+    callback issue-act(action: string);
+    in property <[ErrEvent]> events;
+    callback event-picked(id: string);
+
+    // One event of the open issue.
+    in property <string> event-status;
+    // "Received Dec 12 14:05:09  ·  javascript  ·  server web-1"
+    in property <string> event-head;
+    in property <string> event-message;
+    in property <[ErrException]> exceptions;
+    // The frames of an event without an exception.
+    in property <[ErrFrame]> frames;
+    in property <[ErrPair]> crumbs;
+    in property <[ErrPair]> tags;
+    in property <[ErrPair]> request;
+    // What the hub or this app left out of the event to fit its caps.
+    in property <[string]> event-notes;
+
+    // The setup of the project: keys, the snippet, what it stores and its source maps.
+    in property <string> project-title;
+    in property <string> project-note;
+    in property <[ErrKey]> keys;
+    callback key-add();
+    callback key-revoke(key: string);
+    callback dsn-copy(index: int);
+    // "Copied the DSN."; "" until something was copied.
+    in property <string> copied;
+    in property <[string]> frameworks;
+    in property <int> framework;
+    callback framework-picked(index: int);
+    in property <string> snippet;
+    callback snippet-copy();
+    in property <[string]> quota;
+    in property <[ErrRelease]> releases;
+    in property <string> maps-note;
+    callback maps-delete(index: int);
+    callback token-new();
+    callback project-create();
+    callback project-attach();
+    callback project-delete();
+
+    // The dialog "hub-project": create a project, or attach one to an app.
+    in property <string> proj-title;
+    in property <bool> proj-attach;
+    in-out property <string> proj-name;
+    // "No app", then the apps (only the apps when attaching).
+    in property <[string]> proj-apps;
+    in-out property <int> proj-app;
+    in property <string> proj-problem;
+    in property <bool> proj-saving;
+    callback proj-save();
+}

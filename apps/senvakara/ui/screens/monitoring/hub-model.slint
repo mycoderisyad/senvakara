@@ -1,0 +1,203 @@
+// The view model of the hub (MON-IMPL-45; MONITORING.md section 5.2): the Hub page with the
+// hub's state and setup, and the uptime checks, shown on the Hub page for every check and on
+// the Uptime tab of an app for the checks of its web endpoints. Rust decides every word
+// (`src/monitoring/hub.rs`, `src/monitoring/uptime.rs`); text that came from the hub is plain
+// text, cut in Rust, and never opened as a link.
+
+import { ChartView } from "../../components/monitoring/chart.slint";
+import { StateBarView } from "../../components/monitoring/state-bar.slint";
+
+// One uptime check.
+export struct HubCheck {
+    id: string,
+    name: string,
+    // "HTTP" | "TCP port" | "DNS" | "Certificate" | "Ping" | "Heartbeat"
+    kind: string,
+    // The address, host or period it looks at.
+    target: string,
+    // "live" | "idle" | "attention", always with `status` as its word.
+    tone: string,
+    // "Up" | "Down" | "No result yet" | "Paused"
+    status: string,
+    // "Up at Dec 12 14:05:09 in 120 ms", or what the last check said.
+    last: string,
+    // "Down since Dec 12 13:58:00: connection refused"; "" when no incident is open.
+    incident: string,
+    // "The certificate expires in 12 days"; "" for a check without a certificate.
+    days: string,
+    // "Stands for website of Shop"; "" when it is linked to no endpoint.
+    linked: string,
+    paused: bool,
+    heartbeat: bool,
+}
+
+// One incident of the open check.
+export struct HubIncident {
+    tone: string,
+    // "Open" | "Closed"
+    state: string,
+    // "Dec 12 13:58 to 14:10 (12 min)"
+    when: string,
+    // What the failed checks said, and how many failed.
+    cause: string,
+}
+
+// One maintenance window.
+export struct HubWindow {
+    index: int,
+    label: string,
+    // "Every check, weekly on Monday 02:00 UTC for 60 min"
+    detail: string,
+}
+
+// One line of a secret that is shown once.
+export struct HubSecretLine {
+    label: string,
+    value: string,
+}
+
+export global MonHub {
+    // The hub's state.
+    in property <string> tone: "idle";
+    in property <string> state: "Not set up";
+    in property <string> sentence;
+    // "Roles: uptime checks and error intake  ·  agent 0.5.0"; "" when nothing answered.
+    in property <string> facts;
+    // The hosts that have an agent, by name, and the one that is the hub (-1: none).
+    in property <[string]> hosts;
+    in property <int> host: -1;
+    // Why no host can be chosen; "" when one can.
+    in property <string> hosts-note;
+    in property <bool> chosen;
+    in property <bool> checking;
+    in property <bool> running;
+    in property <string> run-tone;
+    in property <string> run-title;
+    in property <string> run-detail;
+    // "Set up the hub" | "Change hub settings"
+    in property <string> setup-label: "Set up the hub";
+    // Why the setup cannot start; "" when it can.
+    in property <string> setup-reason;
+    in property <bool> can-remove;
+    in-out property <string> public-url;
+    // What saving the address said.
+    in property <string> url-note;
+    in property <bool> url-failed;
+    callback check();
+    callback choose(index: int);
+    callback setup();
+    callback remove();
+    callback forget();
+    callback cancel();
+    callback url-save(text: string);
+
+    // The dialog "hub-setup": the parameters of `monitoring.hub`.
+    in property <string> setup-title;
+    in-out property <bool> opt-uptime: true;
+    in-out property <bool> opt-errors: true;
+    in-out property <string> opt-port;
+    in property <[string]> publishes;
+    in-out property <int> opt-publish;
+    in-out property <string> opt-domain;
+    in-out property <string> opt-cert;
+    in-out property <string> opt-key;
+    in-out property <string> opt-bind;
+    in-out property <string> opt-proxies;
+    in-out property <string> opt-store-cap;
+    in-out property <string> opt-project-quota;
+    in-out property <string> opt-maps-cap;
+    in property <string> setup-problem;
+    callback apply();
+
+    // The uptime checks: every check on the Hub page, an app's on its Uptime tab.
+    in property <bool> up-app;
+    in property <string> up-status;
+    in property <bool> up-failed;
+    in property <bool> up-reading;
+    // What the list leaves out ("1 endpoint of this app has no check yet"); "" otherwise.
+    in property <string> up-note;
+    in property <[HubCheck]> checks;
+    // The check whose history is shown, or "".
+    in property <string> open;
+    // Why checks cannot be changed; "" when they can.
+    in property <string> write-reason;
+    callback up-read();
+    callback up-toggle(id: string);
+    callback up-add();
+    callback up-edit(id: string);
+    callback up-pause(id: string, on: bool);
+    callback up-remove(id: string);
+    callback up-renew(id: string);
+    callback endpoint-add();
+
+    // The history of the open check.
+    in property <[string]> ranges;
+    in property <int> range;
+    callback range-picked(index: int);
+    in property <string> detail-status;
+    in property <bool> detail-reading;
+    in property <StateBarView> bar;
+    in property <[ChartView]> charts;
+    // "99.95 % up over ... counted from 10,080 results"; a range without results says so.
+    in property <string> availability;
+    in property <[HubIncident]> incidents;
+    in property <string> incidents-note;
+    in property <bool> incidents-more;
+    callback incidents-next();
+
+    // Maintenance windows of the hub.
+    in property <[HubWindow]> windows;
+    // "Every check", then the checks by name.
+    in property <[string]> window-scopes;
+    in property <string> window-problem;
+    callback window-add(label: string, scope: int, weekly: bool, start: string, end: string, weekday: int, time: string, minutes: string);
+    callback window-remove(index: int);
+
+    // The dialog "hub-check": add or edit a check.
+    in property <string> chk-title;
+    in property <[string]> chk-kinds;
+    in-out property <int> chk-kind;
+    in-out property <string> chk-name;
+    in-out property <string> chk-interval;
+    in-out property <string> chk-timeout;
+    in-out property <string> chk-failures;
+    in-out property <string> chk-window;
+    in-out property <bool> chk-private;
+    in-out property <string> chk-url;
+    in-out property <int> chk-method;
+    in-out property <string> chk-accepted;
+    // 0 nothing, 1 text, 2 regular expression, 3 JSON path.
+    in-out property <int> chk-body-kind;
+    in-out property <string> chk-body;
+    in-out property <string> chk-equals;
+    in-out property <bool> chk-follow;
+    in-out property <string> chk-host;
+    in-out property <string> chk-port;
+    in-out property <string> chk-expect;
+    in-out property <string> chk-warn-days;
+    in-out property <string> chk-period;
+    in-out property <string> chk-grace;
+    // "No endpoint", then the web endpoints as "website of Shop".
+    in property <[string]> chk-endpoints;
+    in-out property <int> chk-endpoint;
+    in property <string> chk-problem;
+    in property <bool> chk-saving;
+    callback chk-save();
+
+    // The dialog "hub-secret": a heartbeat token or an upload token, shown once. The lines
+    // are emptied when the dialog closes; Rust keeps nothing of them afterwards.
+    in property <string> secret-title;
+    in property <string> secret-what;
+    in property <[HubSecretLine]> secret-lines;
+    // "Copied the ping URL."; "" until something was copied.
+    in property <string> secret-copied;
+    callback secret-copy(index: int);
+
+    // The dialog "hub-endpoint": a web endpoint the hub watches, added to an app.
+    in property <[string]> end-apps;
+    in-out property <int> end-app;
+    in-out property <string> end-name;
+    in-out property <string> end-url;
+    in property <string> end-problem;
+    callback end-save();
+}

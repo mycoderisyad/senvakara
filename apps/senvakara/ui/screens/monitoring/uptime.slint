@@ -1,0 +1,528 @@
+// Uptime checks (MON-IMPL-45): the list with each check's state, last result, open incident
+// and certificate days, and under an opened check its state history, response times, uptime
+// for the range and incidents; then the hub's maintenance windows. The panel is drawn on the
+// Hub page for every check and as the Uptime tab of an app for the checks of its web
+// endpoints. Checks run from one place, the hub, and the panel says so. Rust reads and words
+// everything (`src/monitoring/uptime.rs`).
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { Button, Card, CheckBox, GroupTitle, Hint, Notice, Select, StatusMark, TextField } from "../../components/widgets.slint";
+import { TimeSeriesChart } from "../../components/monitoring/chart.slint";
+import { StateBar } from "../../components/monitoring/state-bar.slint";
+import { Monitoring } from "model.slint";
+import { MonHub, HubCheck, HubIncident } from "hub-model.slint";
+
+component CheckCard inherits Card {
+    in property <HubCheck> item;
+    in property <bool> open;
+    in property <bool> writable;
+    in property <string> reason;
+
+    accessible-role: list-item;
+    accessible-label: root.item.name + ", " + root.item.kind + ", " + root.item.status + ". " + root.item.last + " " + root.item.incident + " " + root.item.days;
+
+    HorizontalLayout {
+        spacing: Theme.space-3;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 2px;
+
+            Text {
+                text: root.item.name;
+                color: Theme.text;
+                font-size: Theme.text-body;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.item.kind + "  ·  " + root.item.target;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+        }
+
+        StatusMark {
+            whole: true;
+            tone: root.item.tone;
+            text: root.item.status;
+        }
+    }
+
+    if root.item.last != "": Hint {
+        text: root.item.last;
+    }
+
+    if root.item.incident != "": Notice {
+        kind: "danger";
+        text: root.item.incident;
+    }
+
+    if root.item.days != "": Hint {
+        text: root.item.days;
+        ink: Theme.text;
+    }
+
+    if root.item.linked != "": Hint {
+        text: root.item.linked;
+        ink: Theme.text-faint;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-2;
+
+        Button {
+            text: root.open ? "Hide history" : "History";
+            accessible-label: (root.open ? "Hide the history of " : "Show the history of ") + root.item.name;
+            clicked => {
+                MonHub.up-toggle(root.item.id);
+            }
+        }
+
+        Button {
+            text: "Edit";
+            kind: "ghost";
+            accessible-label: "Edit check " + root.item.name;
+            enabled: root.writable;
+            reason: root.reason;
+            clicked => {
+                MonHub.up-edit(root.item.id);
+            }
+        }
+
+        Button {
+            text: root.item.paused ? "Resume" : "Pause";
+            kind: "ghost";
+            accessible-label: (root.item.paused ? "Resume check " : "Pause check ") + root.item.name;
+            enabled: root.writable;
+            reason: root.reason;
+            clicked => {
+                MonHub.up-pause(root.item.id, !root.item.paused);
+            }
+        }
+
+        if root.item.heartbeat: Button {
+            text: "New token";
+            kind: "ghost";
+            accessible-label: "Make a new heartbeat token for " + root.item.name;
+            enabled: root.writable;
+            reason: root.reason;
+            clicked => {
+                MonHub.up-renew(root.item.id);
+            }
+        }
+
+        Button {
+            text: "Remove";
+            kind: "danger";
+            accessible-label: "Remove check " + root.item.name;
+            enabled: root.writable;
+            reason: root.reason;
+            clicked => {
+                MonHub.up-remove(root.item.id);
+            }
+        }
+    }
+}
+
+component IncidentRow inherits HorizontalLayout {
+    in property <HubIncident> item;
+
+    spacing: Theme.space-3;
+    accessible-role: list-item;
+    accessible-label: root.item.state + ", " + root.item.when + ". " + root.item.cause;
+
+    VerticalLayout {
+        width: Theme.deploy-state-column;
+        alignment: start;
+
+        HorizontalLayout {
+            alignment: start;
+
+            StatusMark {
+                tone: root.item.tone;
+                text: root.item.state;
+            }
+        }
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        min-width: 0px;
+        spacing: 2px;
+
+        Text {
+            text: root.item.when;
+            color: Theme.text;
+            font-size: Theme.text-body;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.item.cause;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// The history of the open check, under its card.
+component CheckHistory inherits VerticalLayout {
+    spacing: Theme.space-3;
+    accessible-role: groupbox;
+    accessible-label: "History of the open check";
+
+    HorizontalLayout {
+        spacing: Theme.space-3;
+
+        Select {
+            width: Theme.monitoring-list-width;
+            label: "Time range";
+            model: MonHub.ranges;
+            index: MonHub.range;
+            enabled: !MonHub.detail-reading;
+            picked(index) => {
+                MonHub.range-picked(index);
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+
+            Hint {
+                text: MonHub.detail-status;
+                accessible-role: AccessibleRole.text;
+                accessible-label: "History state: " + MonHub.detail-status;
+            }
+        }
+    }
+
+    if MonHub.availability != "": Text {
+        text: MonHub.availability;
+        color: Theme.text;
+        font-size: Theme.text-body;
+        wrap: word-wrap;
+        accessible-role: AccessibleRole.text;
+        accessible-label: "Uptime: " + MonHub.availability;
+    }
+
+    if MonHub.bar.spans.length > 0: StateBar {
+        view: MonHub.bar;
+    }
+
+    for chart in MonHub.charts: TimeSeriesChart {
+        height: Theme.monitoring-chart-cell;
+        view: chart;
+        resized(width, height) => {
+            Monitoring.chart-resized(chart.id, width, height);
+        }
+        hovered(x) => {
+            Monitoring.chart-hovered(chart.id, x);
+        }
+        hover-ended => {
+            Monitoring.chart-hover-ended(chart.id);
+        }
+        zoomed(from-x, to-x) => {
+            Monitoring.chart-zoomed(chart.id, from-x, to-x);
+        }
+        series-toggled(series) => {
+            Monitoring.chart-series-toggled(chart.id, series);
+        }
+        panned(direction) => {
+            Monitoring.chart-panned(direction);
+        }
+        zoom-stepped(direction) => {
+            Monitoring.chart-zoom-stepped(direction);
+        }
+    }
+
+    GroupTitle {
+        text: "Incidents";
+    }
+
+    if MonHub.incidents-note != "": Hint {
+        text: MonHub.incidents-note;
+    }
+
+    VerticalLayout {
+        spacing: Theme.space-2;
+        accessible-role: list;
+        accessible-label: "Incidents of the open check";
+
+        for item in MonHub.incidents: IncidentRow {
+            item: item;
+        }
+    }
+
+    if MonHub.incidents-more: HorizontalLayout {
+        alignment: start;
+
+        Button {
+            text: "Older incidents";
+            enabled: !MonHub.detail-reading;
+            reason: "The hub is being asked.";
+            clicked => {
+                MonHub.incidents-next();
+            }
+        }
+    }
+}
+
+// The maintenance windows of the hub and the form that adds one.
+component Maintenance inherits VerticalLayout {
+    private property <int> scope;
+    private property <bool> weekly;
+    private property <int> weekday;
+
+    spacing: Theme.space-2;
+
+    GroupTitle {
+        text: "Maintenance windows";
+    }
+
+    Hint {
+        text: "During a window the checks still run, but no incident opens and the time is left out of the uptime percentage. A paused check is not listed here.";
+    }
+
+    VerticalLayout {
+        spacing: Theme.space-1;
+        accessible-role: list;
+        accessible-label: "Maintenance windows";
+
+        for item in MonHub.windows: HorizontalLayout {
+            spacing: Theme.space-3;
+            accessible-role: list-item;
+            accessible-label: item.label + ", " + item.detail;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+
+                Text {
+                    text: (item.label == "" ? "" : item.label + "  ·  ") + item.detail;
+                    color: Theme.text;
+                    font-size: Theme.text-body;
+                    wrap: word-wrap;
+                }
+            }
+
+            Button {
+                text: "Remove";
+                kind: "ghost";
+                accessible-label: "Remove the maintenance window " + item.label + " " + item.detail;
+                enabled: MonHub.write-reason == "";
+                reason: MonHub.write-reason;
+                clicked => {
+                    MonHub.window-remove(item.index);
+                }
+            }
+        }
+    }
+
+    if MonHub.windows.length == 0: Hint {
+        text: "No maintenance window is planned.";
+        ink: Theme.text-faint;
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        title-field := TextField {
+            horizontal-stretch: 1;
+            label: "Window label";
+            placeholder: "Weekly backup";
+        }
+
+        Select {
+            width: Theme.monitoring-list-width;
+            label: "Applies to";
+            model: MonHub.window-scopes;
+            index: root.scope;
+            picked(index) => {
+                root.scope = index;
+            }
+        }
+
+        Select {
+            width: Theme.alert-mute-width;
+            label: "Repeats";
+            model: ["Once", "Weekly"];
+            index: root.weekly ? 1 : 0;
+            picked(index) => {
+                root.weekly = index == 1;
+            }
+        }
+    }
+
+    if !root.weekly: HorizontalLayout {
+        spacing: Theme.space-2;
+
+        begin := TextField {
+            label: "Starts (local time)";
+            placeholder: "2026-12-24 22:00";
+            mono: true;
+        }
+
+        stop := TextField {
+            label: "Ends (local time)";
+            placeholder: "2026-12-25 02:00";
+            mono: true;
+        }
+
+        VerticalLayout {
+            alignment: end;
+
+            Button {
+                text: "Add window";
+                enabled: MonHub.write-reason == "";
+                reason: MonHub.write-reason;
+                clicked => {
+                    MonHub.window-add(title-field.text, root.scope, false, begin.text, stop.text, 0, "", "");
+                }
+            }
+        }
+    }
+
+    if root.weekly: HorizontalLayout {
+        spacing: Theme.space-2;
+
+        Select {
+            width: Theme.alert-mute-width;
+            label: "Day";
+            model: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+            index: root.weekday;
+            picked(index) => {
+                root.weekday = index;
+            }
+        }
+
+        time := TextField {
+            label: "Starts (UTC)";
+            placeholder: "02:00";
+            mono: true;
+        }
+
+        minutes := TextField {
+            label: "Length in minutes";
+            placeholder: "60";
+        }
+
+        VerticalLayout {
+            alignment: end;
+
+            Button {
+                text: "Add window";
+                accessible-label: "Add weekly window";
+                enabled: MonHub.write-reason == "";
+                reason: MonHub.write-reason;
+                clicked => {
+                    MonHub.window-add(title-field.text, root.scope, true, "", "", root.weekday, time.text, minutes.text);
+                }
+            }
+        }
+    }
+
+    if MonHub.window-problem != "": Notice {
+        kind: "danger";
+        text: MonHub.window-problem;
+    }
+}
+
+export component UptimePanel inherits VerticalLayout {
+    spacing: Theme.space-3;
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+
+            Hint {
+                text: MonHub.up-status;
+                ink: MonHub.up-failed ? Theme.danger : Theme.text-muted;
+                accessible-role: AccessibleRole.text;
+                accessible-label: "Uptime state: " + MonHub.up-status;
+            }
+        }
+
+        Button {
+            text: "Read again";
+            accessible-label: "Read the uptime checks again";
+            enabled: !MonHub.up-reading;
+            reason: "The hub is being asked.";
+            clicked => {
+                MonHub.up-read();
+            }
+        }
+
+        Button {
+            text: "Add endpoint";
+            accessible-label: "Add a web endpoint to an app";
+            clicked => {
+                MonHub.endpoint-add();
+            }
+        }
+
+        Button {
+            text: "Add check";
+            kind: "primary";
+            enabled: MonHub.write-reason == "";
+            reason: MonHub.write-reason;
+            clicked => {
+                MonHub.up-add();
+            }
+        }
+    }
+
+    Hint {
+        text: "Checks run from one place, the hub, so a failure can also be the hub's own network.";
+        ink: Theme.text-faint;
+    }
+
+    if MonHub.up-note != "": Notice {
+        kind: "info";
+        text: MonHub.up-note;
+    }
+
+    VerticalLayout {
+        spacing: Theme.space-3;
+        accessible-role: list;
+        accessible-label: MonHub.up-app ? "Uptime checks of this app" : "Uptime checks of the hub";
+
+        for item in MonHub.checks: VerticalLayout {
+            spacing: Theme.space-3;
+
+            CheckCard {
+                item: item;
+                open: MonHub.open == item.id;
+                writable: MonHub.write-reason == "";
+                reason: MonHub.write-reason;
+            }
+
+            if MonHub.open == item.id: CheckHistory { }
+        }
+    }
+
+    if !MonHub.up-app: Maintenance { }
+}
+
+export component UptimeTab inherits ScrollView {
+    VerticalLayout {
+        alignment: start;
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        padding-top: Theme.space-4;
+        padding-bottom: Theme.space-6;
+        spacing: Theme.space-3;
+
+        UptimePanel { }
+    }
+}

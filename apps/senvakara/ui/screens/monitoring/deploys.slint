@@ -1,0 +1,293 @@
+// The Deploys tab of an app (MON-IMPL-27): the deployments and workflow runs of its provider
+// components in one list, newest first, then the health, domains, requests and security alerts
+// of one component, and the build log of a deployment in a dialog. Rust reads and words
+// everything (`src/monitoring/deploys.rs`); data that is missing arrives as its reason, never
+// as a zero. Every text from a provider is plain text, cut in Rust, and no link is opened.
+
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { DialogFrame } from "../../components/dialogs.slint";
+import { Button, GroupTitle, Hint, Select, StatusMark } from "../../components/widgets.slint";
+import { TimeSeriesChart } from "../../components/monitoring/chart.slint";
+import { Monitoring, MonDeploy, MonLogLine } from "model.slint";
+import { SecSection } from "security.slint";
+
+component DeployRow inherits Rectangle {
+    in property <MonDeploy> item;
+    callback log();
+
+    height: line.preferred-height;
+    border-radius: Theme.radius;
+    background: Theme.surface;
+    accessible-role: list-item;
+    accessible-label: root.item.state + ": " + root.item.title + ". " + root.item.detail + ". " + root.item.when;
+
+    line := HorizontalLayout {
+        padding: Theme.space-3;
+        spacing: Theme.space-3;
+
+        VerticalLayout {
+            width: Theme.deploy-state-column;
+            alignment: center;
+
+            HorizontalLayout {
+                alignment: start;
+
+                StatusMark {
+                    tone: root.item.tone;
+                    text: root.item.state;
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.item.title;
+                color: Theme.text;
+                font-size: Theme.text-body;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.item.detail;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+        }
+
+        Text {
+            width: Theme.deploy-when-column;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            text: root.item.when;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+
+        if root.item.log >= 0: VerticalLayout {
+            alignment: center;
+
+            Button {
+                text: "Build log";
+                kind: "ghost";
+                accessible-label: "Build log of " + root.item.title;
+                clicked => {
+                    root.log();
+                }
+            }
+        }
+    }
+}
+
+export component DeploysTab inherits ScrollView {
+    VerticalLayout {
+        alignment: start;
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        padding-top: Theme.space-4;
+        padding-bottom: Theme.space-6;
+        spacing: Theme.space-3;
+
+        HorizontalLayout {
+            spacing: Theme.space-3;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+
+                Hint {
+                    text: Monitoring.deploy-status;
+                    ink: Monitoring.deploy-failed ? Theme.danger : Theme.text-muted;
+                    accessible-role: text;
+                    accessible-label: "Deploys state: " + Monitoring.deploy-status;
+                }
+            }
+
+            Button {
+                text: "Read again";
+                accessible-label: "Read the deployments again";
+                enabled: !Monitoring.deploy-reading;
+                reason: "The providers are being asked.";
+                clicked => {
+                    Monitoring.deploy-read();
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: Theme.space-2;
+            accessible-role: list;
+            accessible-label: "Deployments and runs";
+
+            for item in Monitoring.deploys: DeployRow {
+                item: item;
+                log => {
+                    Monitoring.deploy-log(item.log);
+                }
+            }
+        }
+
+        if Monitoring.deploy-gaps.rows.length > 0: SecSection {
+            view: Monitoring.deploy-gaps;
+        }
+
+        if Monitoring.deploy-components.length > 0: VerticalLayout {
+            spacing: Theme.space-3;
+
+            GroupTitle {
+                text: "One component";
+            }
+
+            HorizontalLayout {
+                alignment: start;
+
+                Select {
+                    width: Theme.monitoring-list-width;
+                    label: "Component";
+                    model: Monitoring.deploy-components;
+                    index: Monitoring.deploy-component;
+                    enabled: !Monitoring.deploy-detail-reading;
+                    picked(index) => {
+                        Monitoring.deploy-component-picked(index);
+                    }
+                }
+            }
+
+            if Monitoring.deploy-detail-status != "": Hint {
+                text: Monitoring.deploy-detail-status;
+                accessible-role: text;
+                accessible-label: "Component state: " + Monitoring.deploy-detail-status;
+            }
+
+            for chart in Monitoring.deploy-charts: TimeSeriesChart {
+                height: Theme.monitoring-chart-cell;
+                view: chart;
+                resized(width, height) => {
+                    Monitoring.chart-resized(chart.id, width, height);
+                }
+                hovered(x) => {
+                    Monitoring.chart-hovered(chart.id, x);
+                }
+                hover-ended => {
+                    Monitoring.chart-hover-ended(chart.id);
+                }
+                zoomed(from-x, to-x) => {
+                    Monitoring.chart-zoomed(chart.id, from-x, to-x);
+                }
+                series-toggled(series) => {
+                    Monitoring.chart-series-toggled(chart.id, series);
+                }
+                panned(direction) => {
+                    Monitoring.chart-panned(direction);
+                }
+                zoom-stepped(direction) => {
+                    Monitoring.chart-zoom-stepped(direction);
+                }
+            }
+
+            if Monitoring.deploy-traffic-note != "": Hint {
+                text: Monitoring.deploy-traffic-note;
+                ink: Theme.text-faint;
+            }
+
+            for section in Monitoring.deploy-sections: SecSection {
+                view: section;
+            }
+        }
+    }
+}
+
+// One line of a build log: text from a provider, drawn as it is on one row.
+component BuildLogRow inherits Rectangle {
+    in property <MonLogLine> line;
+
+    private property <color> ink: root.line.tone == "error" ? Theme.danger : root.line.tone == "warn" ? Theme.warning : root.line.tone == "faint" ? Theme.text-muted : Theme.text;
+
+    height: Theme.log-line;
+    accessible-role: list-item;
+    accessible-label: root.line.time + ", " + root.line.level + ": " + root.line.text;
+
+    HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-2;
+
+        Text {
+            width: Theme.log-time-column;
+            vertical-alignment: center;
+            text: root.line.time;
+            color: Theme.text-muted;
+            font-family: Theme.mono;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+
+        Text {
+            width: Theme.log-level-column;
+            vertical-alignment: center;
+            text: root.line.level;
+            color: root.ink;
+            font-family: Theme.mono;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.line.text;
+            color: root.ink;
+            font-family: Theme.mono;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+    }
+}
+
+export component MonBuildLogDialog inherits DialogFrame {
+    title: Monitoring.build-log-title;
+    panel-width: Theme.build-log-width;
+    dismissed => {
+        Monitoring.dialog-close();
+    }
+
+    Hint {
+        text: Monitoring.build-log-status;
+        accessible-role: text;
+        accessible-label: "Build log state: " + Monitoring.build-log-status;
+    }
+
+    Rectangle {
+        height: Theme.build-log-list;
+        border-radius: Theme.radius;
+        background: Theme.term-ground;
+        clip: true;
+
+        ListView {
+            accessible-label: "Build log lines";
+
+            for line in Monitoring.build-log-lines: BuildLogRow {
+                line: line;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: end;
+
+        Button {
+            text: "Close";
+            clicked => {
+                Monitoring.dialog-close();
+            }
+        }
+    }
+}

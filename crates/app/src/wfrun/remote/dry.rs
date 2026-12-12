@@ -86,7 +86,7 @@ pub(crate) async fn check_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedN
     if node.needs_root {
         check_sudo(ctx, host).await?;
     }
-    let module_dir = upload_module_files(host, node, module).await?;
+    let module_dir = upload_module_files(host, node, module, true).await?;
     let head = format!(
         "{settings}{inputs}{source}{}{}{module_dir}",
         session_exports(&host.session, None),

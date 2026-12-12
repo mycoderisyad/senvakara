@@ -1,0 +1,5 @@
+udp   UNCONN 0      0          127.0.0.53%lo:53         0.0.0.0:*
+tcp   LISTEN 0      4096       127.0.0.53%lo:53         0.0.0.0:*
+tcp   LISTEN 0      4096             0.0.0.0:22         0.0.0.0:*
+tcp   LISTEN 0      4096                [::]:22            [::]:*
+tcp   LISTEN 0      511            127.0.0.1:8081       0.0.0.0:*    users:(("nginx",pid=2201,fd=6),("nginx",pid=2202,fd=6))

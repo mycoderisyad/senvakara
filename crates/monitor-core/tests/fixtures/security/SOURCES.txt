@@ -1,0 +1,45 @@
+Where each fixture of tests/fixtures/security comes from (MON-IMPL-20).
+Addresses are documentation ranges (192.0.2.0/24, 198.51.100.0/24,
+203.0.113.0/24, 2001:db8::/32); users and the host name are invented.
+
+journal-ubuntu.jsonl   spike record: the message forms MON-SPIKE-03 lists for
+                       Ubuntu 24.04 (identifier sshd and sudo), placeholders
+                       filled in. "Failed password for invalid user" and
+                       "Connection closed by invalid user" are hand-written
+                       from the same family of messages.
+journal-fedora.jsonl   spike record: the Fedora 45 forms (sshd-session, sudo,
+                       "a password is required"), placeholders filled in.
+auth-ubuntu.txt        hand-written: auth.log lines with the RFC 3339 time the
+                       spike describes; the Received disconnect, too many
+                       failures, ROOT LOGIN REFUSED, NOT in sudoers and
+                       incorrect password forms were not observed.
+fail2ban.txt           spike record for Found and already banned; Ban, Unban
+                       and Restore Ban hand-written.
+ss-*.txt               hand-written in the column layout of iproute2 ss
+                       (the spike counted listeners but printed none).
+passwd-*.txt, group-*.txt
+                       hand-written in the passwd(5) and group(5) formats.
+authorized_keys-*.txt  hand-written; the keys are public keys generated for
+                       these tests only, with fingerprints from ssh-keygen -l.
+apt-get-simulate.txt   hand-written in the form of apt-get --simulate.
+dnf5-advisory.json     hand-written from the JSON fields of dnf5-advisory(8).
+dnf4-updateinfo.txt    hand-written from the columns of dnf(8) updateinfo.
+combined.txt           hand-written output of the combined agentless command.
+combined-ubuntu-24.04.txt
+                       real capture (2026-12-11): the combined command run
+                       under dash on Ubuntu 24.04 as uid 65534 with the
+                       groups adm and systemd-journal (setpriv, no account
+                       made). Journal and auth.log trimmed to their SSH and
+                       sudo lines, addresses mapped to 192.0.2.0/24 (loopback
+                       and 0.0.0.0 kept), key fingerprints replaced. The
+                       keys part is notfound: that user has no home.
+cert-shop.crt, cert-far.crt, cert-old.crt
+                       self-signed certificates made for these tests only with
+                       OpenSSL 3.5 (openssl req -x509, keys thrown away): an
+                       Ed25519 one valid to 2030-06-15 (UTCTime), one to
+                       2099-12-31 (GeneralizedTime) and a P-256 one that ended
+                       2024-01-01. Named .crt because .pem is git-ignored.
+s_client-shop.txt      real capture (2026-12-12): openssl s_client against
+                       openssl s_server serving cert-shop.crt on loopback,
+                       cut after "Verify return code"; the line
+                       "@@SV-CERT exit:0" added as the read command prints it.

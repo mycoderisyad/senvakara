@@ -1,0 +1,79 @@
+// What the Alerts tab draws (MON-IMPL-29, MON-IMPL-30): the inbox of the open app and its
+// rules. Rust words every row (`src/monitoring/alerts.rs`); names of rules and subjects are
+// plain text, cut in Rust.
+
+// One entry of the inbox: every firing of one rule in one app.
+export struct MonAlert {
+    id: string,
+    // "attention" (open) | "idle" (acknowledged or muted) | "live" (resolved)
+    tone: string,
+    // "Open" | "Acknowledged" | "Muted until Dec 11 15:05" | "Resolved"
+    state: string,
+    // "Critical" | "Warning" | "Info"
+    severity: string,
+    // The rule's name.
+    title: string,
+    // "First Dec 11 14:05:09  ·  last Dec 11 14:20:00"
+    times: string,
+    // "Firing on web, worker  ·  fired 3 times"
+    detail: string,
+    open: bool,
+    acknowledged: bool,
+    muted: bool,
+    // Not looked at yet.
+    unseen: bool,
+    // "Open the chart", "Open the logs", ... or "" when the entry points nowhere.
+    jump: string,
+}
+
+// One event of an entry's history.
+export struct MonAlertEvent {
+    time: string,
+    // "web started firing at 93.5"
+    text: string,
+}
+
+// One rule of the open app.
+export struct MonRule {
+    id: string,
+    name: string,
+    // What the alert means and what to check.
+    description: string,
+    // "Above 90, held for 5 min  ·  web"
+    condition: string,
+    severity: string,
+    tone: string,
+    // "Firing" | "No open alert" | "Muted until Dec 11 15:05" | "Off"
+    state: string,
+    enabled: bool,
+    muted: bool,
+    // It came with a component and can be put back as it was.
+    is-default: bool,
+    // The label of its threshold field; "" when the condition has no number to edit.
+    threshold-label: string,
+    // What the number counts or measures ("%", "days"); "" when the signal has no known unit.
+    threshold-unit: string,
+}
+
+// One app in the list of background reading.
+export struct MonBackgroundApp {
+    id: string,
+    name: string,
+    // It is read while the window is hidden behind the tray icon.
+    on: bool,
+}
+
+// A host the background mode left out because it would have needed the user.
+export struct MonMarkedHost {
+    name: string,
+    // "The host key is not trusted yet."
+    reason: string,
+}
+
+// A default rule the user removed.
+export struct MonRemovedRule {
+    id: string,
+    name: string,
+    // The component or host it covered.
+    subject: string,
+}

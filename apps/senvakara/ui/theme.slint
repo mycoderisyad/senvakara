@@ -101,6 +101,96 @@ export global Theme {
     // How long the pointer rests on an icon button before its tip shows.
     out property <duration> tip-delay: 600ms;
 
+    // Charts of the Monitoring section (MON-IMPL-16). Rust draws the plot with these: it reads
+    // them once from this global (`monitoring/chart.rs` `Style::from_theme`). A series is named
+    // in the legend and the read-out, so its colour never identifies it alone.
+    out property <[color]> chart-series: [
+        #5bc4ae, #6fa8f5, #a58bf0, #e487b8, #ee9a62, #d9be5a, #86ce77, #5cc3dc,
+    ];
+    out property <color> chart-grid: #31344a;
+    out property <color> chart-threshold: #f8aa4b;
+    // The band behind the plot while an alert fired, drawn at `chart-band-opacity`.
+    out property <color> chart-firing: #f4676a;
+    out property <float> chart-band-opacity: 0.14;
+    // The area under the line of a chart with one series.
+    out property <float> chart-fill-opacity: 0.16;
+    // The band a drag draws over the plot before it zooms.
+    out property <color> chart-zoom-band: #5bc4ae33;
+    out property <color> state-unknown: #868b9f;
+    out property <length> chart-line: 1.5px;
+    out property <length> chart-height: 260px;
+    out property <length> chart-min-width: 320px;
+    out property <length> chart-axis-width: 64px;
+    out property <length> chart-x-axis: 20px;
+    out property <length> chart-swatch: 10px;
+    // A drag shorter than this is a click, not a zoom.
+    out property <length> chart-drag-min: 4px;
+    out property <length> stat-width: 220px;
+    out property <length> stat-height: 112px;
+    out property <length> spark-width: 96px;
+    out property <length> spark-height: 32px;
+    out property <length> state-bar-height: 18px;
+    // The absolute fields and the interval list of the time-range control.
+    out property <length> range-field-width: 176px;
+    out property <length> range-select-width: 112px;
+
+    // The Monitoring section (MON-IMPL-15, MON-IMPL-21): the app list beside the page, the
+    // columns and the two-line rows of its tables, its tabs, the scan dialog and the cell a
+    // chart with its legend takes in the Metrics grid.
+    out property <length> monitoring-list-width: 232px;
+    out property <length> monitoring-name-column: 168px;
+    out property <length> monitoring-status-column: 104px;
+    out property <length> monitoring-value-column: 112px;
+    // The least a value column shrinks to when the page is narrow; its text then wraps.
+    out property <length> monitoring-value-min: 96px;
+    out property <length> monitoring-action-column: 96px;
+    out property <length> monitoring-row: 52px;
+    out property <length> monitoring-tab-width: 112px;
+    out property <length> monitoring-scan-width: 640px;
+    out property <length> monitoring-scan-list: 300px;
+    out property <length> monitoring-agent-width: 560px;
+    out property <length> monitoring-chart-cell: 320px;
+    // The Logs tab (MON-IMPL-18): one line of the list, its columns before the text, and the
+    // detail of the picked line under the list.
+    out property <length> log-line: 22px;
+    out property <length> log-time-column: 124px;
+    out property <length> log-level-column: 52px;
+    out property <length> log-source-column: 132px;
+    out property <length> log-detail: 104px;
+    // A table of counted things (MON-IMPL-19): one row, the bar under its text and the gap
+    // between the two.
+    out property <length> bar-row: 34px;
+    out property <length> bar-track: 4px;
+    out property <length> bar-gap: 3px;
+    // The Security tab (MON-IMPL-20): the word with its shape before a finding, and the
+    // time or count after it.
+    out property <length> sec-mark-column: 176px;
+    out property <length> sec-detail-column: 168px;
+    // The Deploys tab (MON-IMPL-27): the state before a deployment and its time after it, and
+    // the build log dialog with its list.
+    out property <length> deploy-state-column: 128px;
+    out property <length> deploy-when-column: 136px;
+    out property <length> build-log-width: 760px;
+    out property <length> build-log-list: 360px;
+    // The Alerts tab (MON-IMPL-29, MON-IMPL-30): the severity and state before an entry or a
+    // rule, the list of mute durations and the fields of the rule editor.
+    out property <length> alert-mark-column: 152px;
+    out property <length> alert-mute-width: 128px;
+    out property <length> alert-field-width: 200px;
+    // The narrowest Monitoring page: the app list beside the time-range control of the Metrics
+    // tab. The window's minimum width is this plus the sidebar while that page is open.
+    out property <length> monitoring-room: 1040px;
+
+    pure public function chart-hue(index: int) -> color {
+        return chart-series[Math.mod(Math.max(index, 0), 8)];
+    }
+
+    // "ok" | "up" | "pending" | "firing" | "down" | "unknown". The bar also gives each state its
+    // own height and the read-out its word.
+    pure public function state-hue(state: string) -> color {
+        return state == "ok" || state == "up" ? success : state == "pending" ? warning : state == "firing" || state == "down" ? danger : state-unknown;
+    }
+
     pure public function host-hue(index: int) -> color {
         return host-hues[Math.mod(Math.max(index, 0), 8)];
     }

@@ -19,6 +19,7 @@ mod keychain;
 mod launcher;
 mod logcat;
 mod mirror;
+mod monitoring;
 mod palette;
 mod pane;
 mod platform;
@@ -29,6 +30,7 @@ mod settings;
 mod state;
 mod tabs;
 mod term;
+mod tray;
 mod wireless;
 mod workflows;
 mod workspace;
@@ -52,7 +54,10 @@ fn main() -> anyhow::Result<()> {
     let _instance = match senvakara_app::single_instance(&paths) {
         Ok(guard) => Some(guard),
         Err(senvakara_app::InstanceError::AlreadyRunning) => {
-            eprintln!("Senvakara is already running.");
+            // The one that runs shows its window, also from behind its tray icon.
+            if !tray::hand_over(&paths) {
+                eprintln!("Senvakara is already running.");
+            }
             return Ok(());
         }
         Err(_) => None,
@@ -76,6 +81,8 @@ fn main() -> anyhow::Result<()> {
         wifi: wireless::State::default(),
         ws: workspace::State::default(),
         wf: workflows::State::default(),
+        mon: monitoring::State::default(),
+        tray: tray::State::default(),
         settings: settings::State::default(),
         palette: palette::State::default(),
         launcher: launcher::State::default(),
@@ -109,10 +116,12 @@ fn main() -> anyhow::Result<()> {
     app.init_files(&ui);
     app.init_workspaces(&ui);
     app.init_workflows(&ui);
+    app.init_monitoring(&ui);
     app.init_run(&ui);
     app.init_settings(&ui);
     app.init_palette(&ui);
     app.init_launcher(&ui);
+    app.init_tray(&ui);
     ui.global::<Nav>().on_opened({
         let app = app.clone();
         move |section| app.section_opened(&section)
@@ -161,7 +170,18 @@ fn main() -> anyhow::Result<()> {
         ui.window().set_size(slint::LogicalSize::new(width, height));
     }
 
-    ui.run()?;
+    // Not `ui.run()`: with "Keep running in the tray" the loop outlives a hidden window. It
+    // ends when the window is closed without that setting, or with Quit in the tray menu.
+    ui.show()?;
+    slint::run_event_loop_until_quit()?;
+    let _ = ui.hide();
+
+    // The tray icon goes, the notification objects are released (a process that kept them did
+    // not end, MON-SPIKE-04), and background monitoring stops for good.
+    app.tray_exit();
+
+    // Monitoring reads no host once the window is gone (AGENTS rule 8).
+    app.monitoring_exit();
 
     // A workflow edited in the last half second is still waiting for its save timer.
     app.workflows_flush_on_exit();

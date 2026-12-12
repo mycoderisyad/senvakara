@@ -1,0 +1,118 @@
+// A table of counted things with a bar per row (MON-IMPL-19): status classes, the busiest
+// paths, the top clients. Rust counts, orders and words every row
+// (`src/monitoring/access/report.rs`); the bar only repeats the number as a length, and a row
+// that is tinted says what it is in its label.
+
+import { Theme } from "../../theme.slint";
+import { Hint } from "../widgets.slint";
+
+export struct MonBar {
+    // A status class, a path, a client address. Text from a host is plain and cut in Rust.
+    label: string,
+    // "12 345"
+    value: string,
+    // "85.0 %", "4xx 3  ·  5xx 1", or "".
+    detail: string,
+    // The length of the bar, 0 to 1.
+    share: float,
+    // "" | "good" | "warn" | "bad"
+    tone: string,
+    // The label is a path, a code or an address: drawn in the monospace face.
+    mono: bool,
+}
+
+export struct MonBarList {
+    title: string,
+    // What the table leaves out or estimates; "" when there is nothing to say.
+    note: string,
+    rows: [MonBar],
+}
+
+component BarRow inherits Rectangle {
+    in property <MonBar> item;
+
+    private property <color> ink: root.item.tone == "good" ? Theme.success : root.item.tone == "warn" ? Theme.warning : root.item.tone == "bad" ? Theme.danger : Theme.accent;
+
+    height: Theme.bar-row;
+    accessible-role: list-item;
+    accessible-label: root.item.label + ": " + root.item.value + (root.item.detail == "" ? "" : ", " + root.item.detail);
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.bar-gap;
+
+        HorizontalLayout {
+            spacing: Theme.space-3;
+
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: root.item.label;
+                color: Theme.text;
+                font-family: root.item.mono ? Theme.mono : Theme.sans;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+
+            if root.item.detail != "": Text {
+                text: root.item.detail;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+            }
+
+            Text {
+                text: root.item.value;
+                color: Theme.text;
+                font-size: Theme.text-small;
+                font-weight: Theme.weight-medium;
+                horizontal-alignment: right;
+            }
+        }
+
+        track := Rectangle {
+            height: Theme.bar-track;
+            border-radius: self.height / 2;
+            background: Theme.field;
+
+            Rectangle {
+                x: 0px;
+                width: root.item.share <= 0 ? 0px : Math.max(self.height, parent.width * Math.min(1, root.item.share));
+                border-radius: self.height / 2;
+                background: root.ink;
+            }
+        }
+    }
+}
+
+export component BarList inherits Rectangle {
+    in property <MonBarList> view;
+
+    height: body.preferred-height;
+    border-radius: Theme.radius-card;
+    background: Theme.surface;
+    accessible-role: list;
+    accessible-label: root.view.title;
+    accessible-description: root.view.note;
+
+    body := VerticalLayout {
+        padding: Theme.space-4;
+        spacing: Theme.space-1;
+
+        Text {
+            text: root.view.title;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            font-weight: Theme.weight-medium;
+            overflow: elide;
+        }
+
+        for item in root.view.rows: BarRow {
+            item: item;
+        }
+
+        if root.view.note != "": Hint {
+            text: root.view.note;
+            ink: Theme.text-faint;
+        }
+    }
+}

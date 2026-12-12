@@ -1,0 +1,94 @@
+// A state bar (MON-IMPL-16): what a check or a rule was over the time range, as a row of
+// pieces. Rust cuts the pieces and writes their sentences (`src/monitoring/chart/statebar.rs`).
+// A state is told by its height and its word as well as its colour: fine is a low piece,
+// pending a middle one, down or firing a full one, unknown a hollow one.
+
+import { Theme } from "../../theme.slint";
+
+export struct StateSpan {
+    // Where the piece starts and how wide it is, as shares of the bar (0 to 1).
+    start: float,
+    span: float,
+    // "ok" | "up" | "pending" | "firing" | "down" | "unknown"
+    state: string,
+    // What the read-out says: "Down, Dec 11 12:03 to 12:10 (7 min)".
+    label: string,
+}
+
+export struct StateBarView {
+    label: string,
+    spans: [StateSpan],
+    // How long each state lasted; shown while no piece is hovered.
+    summary: string,
+}
+
+export component StateBar inherits VerticalLayout {
+    in property <StateBarView> view;
+
+    // The piece under the pointer, or -1.
+    private property <int> hovered: -1;
+
+    spacing: Theme.space-1;
+    accessible-role: image;
+    accessible-label: root.view.label;
+    accessible-description: root.view.summary;
+
+    HorizontalLayout {
+        spacing: Theme.space-3;
+
+        Text {
+            text: root.view.label;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            horizontal-alignment: right;
+            text: root.hovered >= 0 && root.hovered < root.view.spans.length ? root.view.spans[root.hovered].label : root.view.summary;
+            color: root.hovered >= 0 ? Theme.text : Theme.text-faint;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+    }
+
+    bar := Rectangle {
+        height: Theme.state-bar-height;
+
+        // The floor every piece stands on.
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.hairline-strong;
+        }
+
+        for piece[index] in root.view.spans: Rectangle {
+            private property <float> rise: piece.state == "firing" || piece.state == "down" || piece.state == "unknown" ? 1 : piece.state == "pending" ? 0.66 : 0.33;
+
+            x: piece.start * bar.width;
+            y: 0px;
+            width: Math.max(1px, piece.span * bar.width);
+            height: bar.height;
+
+            Rectangle {
+                y: parent.height - self.height;
+                height: Math.max(2px, parent.rise * parent.height);
+                background: piece.state == "unknown" ? transparent : Theme.state-hue(piece.state);
+                border-width: piece.state == "unknown" ? 1px : 0px;
+                border-color: Theme.state-unknown;
+                opacity: root.hovered < 0 || root.hovered == index ? 1 : 0.6;
+            }
+
+            TouchArea {
+                changed has-hover => {
+                    if (self.has-hover) {
+                        root.hovered = index;
+                    } else if (root.hovered == index) {
+                        root.hovered = -1;
+                    }
+                }
+            }
+        }
+    }
+}

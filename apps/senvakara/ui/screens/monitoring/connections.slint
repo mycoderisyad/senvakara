@@ -1,0 +1,300 @@
+// The Connections page of the Monitoring section (MON-IMPL-23, MONITORING.md section 9): one
+// card per pasted provider token with how its last check went, and the dialog that adds one or
+// replaces its token. The token is typed into a masked field, goes to Rust with "Check token"
+// and is taken out of the field at once; nothing here ever shows it again
+// (`src/monitoring/connections.rs`).
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { DialogFrame } from "../../components/dialogs.slint";
+import { Button, GroupTitle, Hint, Notice, Select, StatusMark, TextField } from "../../components/widgets.slint";
+import { Monitoring, MonConnection } from "model.slint";
+
+component ConnectionCard inherits Rectangle {
+    in property <MonConnection> item;
+
+    height: body.preferred-height;
+    border-radius: Theme.radius-card;
+    background: Theme.surface;
+    accessible-role: list-item;
+    accessible-label: root.item.name + ", " + root.item.provider + ", " + root.item.state + ". " + root.item.sentence + " " + root.item.checked;
+
+    body := VerticalLayout {
+        padding: Theme.space-4;
+        spacing: Theme.space-2;
+
+        HorizontalLayout {
+            spacing: Theme.space-3;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                spacing: 2px;
+
+                Text {
+                    text: root.item.name;
+                    color: Theme.text;
+                    font-size: Theme.text-body;
+                    font-weight: Theme.weight-medium;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.item.provider + (root.item.scope == "" ? "" : "  ·  " + root.item.scope) + "  ·  " + root.item.checked;
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+            }
+
+            StatusMark {
+                whole: true;
+                tone: root.item.tone;
+                text: root.item.state;
+            }
+        }
+
+        Hint {
+            text: root.item.sentence;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-2;
+
+            Button {
+                text: root.item.busy ? "Checking..." : "Check again";
+                kind: "ghost";
+                accessible-label: "Check " + root.item.name + " again";
+                enabled: !root.item.busy;
+                reason: "This connection is being checked.";
+                clicked => {
+                    Monitoring.conn-recheck(root.item.id);
+                }
+            }
+
+            Button {
+                text: "Connect again";
+                accessible-label: "Connect " + root.item.name + " again with a new token";
+                clicked => {
+                    Monitoring.conn-reconnect(root.item.id);
+                }
+            }
+
+            Button {
+                text: "Remove";
+                kind: "danger";
+                accessible-label: "Remove connection " + root.item.name;
+                clicked => {
+                    Monitoring.conn-remove(root.item.id);
+                }
+            }
+        }
+    }
+}
+
+export component ConnectionsPage inherits ScrollView {
+    VerticalLayout {
+        alignment: start;
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        padding-top: Theme.space-4;
+        padding-bottom: Theme.space-6;
+        spacing: Theme.space-3;
+
+        HorizontalLayout {
+            spacing: Theme.space-3;
+
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: "Connections";
+                color: Theme.text;
+                font-size: Theme.text-title;
+                font-weight: Theme.weight-strong;
+                accessible-role: text;
+            }
+
+            Button {
+                text: "Add connection";
+                kind: "primary";
+                clicked => {
+                    Monitoring.conn-add();
+                }
+            }
+        }
+
+        Hint {
+            text: "A connection is a token you paste for Vercel, Cloudflare or Supabase. It is kept in Credential Manager on this PC, used only from here and sent only to that provider.";
+        }
+
+        if Monitoring.conn-status != "": Notice {
+            kind: "danger";
+            text: Monitoring.conn-status;
+        }
+
+        VerticalLayout {
+            spacing: Theme.space-3;
+            accessible-role: list;
+            accessible-label: "Provider connections";
+
+            for item in Monitoring.connections: ConnectionCard {
+                item: item;
+            }
+        }
+
+        if Monitoring.connections.length == 0 && Monitoring.conn-status == "": Hint {
+            text: "No connection yet. Add connection shows which permissions to tick and checks the token before it is saved.";
+            ink: Theme.text-faint;
+        }
+
+        GroupTitle {
+            text: "GitHub";
+        }
+
+        Hint {
+            text: "GitHub has no connection here: repositories use the GitHub account signed in under Settings.";
+        }
+    }
+}
+
+export component MonConnectionDialog inherits DialogFrame {
+    private property <bool> busy: Monitoring.conn-phase == "checking" || Monitoring.conn-phase == "saving";
+
+    title: Monitoring.conn-title;
+    panel-width: Theme.monitoring-scan-width;
+    take-focus: false;
+    dismissed => {
+        Monitoring.dialog-close();
+    }
+
+    if !Monitoring.conn-reconnecting: Select {
+        label: "Provider";
+        model: Monitoring.conn-providers;
+        index: Monitoring.conn-provider;
+        enabled: !root.busy;
+        picked(index) => {
+            Monitoring.conn-provider-picked(index);
+        }
+    }
+
+    VerticalLayout {
+        spacing: Theme.space-1;
+        accessible-role: list;
+        accessible-label: "Permissions to grant";
+
+        GroupTitle {
+            text: "Create the token";
+        }
+
+        Hint {
+            text: Monitoring.conn-where;
+            ink: Theme.text;
+        }
+
+        for line in Monitoring.conn-ticks: Hint {
+            text: "Tick " + line;
+            ink: Theme.text;
+            accessible-role: list-item;
+            accessible-label: "Tick " + line;
+        }
+
+        Hint {
+            text: Monitoring.conn-note;
+            ink: Theme.text-faint;
+        }
+    }
+
+    if !Monitoring.conn-reconnecting: TextField {
+        label: "Connection name";
+        placeholder: "Work team, Personal";
+        text <=> Monitoring.conn-name;
+        enabled: !root.busy;
+    }
+
+    if !Monitoring.conn-reconnecting: VerticalLayout {
+        spacing: Theme.space-1;
+
+        TextField {
+            label: "Scope (optional)";
+            placeholder: Monitoring.conn-scope-label;
+            mono: true;
+            text <=> Monitoring.conn-scope;
+            enabled: !root.busy;
+            edited => {
+                Monitoring.conn-edited();
+            }
+        }
+
+        Hint {
+            text: Monitoring.conn-scope-hint;
+            ink: Theme.text-faint;
+        }
+    }
+
+    VerticalLayout {
+        spacing: Theme.space-1;
+
+        TextField {
+            label: "Token";
+            placeholder: Monitoring.conn-phase == "checked" || Monitoring.conn-phase == "saving" ? "Checked. Paste another token to replace it." : "Paste the token";
+            secret: true;
+            text <=> Monitoring.conn-token;
+            enabled: !root.busy;
+            edited => {
+                Monitoring.conn-edited();
+            }
+            accepted => {
+                Monitoring.conn-check-token(Monitoring.conn-scope, self.text);
+            }
+        }
+
+        Hint {
+            text: "The token is not shown again after it is checked.";
+            ink: Theme.text-faint;
+        }
+    }
+
+    if Monitoring.conn-check != "": Notice {
+        kind: Monitoring.conn-check-tone == "ok" ? "success" : Monitoring.conn-check-tone == "warning" ? "warning" : "danger";
+        text: Monitoring.conn-check;
+    }
+
+    if Monitoring.conn-problem != "": Notice {
+        kind: "danger";
+        text: Monitoring.conn-problem;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-2;
+
+        Button {
+            text: "Cancel";
+            clicked => {
+                Monitoring.dialog-close();
+            }
+        }
+
+        Button {
+            text: Monitoring.conn-phase == "checking" ? "Checking..." : "Check token";
+            accessible-label: "Check token";
+            enabled: !root.busy && Monitoring.conn-token != "";
+            reason: root.busy ? "The provider is being asked." : "Paste a token first.";
+            clicked => {
+                Monitoring.conn-check-token(Monitoring.conn-scope, Monitoring.conn-token);
+            }
+        }
+
+        Button {
+            text: Monitoring.conn-phase == "saving" ? "Saving..." : Monitoring.conn-reconnecting ? "Replace token" : "Save connection";
+            kind: "primary";
+            accessible-label: Monitoring.conn-reconnecting ? "Replace token" : "Save connection";
+            enabled: Monitoring.conn-phase == "checked";
+            reason: Monitoring.conn-phase == "saving" ? "The connection is being saved." : "Check the token first: only a token the provider accepts is saved.";
+            clicked => {
+                Monitoring.conn-save(Monitoring.conn-name);
+            }
+        }
+    }
+}

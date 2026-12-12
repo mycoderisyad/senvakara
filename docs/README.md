@@ -14,6 +14,7 @@ Senvakara is a **local-first unified remote access and development control cente
 - **Android:** one device registry across hosts (Windows USB, a Linux host's USB, Wi-Fi debugging), wireless pairing, shell, apps, logcat, screenshot, screen mirroring with input (scrcpy server, embedded).
 - **Remote desktop:** X11 through on-demand x11vnc over an SSH tunnel. Wayland is not supported.
 - **Metrics:** CPU, memory, swap, load, disk and network of Linux hosts, read over SSH from `/proc` and `df`.
+- **Monitoring (in work, not released; plan and status in [MONITORING.md](MONITORING.md) and [TASKS.md](TASKS.md) Phase 13):** group what runs on your SSH hosts and provider accounts into apps, with state, metrics, logs, access, security, deploys and alerts per app; an optional agent and hub on your own hosts for history, uptime checks and error tracking.
 - **Workflows:** a canvas of hosts, devices and steps. Host steps run as bash over SSH (`check.sh`, `apply.sh`, check again), root steps with a sudo password kept in memory only. 53 bundled modules in `crates/workflow/modules/` (security, networking, runtime, database, app, monitoring, deployment, integration, Android, automation) for Debian 12+ and Ubuntu 22.04+; twelve also have dnf variants for Fedora and the RHEL family. Check only (dry run), preflight, run history, templates, import and export.
 - **Workspaces:** saved layouts of sessions.
 

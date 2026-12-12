@@ -97,12 +97,13 @@ pub struct State {
     model: Rc<VecModel<PaletteItem>>,
 }
 
-const SECTIONS: [(&str, &str); 6] = [
+const SECTIONS: [(&str, &str); 7] = [
     ("hosts", "Hosts"),
     ("devices", "Devices"),
     ("keychain", "Keychain"),
     ("workspaces", "Workspaces"),
     ("workflows", "Workflows"),
+    ("monitoring", "Monitoring"),
     ("settings", "Settings"),
 ];
 

@@ -83,6 +83,21 @@ impl SecretStore {
         Ok(reference)
     }
 
+    /// Store `secret` under a reference the caller derives from its own
+    /// id, replacing what that reference held. Fails without writing for a
+    /// blank reference or one in the `secret-` or `TERMSRV/` space, which
+    /// [`Self::put`] and the Remote Desktop entries own.
+    pub fn put_named(&self, reference: &str, secret: &str) -> Result<(), SecretError> {
+        let owned = reference.starts_with("secret-") || reference.starts_with(RDP_PREFIX);
+        if reference.trim().is_empty() || owned {
+            return Err(SecretError::Store("not a name this caller may use".into()));
+        }
+        let _gate = gate();
+        Entry::new(SERVICE, reference)
+            .and_then(|e| e.set_password(secret))
+            .map_err(store_err)
+    }
+
     /// Fetch a secret by reference. `Ok(None)` if it no longer exists.
     pub fn get(&self, reference: &str) -> Result<Option<String>, SecretError> {
         let _gate = gate();

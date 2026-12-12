@@ -10,11 +10,12 @@ import { JobList, Jobs } from "../components/jobs.slint";
 import { Inventory, HostItem, DeviceItem, Action } from "../data.slint";
 import { WorkspacesPage } from "workspaces.slint";
 import { WorkflowsPage } from "workflows.slint";
+import { Monitoring, MonitoringPage } from "monitoring.slint";
 import { SettingsPage } from "settings.slint";
 import { KeychainPage, KeyInspector, Keychain } from "keychain.slint";
 
 export global Nav {
-    // "hosts" | "devices" | "keychain" | "workspaces" | "workflows" | "settings"
+    // "hosts" | "devices" | "keychain" | "workspaces" | "workflows" | "monitoring" | "settings"
     in-out property <string> section: "hosts";
     // The sidebar shows only its icons, to give the page the room.
     in-out property <bool> sidebar-collapsed;
@@ -364,6 +365,19 @@ component Sidebar inherits Rectangle {
             }
         }
 
+        SidebarItem {
+            compact: root.compact;
+            icon: @image-url("../icons/own/pulse.svg");
+            text: "Monitoring";
+            // Alerts nobody has looked at yet.
+            badge: Monitoring.unread-total > 0 ? "" + Monitoring.unread-total : "";
+            active: Nav.section == "monitoring";
+            clicked => {
+                Nav.section = "monitoring";
+                Nav.opened("monitoring");
+            }
+        }
+
         Rectangle {
             vertical-stretch: 1;
         }
@@ -488,6 +502,8 @@ export component HomeScreen inherits Rectangle {
             if Nav.section == "workflows": WorkflowsPage {
                 room: Nav.window-width - (Nav.sidebar-collapsed ? Theme.sidebar-rail : Theme.sidebar-width);
             }
+
+            if Nav.section == "monitoring": MonitoringPage { }
 
             if Nav.section == "settings": SettingsPage { }
         }

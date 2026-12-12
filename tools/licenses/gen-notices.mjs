@@ -3,7 +3,9 @@
 // Covers everything that ends up in the shipped program:
 //  - Rust crates linked into senvakara (the Slint app) and into senvakara-rdp (the RDP helper
 //    built from rdp-helper/, its own Cargo workspace) for x86_64-pc-windows-msvc
-//    (normal dependencies only; build/dev dependencies are not shipped),
+//    (normal dependencies only; build/dev dependencies are not shipped), and into
+//    senvakara-agent (the Linux agent, MON-IMPL-38) for both musl targets it ships for,
+//  - musl libc, linked statically into the agent binaries,
 //  - the scrcpy-server binary embedded in the executable,
 //  - the Slint attribution required by its royalty-free licence.
 // The brand glyphs on node cards (ADR-039, WF-PROD-32): hand-written in
@@ -31,22 +33,26 @@ const licenseFiles = (dir) =>
     .sort();
 
 // ---------- Rust ----------
-// Two Cargo workspaces ship: the main one (senvakara.exe) and rdp-helper/ (senvakara-rdp.exe, its
-// own Cargo.lock). Same rules for both; packages are de-duplicated by name+version and tagged
-// with the binary they are linked into.
+// Two Cargo workspaces ship: the main one (senvakara.exe, and senvakara-agent for Linux) and
+// rdp-helper/ (senvakara-rdp.exe, its own Cargo.lock). Same rules for all; packages are
+// de-duplicated by name+version and tagged with the binary they are linked into.
 const TARGET = "x86_64-pc-windows-msvc";
 const workspaces = [
-  { bin: "senvakara", treeArgs: ["-p", "senvakara"], metaArgs: [] },
+  { bin: "senvakara", target: TARGET, treeArgs: ["-p", "senvakara"], metaArgs: [] },
   {
     bin: "senvakara-rdp",
+    target: TARGET,
     treeArgs: ["--locked", "--manifest-path", "rdp-helper/Cargo.toml"],
     metaArgs: ["--locked", "--manifest-path", "rdp-helper/Cargo.toml"],
   },
+  // The agent ships for both targets; a crate used on only one of them is listed too.
+  { bin: "senvakara-agent", target: "x86_64-unknown-linux-musl", treeArgs: ["-p", "senvakara-agent"], metaArgs: [] },
+  { bin: "senvakara-agent", target: "aarch64-unknown-linux-musl", treeArgs: ["-p", "senvakara-agent"], metaArgs: [] },
 ];
 const byKey = new Map();
 for (const ws of workspaces) {
   const tree = run("cargo", [
-    "tree", ...ws.treeArgs, "-e", "normal", "--target", TARGET, "--prefix", "none", "-f", "{p}",
+    "tree", ...ws.treeArgs, "-e", "normal", "--target", ws.target, "--prefix", "none", "-f", "{p}",
   ]);
   const wanted = new Set(
     tree
@@ -55,7 +61,7 @@ for (const ws of workspaces) {
       .filter(Boolean)
       .map((m) => `${m[1]}@${m[2]}`),
   );
-  const meta = JSON.parse(run("cargo", ["metadata", "--format-version", "1", "--filter-platform", TARGET, ...ws.metaArgs]));
+  const meta = JSON.parse(run("cargo", ["metadata", "--format-version", "1", "--filter-platform", ws.target, ...ws.metaArgs]));
   for (const p of meta.packages) {
     const key = `${p.name}@${p.version}`;
     if (!wanted.has(key) || p.name.startsWith("senvakara-")) continue;
@@ -74,10 +80,13 @@ for (const ws of workspaces) {
     byKey.get(key).bins.add(ws.bin);
   }
 }
-// Kind column: plain "Rust crate" when it is in the main app, otherwise name the helper binary.
+// Kind column: plain "Rust crate" when it is in the main app, otherwise name the binaries.
+const ONLY = { "senvakara-rdp": "senvakara-rdp.exe", "senvakara-agent": "Linux agent" };
 const rust = [...byKey.values()].map((p) => ({
   ...p,
-  eco: p.bins.has("senvakara") ? "Rust crate" : "Rust crate (senvakara-rdp.exe only)",
+  eco: p.bins.has("senvakara")
+    ? "Rust crate"
+    : `Rust crate (${[...p.bins].map((b) => ONLY[b]).sort().join(", ")} only)`,
 }));
 
 // ---------- texts ----------
@@ -114,6 +123,10 @@ lines.push("- Source: https://github.com/Genymobile/scrcpy (release v3.3.3), unm
 lines.push("- SHA-256: `7e70323ba7f259649dd4acce97ac4fefbae8102b2c6d91e2e7be613fd5354be0` (verified before every push)");
 lines.push("- Copyright (C) 2018 Genymobile; Copyright (C) 2018-2025 Romain Vimont");
 lines.push(`- License: Apache License 2.0 — full text below as [${apache[0]}](#text-${apache[0]})`, "");
+lines.push("### Linux agent (senvakara-agent)", "");
+lines.push("- Files: `senvakara-agent-x86_64-linux-musl` and `senvakara-agent-aarch64-linux-musl`, shipped next to `senvakara.exe` and installed on a Linux server only when you set up monitoring there");
+lines.push("- Built from this repository (`apps/senvakara-agent`); the Rust crates it links are listed below with the kind \"Linux agent\"");
+lines.push("- musl libc (https://www.musl-libc.org/) is linked statically into both files. Copyright Rich Felker, et al.; MIT License, as set out in the COPYRIGHT file of the musl source", "");
 lines.push("## Bundled font", "");
 lines.push("### Inter 4.1 (Regular, Medium, SemiBold)", "");
 lines.push("- Files: `apps/senvakara/ui/fonts/Inter-*.ttf`, embedded in `senvakara.exe` as the interface font");

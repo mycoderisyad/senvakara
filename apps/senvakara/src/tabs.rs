@@ -90,6 +90,8 @@ impl App {
         self.active.set(index);
         // Watch runs only while Home shows Workflows (ADR-034).
         self.workflows_watch_sync();
+        // Monitoring reads hosts only while Home shows it.
+        self.monitoring_sync();
         // A desktop is only asked for its screen while its tab is the one on screen, and a
         // mirror (also one in a workspace) only makes pictures then.
         self.each_pane(|pane, place| match pane {
@@ -230,6 +232,8 @@ impl App {
     pub fn section_opened(self: &Rc<Self>, section: &str) {
         // Watch runs only while Workflows is on screen (ADR-034).
         self.workflows_watch_sync();
+        // Monitoring reads hosts only while it is on screen, and forgets its live window after.
+        self.monitoring_sync();
         // A change made just before leaving Workflows is written now, not when the timer fires.
         self.workflows_flush();
         // Leaving Workflows forgets every remembered sudo password (ADR-037).

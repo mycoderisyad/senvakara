@@ -1,6 +1,9 @@
 //! The bundled module catalog, embedded at build time from `modules/`
 //! (see `build.rs`). Written in-house; nothing is fetched at run time.
 
+#[cfg(test)]
+mod hub_split;
+
 use crate::module::{check_manifest, Category, Manifest, Module};
 use std::collections::BTreeMap;
 
@@ -415,6 +418,46 @@ mod tests {
         }];
         assert!(c.insert(secret).is_err(), "no secrets");
         c.insert(monitor(&["health.sh", "notes.txt"])).unwrap();
+    }
+
+    #[test]
+    fn the_agent_is_the_monitoring_module_that_installs() {
+        let catalog = Catalog::bundled().unwrap();
+        let agent = catalog.get("monitoring.agent").unwrap();
+        assert!(!agent.is_monitor(), "it runs like an installing module");
+        assert!(agent.manifest.needs.contains(&crate::Permission::Root));
+        let unit = agent
+            .manifest
+            .service
+            .as_ref()
+            .and_then(|s| s.unit.as_deref());
+        assert_eq!(unit, Some("senvakara-agent"));
+
+        let all = ["check.sh", "apply.sh", "health.sh", "remove.sh"];
+        let root = vec![crate::Permission::Root];
+        let like_agent = |id: &str, files: &[&str], needs: &[crate::Permission]| {
+            let mut m = agent.clone();
+            m.manifest.id = id.into();
+            m.manifest.needs = needs.to_vec();
+            m.files = files
+                .iter()
+                .map(|f| (f.to_string(), String::new()))
+                .collect();
+            m
+        };
+        let mut c = Catalog::default();
+        let no_remove = like_agent("monitoring.a", &all[..3], &root);
+        assert!(c.insert(no_remove).is_err(), "remove.sh is required");
+        let no_root = like_agent("monitoring.b", &all, &[]);
+        assert!(c.insert(no_root).is_err(), "it runs as root");
+        let mut no_service = like_agent("monitoring.c", &all, &root);
+        no_service.manifest.service = None;
+        assert!(c.insert(no_service).is_err(), "it names its service");
+        let mut probe = like_agent("monitoring.d", &["health.sh"], &[]);
+        assert!(c.insert(probe.clone()).is_err(), "a probe has no [service]");
+        probe.manifest.service = None;
+        c.insert(probe).unwrap();
+        c.insert(like_agent("monitoring.e", &all, &root)).unwrap();
     }
 
     #[test]

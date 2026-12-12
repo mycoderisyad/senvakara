@@ -1,0 +1,239 @@
+// The Hub page of the Monitoring section (MONITORING.md section 5.2 and 8): which host is the
+// hub and where it stands, its setup, update and remove with the progress of the run, the
+// public address of its intake, and below that every uptime check and every error project.
+// Rust words every line (`src/monitoring/hub.rs`).
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { Button, Card, GroupTitle, Hint, Notice, Select, StatusMark, TextField } from "../../components/widgets.slint";
+import { MonHub } from "hub-model.slint";
+import { UptimePanel } from "uptime.slint";
+import { ErrorsPanel } from "errors.slint";
+
+component HubCard inherits Card {
+    accessible-role: groupbox;
+    accessible-label: "Hub, " + MonHub.state;
+
+    HorizontalLayout {
+        spacing: Theme.space-3;
+
+        GroupTitle {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: "Hub";
+        }
+
+        StatusMark {
+            whole: true;
+            tone: MonHub.tone;
+            text: MonHub.state;
+        }
+    }
+
+    Hint {
+        text: MonHub.sentence;
+        ink: Theme.text;
+        accessible-role: AccessibleRole.text;
+        accessible-label: "Hub state: " + MonHub.sentence;
+    }
+
+    if MonHub.facts != "": Hint {
+        text: MonHub.facts;
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-3;
+
+        Select {
+            width: Theme.monitoring-list-width;
+            label: "Hub host";
+            placeholder: "Choose a host";
+            model: MonHub.hosts;
+            index: MonHub.host;
+            enabled: !MonHub.running;
+            picked(index) => {
+                MonHub.choose(index);
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+
+            Hint {
+                text: MonHub.hosts-note != "" ? MonHub.hosts-note : "Only hosts with an agent are listed. Prefer a host that does not run your production apps: a monitor that dies with what it watches reports nothing.";
+                ink: Theme.text-faint;
+            }
+        }
+    }
+
+    if MonHub.run-title != "": HorizontalLayout {
+        spacing: Theme.space-3;
+        accessible-role: groupbox;
+        accessible-label: "Hub run: " + MonHub.run-title;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+
+            HorizontalLayout {
+                alignment: start;
+
+                StatusMark {
+                    whole: true;
+                    tone: MonHub.run-tone;
+                    text: MonHub.run-title;
+                }
+            }
+        }
+
+        if MonHub.running: Button {
+            text: "Cancel";
+            kind: "ghost";
+            accessible-label: "Cancel the hub run";
+            clicked => {
+                MonHub.cancel();
+            }
+        }
+    }
+
+    if MonHub.run-detail != "": Notice {
+        kind: MonHub.run-tone == "live" ? "success" : MonHub.run-tone == "attention" ? "danger" : "info";
+        text: MonHub.run-detail;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-2;
+
+        Button {
+            text: MonHub.setup-label;
+            kind: "primary";
+            enabled: MonHub.setup-reason == "";
+            reason: MonHub.setup-reason;
+            clicked => {
+                MonHub.setup();
+            }
+        }
+
+        Button {
+            text: MonHub.checking ? "Checking..." : "Check again";
+            accessible-label: "Check the hub again";
+            enabled: MonHub.chosen && !MonHub.checking && !MonHub.running;
+            reason: !MonHub.chosen ? "Choose the hub host first." : MonHub.running ? "A run is under way on the hub." : "The hub is being checked.";
+            clicked => {
+                MonHub.check();
+            }
+        }
+
+        if MonHub.can-remove: Button {
+            text: "Remove hub";
+            kind: "danger";
+            accessible-label: "Remove the hub roles from the host";
+            enabled: !MonHub.running;
+            reason: "A run is under way on the hub.";
+            clicked => {
+                MonHub.remove();
+            }
+        }
+
+        if MonHub.chosen: Button {
+            text: "Forget hub";
+            kind: "ghost";
+            accessible-label: "Forget which host is the hub";
+            enabled: !MonHub.running;
+            reason: "A run is under way on the hub.";
+            clicked => {
+                MonHub.forget();
+            }
+        }
+    }
+
+    if MonHub.chosen: VerticalLayout {
+        spacing: Theme.space-1;
+
+        Rectangle {
+            height: 1px;
+            background: Theme.hairline;
+        }
+
+        HorizontalLayout {
+            spacing: Theme.space-2;
+
+            address := TextField {
+                horizontal-stretch: 1;
+                label: "Public address of the intake";
+                placeholder: "https://hub.example.org";
+                mono: true;
+                text <=> MonHub.public-url;
+                accepted => {
+                    MonHub.url-save(self.text);
+                }
+            }
+
+            VerticalLayout {
+                alignment: end;
+
+                Button {
+                    text: "Save address";
+                    accessible-label: "Save the public address of the intake";
+                    clicked => {
+                        MonHub.url-save(address.text);
+                    }
+                }
+            }
+        }
+
+        Hint {
+            text: MonHub.url-note != "" ? MonHub.url-note : "Where your proxy or tunnel publishes the intake. DSNs and heartbeat URLs are written with it; Senvakara itself reaches the hub over SSH only.";
+            ink: MonHub.url-failed ? Theme.danger : Theme.text-faint;
+        }
+    }
+}
+
+export component HubPage inherits ScrollView {
+    VerticalLayout {
+        alignment: start;
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        padding-top: Theme.space-4;
+        padding-bottom: Theme.space-6;
+        spacing: Theme.space-4;
+
+        Text {
+            height: Theme.row;
+            vertical-alignment: center;
+            text: "Hub";
+            color: Theme.text;
+            font-size: Theme.text-title;
+            font-weight: Theme.weight-strong;
+            accessible-role: AccessibleRole.text;
+        }
+
+        Hint {
+            text: "The hub is the agent of one host with two more roles: it checks your endpoints from outside and takes the errors your applications send. Senvakara reads it over that host's SSH connection.";
+        }
+
+        HubCard { }
+
+        if MonHub.chosen: VerticalLayout {
+            spacing: Theme.space-3;
+
+            GroupTitle {
+                text: "Uptime checks";
+            }
+
+            UptimePanel { }
+        }
+
+        if MonHub.chosen: VerticalLayout {
+            spacing: Theme.space-3;
+
+            GroupTitle {
+                text: "Error projects";
+            }
+
+            ErrorsPanel { }
+        }
+    }
+}

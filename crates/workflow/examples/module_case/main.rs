@@ -28,6 +28,7 @@
 
 mod app;
 mod case;
+mod runs;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -279,6 +280,7 @@ fn emit(
         };
         let dir = out.join(system.slug());
         emit_system(case, module, &node, layout, &heads, &system, &dir)?;
+        runs::emit(case, module, catalog, layout, &heads, &system, &dir)?;
     }
     for (name, text) in &extra {
         write(&out.join("files").join(name), text)?;
@@ -366,6 +368,9 @@ fn emit(
     set("EXPECT_CHECK", case.expect_check.to_string());
     set("NEEDS", words(&needs));
     set("NOTES", shell_quote(&case.notes));
+    for (key, value) in runs::meta(case) {
+        set(&key, shell_quote(&value));
+    }
     write(&out.join("meta.env"), &meta)
 }
 

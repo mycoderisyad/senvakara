@@ -8,7 +8,7 @@
 apps/senvakara   Slint UI: .slint files draw view models; Rust controllers own all state and logic
 crates/app       headless service layer (no UI toolkit): hosts, terminals, files, Android, mirroring,
                  remote desktop, workflows; session streams as callbacks, refresh hints on a broadcast channel
-crates/*         adapters (ssh, adb, pty, scrcpy, github), storage, secrets, metrics, workflow
+crates/*         adapters (ssh, adb, pty, scrcpy, github), storage, secrets, monitor-core, workflow
 ```
 
 In the Slint app the pieces a web view used to provide are native: terminal emulation (`alacritty_terminal`), H.264 decoding for mirroring (`openh264`, ADR-024) and the VNC client (`vnc-rs` directly over the SSH `direct-tcpip` channel, so no WebSocket bridge).

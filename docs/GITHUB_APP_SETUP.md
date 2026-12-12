@@ -13,7 +13,7 @@ Steps 1 to 9 follow GitHub's documentation as read on 2026-11-29 (registering a 
 5. Keep "Expire user authorization tokens" ticked (access token 8 hours, refresh token 6 months; the app refreshes by itself).
 6. Tick "Enable Device Flow".
 7. Untick Webhook "Active": the app has no webhook and no listener.
-8. Repository permissions: Metadata read (automatic), Contents read, Actions read, Administration read and write (the last one registers the deploy key).
+8. Repository permissions: Metadata read (automatic), Contents read, Actions read, Administration read and write (the last one registers the deploy key). For the security alerts of Monitoring (MON-IMPL-27) also: Dependabot alerts read, Code scanning alerts read, Secret scanning alerts read. An App registered without them needs these three added in its settings.
 9. "Where can this GitHub App be installed?": "Any account" if other people will use the app, otherwise "Only on this account". Create the App.
 
 After creating it, copy the **Client ID** from the App's General page (not the App ID). No client secret is needed and none should be created for this app. Note the App's slug, the last part of its public address `https://github.com/apps/<slug>`.
@@ -33,4 +33,5 @@ After creating it, copy the **Client ID** from the App's General page (not the A
 ## What is from GitHub's documentation and what is not
 
 - From GitHub's documentation (read 2026-11-29): the registration settings above, the device flow needing no client secret (also for refreshing), the 8 hour access token and 6 month refresh token, the old pair being invalidated on refresh, and permissions coming from the App's settings.
+- Not verified (2026-12-12): the three alert permissions were taken from the plan (MONITORING.md section 9.1) and the adapter; no request with them has been sent, and whether each installation must accept the added permissions was not looked up. Code and secret scanning on private repositories need paid add-ons, and secret scanning alerts need repository admin (MONITORING.md section 9.1).
 - Not verified: the install page address `https://github.com/apps/<slug>/installations/new` (the app builds it from the slug; it was not found in GitHub's documentation), the page where a user revokes the authorization, the exact error GitHub returns for a dead refresh token, and that the client ID is public.

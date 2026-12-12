@@ -1,0 +1,8 @@
+udp   UNCONN 0      0          127.0.0.53%lo:53         0.0.0.0:*
+tcp   LISTEN 0      4096       127.0.0.53%lo:53         0.0.0.0:*
+tcp   LISTEN 0      4096             0.0.0.0:22         0.0.0.0:*
+tcp   LISTEN 0      4096                [::]:22            [::]:*
+tcp   LISTEN 0      511            127.0.0.1:8081       0.0.0.0:*    users:(("nginx",pid=3301,fd=6))
+tcp   LISTEN 0      128            127.0.0.1:6000       0.0.0.0:*
+tcp   LISTEN 0      4096               [::1]:631           [::]:*
+tcp   LISTEN 0      4096                   *:9100              *:*    users:(("node_exporter",pid=3100,fd=3))

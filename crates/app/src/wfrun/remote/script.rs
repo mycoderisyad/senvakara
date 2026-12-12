@@ -8,9 +8,14 @@ use super::super::runner::{Failure, StepCtx};
 use super::super::secrets::{NodeSecrets, LAUNCHER_WITH_SECRETS};
 use super::super::ScriptFacts;
 use super::{never_cancelled, password_line, HostRun, SFTP_TIMEOUT, SUDO};
+use crate::agentbin::{self, AgentBinary};
 use senvakara_adapters_ssh::sftp::{ensure_private_dir, upload_bytes};
 use senvakara_adapters_ssh::{command_was_sent, ExecEnd, ExecEvent, ExecLimits, Secret};
-use senvakara_workflow::{shell_quote, CheckedNode, FailureKind, Module, ResolvedScript};
+use senvakara_workflow::{
+    shell_quote, CheckedNode, FailureKind, Module, ParamValue, ResolvedScript,
+};
+use sha2::{Digest, Sha256};
+use std::path::Path;
 use std::time::Duration;
 
 /// Starts the script in a new session (its pid is the process group), writes
@@ -38,14 +43,25 @@ const DRAIN: Duration = Duration::from_secs(10);
 /// Standard output kept when a caller wants it (`key.sh`); the log has all.
 const MAX_CAPTURE: usize = 64 * 1024;
 
+/// The module whose apply and check take the agent binary this build ships.
+const AGENT_MODULE: &str = "monitoring.agent";
+/// The agent binary's name in the module folder (`$SV_MODULE_DIR`).
+const AGENT_FILE: &str = "senvakara-agent";
+/// The agent is a few MiB: more time than a script gets.
+const BINARY_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// Uploads the module's other files (`compose.yml`, ...) into a folder of
 /// its own in the run folder; returns the `export SV_MODULE_DIR=` line, or
 /// nothing when the module has none. It runs before any script of the step,
-/// so a host that does not take the files refused the step.
+/// so a host that does not take the files refused the step. With
+/// `binaries`, the agent module also gets the agent binary for the host's
+/// machine type, checked against the hash compiled into this build (a
+/// Remove needs none).
 pub(in crate::wfrun) async fn upload_module_files(
     host: &HostRun,
     node: &CheckedNode,
     module: &Module,
+    binaries: bool,
 ) -> Result<String, Failure> {
     let refused = |message: String| Failure::new(FailureKind::Refused, message);
     let files: Vec<(&str, &str)> = module.extra_files().collect();
@@ -73,7 +89,85 @@ pub(in crate::wfrun) async fn upload_module_files(
                 host.name
             ))
         })??;
+    if binaries && module.manifest.id == AGENT_MODULE {
+        let binary = agent_binary(host, node)?;
+        upload_agent(host, &dir, &binary).await?;
+    }
     Ok(format!("export SV_MODULE_DIR={}\n", shell_quote(&dir)))
+}
+
+/// The agent binary for `host`'s machine type; refused when this build
+/// ships none, or when the step names another hash than the one shipped.
+pub(in crate::wfrun) fn agent_binary(
+    host: &HostRun,
+    node: &CheckedNode,
+) -> Result<AgentBinary, Failure> {
+    let refused = |message: String| Failure::new(FailureKind::Refused, message);
+    let machine = host
+        .facts
+        .as_ref()
+        .and_then(|f| f.arch.clone())
+        .ok_or_else(|| refused(format!("{} did not say its machine type", host.name)))?;
+    let binary = agentbin::binary_for(&machine).map_err(|e| refused(e.message))?;
+    if let Some(ParamValue::Text(wanted)) = node.params.get("agent_sha256") {
+        if wanted != binary.sha256 {
+            return Err(refused(format!(
+                "the agent SHA-256 of this step is not the one this build ships for {machine}: \
+                 set the agent up again from Monitoring"
+            )));
+        }
+    }
+    Ok(binary)
+}
+
+/// Reads `binary`, checks its hash in memory and uploads exactly the bytes
+/// checked to `<dir>/senvakara-agent` (0600; `apply.sh` copies, hashes
+/// again and installs it).
+pub(in crate::wfrun) async fn upload_agent(
+    host: &HostRun,
+    dir: &str,
+    binary: &AgentBinary,
+) -> Result<(), Failure> {
+    let refused = |message: String| Failure::new(FailureKind::Refused, message);
+    let (path, expected) = (binary.path.clone(), binary.sha256);
+    let bytes = tokio::task::spawn_blocking(move || read_verified(&path, expected))
+        .await
+        .map_err(|e| refused(format!("the agent binary could not be read ({e})")))?
+        .map_err(refused)?;
+    let target = format!("{dir}/{AGENT_FILE}");
+    tokio::time::timeout(
+        BINARY_TIMEOUT,
+        upload_bytes(&host.sftp, &target, &bytes, 0o600),
+    )
+    .await
+    .map_err(|_| {
+        refused(format!(
+            "{} did not answer while receiving the agent",
+            host.name
+        ))
+    })?
+    .map_err(|e| refused(crate::state::to_core("upload the agent", e).message))
+}
+
+/// The bytes at `path` when they hash to `expected`. Blocking.
+fn read_verified(path: &Path, expected: &str) -> Result<Vec<u8>, String> {
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let bytes =
+        std::fs::read(path).map_err(|e| format!("the agent binary {name} cannot be read ({e})"))?;
+    let actual: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if actual == expected {
+        Ok(bytes)
+    } else {
+        Err(format!(
+            "the agent binary {name} is not the one this build ships \
+             (SHA-256 {actual}, expected {expected}); reinstall Senvakara"
+        ))
+    }
 }
 
 /// Uploads and runs one script; returns its exit status. With `stdout`, its

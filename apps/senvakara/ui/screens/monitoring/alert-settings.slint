@@ -1,0 +1,150 @@
+// The settings of alerts, for every app (MON-IMPL-31 to MON-IMPL-33), under "Notifications" on
+// the Alerts tab: keep running in the tray, generic text in notifications, how often and for
+// which apps the background mode reads, and what that mode does now. Rust reads and stores
+// them (`src/monitoring/alerts/settings.rs`).
+
+import { Theme } from "../../theme.slint";
+import { Button, CheckBox, GroupTitle, Hint, Labeled, Notice, TextField } from "../../components/widgets.slint";
+import { Monitoring } from "model.slint";
+
+export component AlertSettings inherits VerticalLayout {
+    spacing: Theme.space-3;
+
+    if Monitoring.alert-settings-status != "": Notice {
+        kind: "danger";
+        text: Monitoring.alert-settings-status;
+    }
+
+    GroupTitle {
+        text: "Tray and notifications";
+    }
+
+    Hint {
+        text: "These settings are for every app, not only this one.";
+        ink: Theme.text-faint;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+
+        CheckBox {
+            text: "Keep running in the tray when the window is closed";
+            checked: Monitoring.alert-keep-in-tray;
+            toggled(on) => {
+                Monitoring.alert-keep-toggled(on);
+            }
+        }
+    }
+
+    Hint {
+        text: "With this on, closing the window hides it. The tray icon opens it again and has Quit. With it off, closing the window ends Senvakara and no alert is noticed until the next start.";
+    }
+
+    HorizontalLayout {
+        alignment: start;
+
+        CheckBox {
+            text: "Show only the app in a notification (\"1 alert in Shop\")";
+            checked: Monitoring.alert-generic-text;
+            toggled(on) => {
+                Monitoring.alert-generic-toggled(on);
+            }
+        }
+    }
+
+    Hint {
+        text: "A notification can be read on a locked screen. With this on it names neither the rule nor the component.";
+    }
+
+    GroupTitle {
+        text: "Background reading";
+    }
+
+    Hint {
+        text: Monitoring.alert-background-state;
+        ink: Theme.text;
+    }
+
+    Hint {
+        text: "While the window is hidden, only the apps ticked here are read, and only what their rules need. A host that would ask for a password or a new host key is left out, never asked.";
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-2;
+
+        Labeled {
+            width: Theme.alert-field-width;
+            label: "Read every";
+
+            TextField {
+                label: "Read every";
+                placeholder: "30s, 60s, 5m";
+                mono: true;
+                text <=> Monitoring.alert-interval;
+                accepted => {
+                    Monitoring.alert-interval-save(Monitoring.alert-interval);
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: end;
+
+            Button {
+                text: "Save";
+                accessible-label: "Save the background interval";
+                clicked => {
+                    Monitoring.alert-interval-save(Monitoring.alert-interval);
+                }
+            }
+        }
+    }
+
+    if Monitoring.alert-interval-problem != "": Notice {
+        kind: "danger";
+        text: Monitoring.alert-interval-problem;
+    }
+
+    VerticalLayout {
+        accessible-role: list;
+        accessible-label: "Apps read in the background";
+
+        for item in Monitoring.alert-background-apps: HorizontalLayout {
+            alignment: start;
+
+            CheckBox {
+                text: item.name;
+                checked: item.on;
+                toggled(on) => {
+                    Monitoring.alert-app-background(item.id, on);
+                }
+            }
+        }
+    }
+
+    if Monitoring.alert-background-apps.length == 0: Hint {
+        text: "There is no app to read yet.";
+        ink: Theme.text-faint;
+    }
+
+    if Monitoring.alert-marked-hosts.length > 0: VerticalLayout {
+        spacing: Theme.space-2;
+        accessible-role: list;
+        accessible-label: "Hosts left out of background reading";
+
+        GroupTitle {
+            text: "Hosts left out";
+        }
+
+        Hint {
+            text: "These hosts would have needed you, so the background mode skipped them until its next start.";
+        }
+
+        for host in Monitoring.alert-marked-hosts: Hint {
+            accessible-role: list-item;
+            text: host.name + "  ·  " + host.reason;
+            ink: Theme.text;
+        }
+    }
+}

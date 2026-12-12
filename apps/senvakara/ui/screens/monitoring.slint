@@ -1,0 +1,70 @@
+// The Monitoring section of Home (MON-IMPL-15, MON-IMPL-21; MONITORING.md section 3): the app
+// list on the left, and beside it All apps, Hosts or one app with its tabs. Values are read only
+// while this page is on screen; Rust starts and stops that (`src/monitoring/live.rs`).
+
+import { Theme } from "../theme.slint";
+import { Notice, PageToolbar, ToolButton } from "../components/widgets.slint";
+import { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonAgent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost } from "monitoring/model.slint";
+import { AppList } from "monitoring/app-list.slint";
+import { AllAppsPage } from "monitoring/all-apps.slint";
+import { HostsPage } from "monitoring/hosts.slint";
+import { AppPage } from "monitoring/app.slint";
+import { MonNameDialog, MonScanDialog } from "monitoring/dialogs.slint";
+import { ConnectionsPage, MonConnectionDialog } from "monitoring/connections.slint";
+import { MonProviderDialog } from "monitoring/provider-add.slint";
+import { MonBuildLogDialog } from "monitoring/deploys.slint";
+import { MonAgentDialog, MonAgentSudoDialog } from "monitoring/agent.slint";
+import { MonHub, HubCheck, HubIncident, HubWindow, HubSecretLine } from "monitoring/hub-model.slint";
+import { MonErrors, ErrIssue, ErrEvent, ErrFrame, ErrException, ErrPair, ErrKey, ErrRelease } from "monitoring/errors-model.slint";
+import { HubPage } from "monitoring/hub.slint";
+import { MonHubDialog, MonSecretDialog, MonEndpointDialog, MonProjectDialog } from "monitoring/hub-dialogs.slint";
+import { MonCheckDialog } from "monitoring/check-dialog.slint";
+
+export { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonAgent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost, MonNameDialog, MonScanDialog, MonConnectionDialog, MonProviderDialog, MonBuildLogDialog, MonAgentDialog, MonAgentSudoDialog }
+
+export { MonHub, HubCheck, HubIncident, HubWindow, HubSecretLine, MonErrors, ErrIssue, ErrEvent, ErrFrame, ErrException, ErrPair, ErrKey, ErrRelease, MonHubDialog, MonCheckDialog, MonSecretDialog, MonEndpointDialog, MonProjectDialog }
+
+export component MonitoringPage inherits VerticalLayout {
+    PageToolbar {
+        detail: Monitoring.summary;
+
+        ToolButton {
+            icon: @image-url("../icons/plus.svg");
+            text: "Add app";
+            filled: true;
+            clicked => {
+                Monitoring.add-app();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 1;
+
+        AppList { }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+
+            if Monitoring.error != "": HorizontalLayout {
+                padding-left: Theme.space-6;
+                padding-right: Theme.space-6;
+                padding-top: Theme.space-3;
+                Notice {
+                    kind: "danger";
+                    text: Monitoring.error;
+                }
+            }
+
+            if Monitoring.page == "all": AllAppsPage { }
+
+            if Monitoring.page == "hosts": HostsPage { }
+
+            if Monitoring.page == "connections": ConnectionsPage { }
+
+            if Monitoring.page == "hub": HubPage { }
+
+            if Monitoring.page == "app": AppPage { }
+        }
+    }
+}

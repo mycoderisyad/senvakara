@@ -1,0 +1,130 @@
+// The parts of a Monitoring table (MON-IMPL-15): a header that sorts its column and says what
+// the number is, and a cell that shows a value or, when there is none, says so and why.
+
+import { Theme } from "../../theme.slint";
+import { Icon, Tip } from "../controls.slint";
+import { Hint } from "../widgets.slint";
+
+// A column header. A click sorts by the column; another click turns the order around. The
+// order is told by an arrow and, to a screen reader, in words.
+export component SortHeader inherits Rectangle {
+    in property <string> label;
+    // What the column measures; shown as a tip under the header.
+    in property <string> tip;
+    // "" | "ascending" | "descending"
+    in property <string> sort;
+    callback clicked();
+
+    private property <bool> armed;
+
+    height: Theme.row;
+    border-radius: Theme.radius-small;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+    background: touch.has-hover || focus.has-focus ? Theme.surface-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label + (root.sort == "" ? ", not sorted" : ", sorted " + root.sort);
+    accessible-description: root.tip;
+    accessible-action-default => {
+        root.clicked();
+    }
+    animate background { duration: Theme.quick; }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Timer {
+        interval: Theme.tip-delay;
+        running: root.tip != "" && touch.has-hover && !root.armed;
+        triggered => {
+            root.armed = true;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.armed = false;
+            root.clicked();
+        }
+        changed has-hover => {
+            if !self.has-hover {
+                root.armed = false;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-1;
+
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            vertical-alignment: center;
+            text: root.label;
+            color: root.sort == "" ? Theme.text-muted : Theme.text;
+            font-size: Theme.text-small;
+            font-weight: Theme.weight-medium;
+            overflow: elide;
+        }
+
+        if root.sort != "": VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.sort == "ascending" ? @image-url("../../icons/up.svg") : @image-url("../../icons/down.svg");
+                tint: Theme.text;
+            }
+        }
+    }
+
+    // Under the header, not over it: the table scrolls, and a tip above would be cut.
+    if root.armed && touch.has-hover: Tip {
+        y: root.height + Theme.space-1;
+        anchor-x: root.absolute-position.x;
+        anchor-y: root.absolute-position.y;
+        anchor-width: root.width;
+        anchor-height: root.height;
+        label: root.label;
+        reason: root.tip;
+    }
+}
+
+// One value of a row: the value, or "Not available" with the reason under it.
+export component ValueCell inherits VerticalLayout {
+    in property <string> text;
+    in property <string> reason;
+    in property <bool> missing;
+
+    // The same for every cell and header of a column, so they line up: the column shares what
+    // room there is, and a reason that does not fit wraps instead of being cut.
+    min-width: Theme.monitoring-value-min;
+    preferred-width: Theme.monitoring-value-column;
+    horizontal-stretch: 1;
+    alignment: center;
+    padding-left: Theme.space-2;
+    padding-right: Theme.space-2;
+    spacing: 2px;
+
+    Text {
+        text: root.text;
+        color: root.missing ? Theme.text-faint : Theme.text;
+        font-size: root.missing ? Theme.text-small : Theme.text-body;
+        overflow: elide;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.reason == "" ? root.text : root.text + ": " + root.reason;
+    }
+
+    if root.reason != "": Hint {
+        text: root.reason;
+        ink: Theme.text-faint;
+    }
+}

@@ -1,10 +1,14 @@
 //! Blocking GitHub REST client for the Workflows feature (ADR-032).
 //!
-//! This crate is the only place in the app that makes HTTPS calls. It signs
+//! It sends every request through the app's one HTTPS client in
+//! `senvakara-adapters-providers` (ADR-046), which holds the host list, the
+//! time-out and the body cap; the URL guard here stays as a second check. It
+//! signs
 //! the user in to a GitHub App through the device flow, lists the App's
 //! installations and repositories the user reaches, reads repository
 //! metadata and the newest commit and GitHub Actions run of a branch, and
-//! registers a read-only deploy key. It has no async runtime, no storage
+//! registers a read-only deploy key. It also lists a repository's open
+//! Dependabot, code scanning and secret scanning alerts. It has no async runtime, no storage
 //! and no timer: the caller waits between sign-in polls. Blocking:
 //! the caller runs each call off the UI thread (for example in
 //! `spawn_blocking`) and passes the token, read from the OS credential store,
@@ -17,6 +21,7 @@
 //! only after [`RepoName::parse`] and [`check_branch`] accept them.
 
 mod account;
+mod alerts;
 mod cache;
 mod client;
 mod endpoint;
@@ -27,6 +32,7 @@ mod secret;
 mod signin;
 mod wire;
 
+pub use alerts::{Alerts, CodeScanningAlert, DependabotAlert, SecretScanningAlert};
 pub use client::Client;
 pub use expiry::{expires_at, needs_refresh, REFRESH_MARGIN_SECS};
 pub use names::{check_branch, RepoName};

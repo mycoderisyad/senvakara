@@ -65,7 +65,7 @@ pub(crate) async fn run_node(ctx: &StepCtx<'_>, hosts: &Hosts, node: &CheckedNod
     if node.needs_root {
         check_sudo(ctx, host).await?;
     }
-    let module_dir = upload_module_files(host, node, module).await?;
+    let module_dir = upload_module_files(host, node, module, true).await?;
     let guard = module.manifest.guard.clone();
     let unit = guard
         .as_ref()

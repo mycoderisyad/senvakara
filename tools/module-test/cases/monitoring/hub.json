@@ -1,0 +1,56 @@
+{
+  "module": "monitoring.hub",
+  "params": {
+    "uptime_checks": true,
+    "error_intake": true,
+    "intake_port": 8790,
+    "publish": "none"
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "needs": [
+    "monitoring.agent"
+  ],
+  "uploads": {
+    "senvakara-agent": "env:MODULE_TEST_AGENT_BIN"
+  },
+  "runs": [
+    {
+      "name": "caddy_missing",
+      "when": "before",
+      "params": {
+        "publish": "caddy",
+        "domain": "hub.example.org"
+      },
+      "expect_check": 2,
+      "expect_apply": 2,
+      "unchanged": true
+    },
+    {
+      "name": "bind_without_proxy",
+      "when": "before",
+      "params": {
+        "intake_bind": "10.0.0.5"
+      },
+      "expect_check": 2,
+      "expect_apply": 2,
+      "unchanged": true
+    },
+    {
+      "name": "errors_only",
+      "when": "after_health",
+      "params": {
+        "uptime_checks": false
+      },
+      "expect_check": 10,
+      "expect_apply": 0,
+      "expect_recheck": 0
+    }
+  ],
+  "remove_keeps": [
+    "/var/lib/senvakara-hub/hub.db"
+  ],
+  "notes": "Needs monitoring.agent, installed first from the agent built in the same workflow run (MODULE_TEST_AGENT_BIN, declared here too; skipped without it). Refused without changes: publishing through Caddy that is not installed, and an intake bound off loopback with no proxy named (the hub's own check-hub refuses it). Then the hub as its own service and user (senvakara-hub, ADR-057) on loopback with both roles, health probing the intake over HTTP, a change to error intake only, and remove keeping hub.db in /var/lib/senvakara-hub. The move of a hub that ran inside the agent is not run here: the runs cannot place the old drop-in (its folder name has a dot), so crates/workflow tests cover its order only."
+}

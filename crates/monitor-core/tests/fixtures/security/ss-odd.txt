@@ -1,0 +1,10 @@
+Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+tcp   LISTEN 0      4096   0.0.0.0:22          0.0.0.0:*         ino:18234 sk:1 cgroup:/system.slice/ssh.service <->
+mptcp LISTEN 0      4096   0.0.0.0:8443        0.0.0.0:*
+tcp   LISTEN 0      4096   0.0.0.0:http        0.0.0.0:*
+tcp   LISTEN 0      4096   192.0.2.20:8080
+tcp   LISTEN 0      4096   [fe80::1%eth0]:123  [::]:*
+tcp   LISTEN 0      4096   [::ffff:127.0.0.1]:7000 [::]:*
+tcp   LISTEN 0      4096   192.0.2.20:8080     0.0.0.0:*         users:(("tmux: server \"x\"",pid=77,fd=5))
+tcp   LISTEN 0      4096   999.1.1.1:80        0.0.0.0:*
+garbage

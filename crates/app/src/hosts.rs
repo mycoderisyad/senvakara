@@ -234,6 +234,14 @@ pub(crate) async fn host_delete(app: &Arc<App>, id: String) -> CmdResult<()> {
             credentials::drop_rdp_credential(state, store, &id, &target)?;
         }
     }
+    // The write secret of its monitoring agent goes too. The host is gone
+    // already, so a store that cannot be reached is only logged.
+    if let Err(e) = app.monitoring_agent_forget(id.clone()) {
+        logging::warn(&format!(
+            "host {id}: its agent's write secret was not deleted: {}",
+            e.message
+        ));
+    }
     logging::info(&format!("host deleted {id}"));
     Ok(())
 }

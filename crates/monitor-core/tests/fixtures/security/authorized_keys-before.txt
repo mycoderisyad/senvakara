@@ -1,0 +1,3 @@
+# keys of the SSH user
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF9swk35FG3tap7m0a2PC+/kA/dLpLv7V7oLzfqCXpeC alice@laptop
+from="192.0.2.0/24",no-port-forwarding ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBHwuHR1YimF8aSnX7AZORJGavIuzBk8PJIKQb/sJ2YhfOlfikC7uxsNt+5MSX2hvrazUoHqsM7VLUhUz7mgqeiE= deploy key

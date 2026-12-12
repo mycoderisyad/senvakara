@@ -1,0 +1,51 @@
+// What the Connections page, the provider path of "Add components" and the Deploys tab draw
+// (MON-IMPL-23, MON-IMPL-27). Rust words every row (`src/monitoring/connections.rs`,
+// `provider_add.rs`, `deploys.rs`); text from a provider is plain text, cut in Rust. No row
+// ever holds a token.
+
+// One provider connection.
+export struct MonConnection {
+    id: string,
+    name: string,
+    // "Vercel", "Cloudflare", "Supabase"
+    provider: string,
+    // "Scope team_abc" or "" when the token is for the whole account.
+    scope: string,
+    // "live" | "idle" | "attention", always with `state` as its word.
+    tone: string,
+    // "Connected" | "Not checked" | "Connect again" | "Missing permission" | "Not reached"
+    state: string,
+    // What the state means and the next step.
+    sentence: string,
+    // "Last checked 2026-12-11 14:05" or "Not checked yet".
+    checked: string,
+    // A check of this connection is under way.
+    busy: bool,
+}
+
+// One project, database or repository a connection reaches.
+export struct MonDiscover {
+    // Its place in the list, handed back when it is ticked.
+    index: int,
+    name: string,
+    // "Hosted deployment  ·  team acme"
+    detail: string,
+    ticked: bool,
+    // False for one the open app already has.
+    enabled: bool,
+}
+
+// One deployment or workflow run of the Deploys tab.
+export struct MonDeploy {
+    tone: string,
+    // "Ready", "Failed", "In progress"
+    state: string,
+    // The commit message, or that the provider gave none.
+    title: string,
+    // "Shop front  ·  Vercel  ·  production  ·  main  ·  1a2b3c4"
+    detail: string,
+    // "Dec 11 14:05:09", or that the provider gave no time.
+    when: string,
+    // The place to hand back for its build log, or -1 when it has none.
+    log: int,
+}
