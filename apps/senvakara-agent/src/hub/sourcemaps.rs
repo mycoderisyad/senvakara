@@ -379,6 +379,7 @@ impl Hub {
             project_id,
             release: event.release.as_deref(),
             dist: event.dist.as_deref().unwrap_or_default(),
+            parsed: 0,
         };
         Some(symbolicate_event(event, &mut maps))
     }
