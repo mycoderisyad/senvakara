@@ -25,6 +25,7 @@ mod tests;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_monitor_core::model::ComponentKind;
@@ -47,12 +48,21 @@ pub(crate) struct Previous {
     pub keys: Option<KeySnapshot>,
 }
 
+/// Longest one read of a scope's hosts and endpoints may take; past it
+/// the reads still running are stopped, as when the section leaves the
+/// screen. Sixteen hosts at a few seconds each fit with room; a host that
+/// hangs no longer holds the call for its full per-host time-out.
+const SECURITY_DEADLINE: Duration = Duration::from_secs(300);
+
 #[derive(Default)]
 pub struct State {
     previous: Mutex<HashMap<String, Previous>>,
     /// The nonce of every read, when a test fixes it.
     #[cfg(test)]
     pub(crate) nonce: Mutex<Option<String>>,
+    /// The deadline of every read, when a test shortens it.
+    #[cfg(test)]
+    pub(crate) deadline: Mutex<Option<Duration>>,
 }
 
 impl State {
@@ -62,6 +72,14 @@ impl State {
             return nonce;
         }
         uuid::Uuid::new_v4().simple().to_string()
+    }
+
+    fn deadline(&self) -> Duration {
+        #[cfg(test)]
+        if let Some(deadline) = *self.deadline.lock().unwrap() {
+            return deadline;
+        }
+        SECURITY_DEADLINE
     }
 }
 
@@ -115,6 +133,15 @@ impl App {
         let postures = crate::posture::host_postures(self).unwrap_or_default();
         let (id, stop) = self.logs_start()?;
         let watcher = self.watch_hidden(&stop);
+        let deadline = {
+            let (stop, after) = (stop.clone(), self.monitor.service.security.deadline());
+            self.rt
+                .spawn(async move {
+                    tokio::time::sleep(after).await;
+                    stop.send_replace(true);
+                })
+                .abort_handle()
+        };
         let app = self.clone();
         let cancel = stop.subscribe();
         let result = self
@@ -133,6 +160,7 @@ impl App {
             })
             .await;
         watcher.abort();
+        deadline.abort();
         self.logs_end(id);
         result
     }
