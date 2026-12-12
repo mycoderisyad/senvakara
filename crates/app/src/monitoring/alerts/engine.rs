@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_monitor_core::model::AppId;
 use senvakara_monitor_core::rules::{
-    evaluate, fold_inbox, InboxEntry, Rule, RuleState, Severity, SubjectId, Transition,
-    TransitionKind, INBOX_QUIET_SECS,
+    evaluate, fold_inbox, FiringInfo, InboxEntry, Phase, Rule, RuleState, Severity, SubjectId,
+    Transition, TransitionKind, INBOX_QUIET_SECS,
 };
 use senvakara_storage::{ComponentRecord, Db, InboxSave, RuleRow};
 use serde::{Deserialize, Serialize};
@@ -95,12 +95,14 @@ fn json<T: Serialize>(value: &T) -> CmdResult<String> {
 }
 
 /// Folds `transition` into the inbox of its app; returns the entry it
-/// joined or opened.
+/// joined or opened. A start of a subject the inbox already shows firing
+/// is not news: the other side of a rule handed between the desktop and an
+/// agent announced it, so `transition` stops notifying.
 fn fold(
     db: &Db,
     row: &RuleRow,
     rule: &Rule,
-    transition: &Transition,
+    transition: &mut Transition,
     detail: Option<&str>,
 ) -> CmdResult<(Option<String>, JumpTarget)> {
     let since = transition.at_ms - INBOX_QUIET_SECS as i64 * 1000;
@@ -112,6 +114,13 @@ fn fold(
         .iter()
         .filter_map(|r| Some((r, serde_json::from_str(&r.entry_json).ok()?)))
         .unzip();
+    if transition.kind == TransitionKind::StartedFiring
+        && entries
+            .iter()
+            .any(|e| e.firing.contains(&transition.subject))
+    {
+        transition.notify = false;
+    }
     let before = entries.clone();
     let app = AppId::new(row.app_id.clone())
         .ok_or_else(|| CoreError::new(ErrorCode::InternalError, "a rule without an app"))?;
@@ -193,8 +202,8 @@ pub(crate) fn evaluate_round(db: &Db, round: &Round) -> CmdResult<Vec<Fired>> {
                 .map_err(|e| db_err("monitoring", e))?;
         }
         let detail = round.details.get(&key).map(String::as_str);
-        for transition in evaluation.transitions {
-            let (entry_id, jump) = fold(db, &row, &rule, &transition, detail)?;
+        for mut transition in evaluation.transitions {
+            let (entry_id, jump) = fold(db, &row, &rule, &mut transition, detail)?;
             fired.push(Fired {
                 app_id: row.app_id.clone(),
                 entry_id,
@@ -295,6 +304,34 @@ fn desktop_subject(row: &RuleRow, host_id: &str, agent: &str) -> String {
     }
 }
 
+/// Keeps the desktop's own state of a rule an agent evaluates in step with
+/// what the agent recorded for the desktop's subject, so the desktop takes
+/// the rule back from where the agent left it: an alert the agent resolved
+/// is not resolved again, and one it left firing is resolved here when the
+/// condition is gone.
+fn mirror(db: &Db, rule_id: &str, subject: &str, transition: &Transition) -> CmdResult<()> {
+    let saved = db
+        .rule_states()
+        .map_err(|e| db_err("monitoring", e))?
+        .into_iter()
+        .find(|s| s.rule_id == rule_id && s.subject == subject)
+        .and_then(|s| serde_json::from_str::<RuleState>(&s.state_json).ok());
+    let mut state = saved.unwrap_or_else(|| RuleState::new(SubjectId::new(subject)));
+    match transition.kind {
+        TransitionKind::StartedFiring if !state.is_firing() => {
+            state.phase = Phase::Firing(FiringInfo {
+                since_ms: transition.at_ms,
+                last_notified_ms: transition.notify.then_some(transition.at_ms),
+                acknowledged: false,
+            });
+        }
+        TransitionKind::Resolved if state.is_firing() => state.phase = Phase::Ok,
+        _ => return Ok(()),
+    }
+    db.save_rule_state(rule_id, subject, &json(&state)?)
+        .map_err(|e| db_err("monitoring", e))
+}
+
 /// Folds transitions an agent on `host_id` recorded into the inbox, and
 /// tells the UI and the notifier like a round does. A transition of a rule
 /// the desktop no longer has is dropped. Blocking.
@@ -323,9 +360,13 @@ pub(crate) fn fold_agent(
                 continue;
             };
             let Ok(rule) = parse(row) else { continue };
+            let own = row.component_id.is_some() || transition.subject.as_str() == "host";
             let subject = desktop_subject(row, host_id, transition.subject.as_str());
             transition.subject = SubjectId::new(&subject);
-            let (entry_id, jump) = fold(&db, row, &rule, &transition, None)?;
+            let (entry_id, jump) = fold(&db, row, &rule, &mut transition, None)?;
+            if own {
+                mirror(&db, &row.id, &subject, &transition)?;
+            }
             fired.push(Fired {
                 app_id: row.app_id.clone(),
                 entry_id,

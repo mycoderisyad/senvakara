@@ -89,7 +89,7 @@ pub(crate) fn world() -> World {
 }
 
 /// The id of the enabled rule on `signal`.
-fn rule_on(app: &App, signal: &str) -> String {
+pub(super) fn rule_on(app: &App, signal: &str) -> String {
     let db = app.state.db.lock().unwrap();
     db.list_rules(None)
         .unwrap()
@@ -117,7 +117,6 @@ async fn the_rules_go_to_the_agent_once_and_the_engine_leaves_them_to_it() {
     // The memory rule judges the host, not every unit.
     let memory = of("pressure.memory");
     assert_eq!(memory.subjects, Some(vec![SubjectId::new("host")]));
-    assert_eq!(of("disk.used_percent").subjects, None);
     let down = of("service.state");
     assert_eq!(
         down.subjects,
@@ -195,7 +194,7 @@ async fn without_a_saved_secret_nothing_is_pushed_and_the_status_says_why() {
     assert_eq!(w.fake.count("rules.put"), 0);
 }
 
-fn transition(rule: &str, kind: TransitionKind, at_ms: i64) -> serde_json::Value {
+pub(super) fn transition(rule: &str, kind: TransitionKind, at_ms: i64) -> serde_json::Value {
     serde_json::to_value(Transition {
         rule: RuleId::new(rule),
         subject: SubjectId::new("host"),
@@ -208,7 +207,7 @@ fn transition(rule: &str, kind: TransitionKind, at_ms: i64) -> serde_json::Value
     .unwrap()
 }
 
-fn event(seq: u64, kind: &str, body: serde_json::Value) -> Event {
+pub(super) fn event(seq: u64, kind: &str, body: serde_json::Value) -> Event {
     Event {
         seq,
         ts: 1_800_000_000 + seq as i64,

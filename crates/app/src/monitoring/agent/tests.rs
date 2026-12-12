@@ -6,6 +6,7 @@
 
 pub(crate) mod app;
 mod fake_hub;
+mod handover;
 mod hostile;
 
 use std::sync::{Arc, Mutex};

@@ -83,9 +83,12 @@ pub fn fold_inbox(entries: &mut Vec<InboxEntry>, app: &AppId, event: &Transition
     entry.last_ms = entry.last_ms.max(event.at_ms);
     entry.subjects.insert(event.subject.clone());
     match event.kind {
+        // A start of a subject already firing (the desktop and an agent
+        // both saw it) is the same alert, not another one.
         TransitionKind::StartedFiring => {
-            entry.fired += 1;
-            entry.firing.insert(event.subject.clone());
+            if entry.firing.insert(event.subject.clone()) {
+                entry.fired += 1;
+            }
         }
         TransitionKind::Resolved => {
             entry.firing.remove(&event.subject);
@@ -206,5 +209,21 @@ mod tests {
             &event("web", TransitionKind::RepeatDue, 0),
         );
         assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn a_second_start_of_a_subject_already_firing_is_not_counted() {
+        let app = AppId::new("shop").unwrap();
+        let mut entries = Vec::new();
+        for at in [0, MINUTE] {
+            fold_inbox(
+                &mut entries,
+                &app,
+                &event("web", TransitionKind::StartedFiring, at),
+            );
+        }
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].fired, 1);
+        assert_eq!(entries[0].last_ms, MINUTE);
     }
 }
