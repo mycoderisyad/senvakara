@@ -1,7 +1,7 @@
 //! Events the agent recorded, read by cursor (`events.since`).
 //!
-//! Rule transitions (MON-IMPL-37) and what collectors tell once are
-//! events. They are kept 180 days and at most the newest
+//! Rule transitions (MON-IMPL-37), what collectors tell once and the
+//! notices of the hub service (ADR-057) are events. They are kept 180 days and at most the newest
 //! [`MAX_EVENTS`](super::MAX_EVENTS); a cursor older than the oldest kept
 //! event gets an answer that counts the events it missed.
 
@@ -10,6 +10,9 @@ use senvakara_monitor_core::protocol::{Event, EventsPage, MAX_EVENTS_PER_PAGE};
 use serde_json::Value;
 
 use super::{Result, Store};
+
+/// The `meta` key of the hub's notice cursor.
+const HUB_CURSOR: &str = "hub:notices";
 
 impl Store {
     /// Records an event and returns its sequence number, the cursor after
@@ -47,6 +50,38 @@ impl Store {
         let seq = tx.last_insert_rowid() as u64;
         tx.commit()?;
         Ok(Some(seq))
+    }
+
+    /// The cursor of the hub's notices the agent has stored (ADR-057); 0
+    /// before the first.
+    pub fn hub_cursor(&self) -> Result<u64> {
+        let value: Option<i64> = self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = ?1", [HUB_CURSOR], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(value.unwrap_or(0).max(0) as u64)
+    }
+
+    /// Appends the hub's notices as events, in order, and saves `cursor`
+    /// with them in one transaction, so a notice is neither lost nor stored
+    /// twice when the agent stops in between.
+    pub fn import_hub_notices(&mut self, notices: &[Event], cursor: u64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for notice in notices {
+            tx.execute(
+                "INSERT INTO events (ts, kind, body) VALUES (?1, ?2, ?3)",
+                params![notice.ts, notice.kind, notice.body.to_string()],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![HUB_CURSOR, i64::try_from(cursor).unwrap_or(i64::MAX)],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Events after `cursor`, oldest first, at most `limit` (capped at

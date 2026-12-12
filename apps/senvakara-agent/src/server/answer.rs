@@ -51,8 +51,11 @@ pub(super) fn answer<W: Write>(
         Request::LogsSearch(params) => return logs::search(ctx, id, &params, cancel, out),
         Request::ContainersList => containers(ctx).and_then(|a| response(id, &a)),
         Request::Hub(request) => {
+            // The hub runs as its own service (ADR-057): forwarded, after
+            // the agent's own checks.
             let mut send = |frame: &Frame| out.send(frame);
-            return crate::hub::answer(ctx.hub.as_deref(), id, request, cancel, &mut send);
+            let secret = ctx.secret.as_ref();
+            return crate::hub::forward(ctx.hub.as_deref(), secret, id, request, cancel, &mut send);
         }
     };
     Ok(last.unwrap_or_else(|reply| reply.to_frame(id)))
@@ -88,12 +91,19 @@ fn store_failed(error: StoreError) -> ErrorReply {
 }
 
 fn agent_info(ctx: &Context) -> Result<AgentInfo, ErrorReply> {
+    // The hub service's roles, as it last told them, follow the agent's own.
+    let mut roles = ctx.roles.clone();
+    for role in ctx.hub.iter().flat_map(|hub| hub.roles()) {
+        if !roles.contains(&role) {
+            roles.push(role);
+        }
+    }
     let store = ctx.store.lock().unwrap();
     let bytes = store.size_bytes().map_err(store_failed)?;
     Ok(AgentInfo {
         version: env!("CARGO_PKG_VERSION").to_string(),
         protocol: SUPPORTED,
-        roles: ctx.roles.clone(),
+        roles,
         uptime_secs: ctx.clock.now().saturating_sub(ctx.started_at).max(0) as u64,
         sample_interval_secs: ctx.sample_interval_secs,
         store: StoreInfo {

@@ -1,15 +1,18 @@
 //! Subcommands and exit codes.
 //!
 //! ```text
-//! senvakara-agent run [--config PATH] [--hub-config PATH]     serve (Linux)
+//! senvakara-agent run [--config PATH]           the collector (Linux)
 //! senvakara-agent query [--socket PATH]         relay stdin/stdout (Linux)
-//! senvakara-agent check-config [--config PATH] [--hub-config PATH]
+//! senvakara-agent check-config [--config PATH]  check the agent's file
+//! senvakara-agent hub [--config PATH]           the hub service (Linux)
+//! senvakara-agent check-hub [--config PATH]     check the hub file
 //! senvakara-agent version                       print the versions
 //! senvakara-agent docker-gate [--docker PATH]   one gate connection (Linux)
 //! ```
 //!
-//! `--hub-config` names the hub file of the `monitoring.hub` module
-//! (`crate::config`); without it the agent reads only `--config`.
+//! `hub` and `check-hub` read the hub file of the `monitoring.hub` module
+//! (`/etc/senvakara/hub.json`); the hub runs as its own service (ADR-057).
+//! `run` no longer takes `--hub-config`: the collector never runs a hub.
 //!
 //! Exit codes: 0 done, 1 failed (the message says why), 2 wrong use or not
 //! Linux, 3 `query` could not connect.
@@ -19,12 +22,14 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use senvakara_monitor_core::protocol::{Role, SUPPORTED};
+use senvakara_monitor_core::protocol::SUPPORTED;
 
 use crate::config::{Config, DEFAULT_CONFIG_PATH, DEFAULT_SOCKET_PATH};
+use crate::hub::{HubFile, DEFAULT_HUB_FILE};
 
-const USAGE: &str = "usage: senvakara-agent <run|query|check-config|version|docker-gate> \
-                     [--config PATH] [--hub-config PATH] [--socket PATH] [--docker PATH]";
+const USAGE: &str = "usage: senvakara-agent \
+                     <run|query|check-config|hub|check-hub|version|docker-gate> \
+                     [--config PATH] [--socket PATH] [--docker PATH]";
 
 /// Runs the subcommand named in `args` (the first item is the program).
 pub fn main<I: IntoIterator<Item = OsString>>(args: I) -> ExitCode {
@@ -44,12 +49,20 @@ pub fn main<I: IntoIterator<Item = OsString>>(args: I) -> ExitCode {
             );
             ExitCode::SUCCESS
         }
-        Some("check-config") => match config_paths(&rest) {
-            Ok((path, hub)) => check_config(&path, hub.as_deref()),
+        Some("check-config") => match option(&rest, "--config", DEFAULT_CONFIG_PATH) {
+            Ok(path) => check_config(&path),
             Err(problem) => usage(&problem),
         },
-        Some("run") => match config_paths(&rest) {
-            Ok((path, hub)) => run(&path, hub.as_deref()),
+        Some("run") => match option(&rest, "--config", DEFAULT_CONFIG_PATH) {
+            Ok(path) => run(&path),
+            Err(problem) => usage(&problem),
+        },
+        Some("check-hub") => match option(&rest, "--config", DEFAULT_HUB_FILE) {
+            Ok(path) => check_hub(&path),
+            Err(problem) => usage(&problem),
+        },
+        Some("hub") => match option(&rest, "--config", DEFAULT_HUB_FILE) {
+            Ok(path) => hub(&path),
             Err(problem) => usage(&problem),
         },
         Some("query") => match option(&rest, "--socket", DEFAULT_SOCKET_PATH) {
@@ -83,35 +96,11 @@ fn option(args: &[OsString], name: &str, default: &str) -> Result<PathBuf, Strin
     }
 }
 
-/// `--config PATH` and `--hub-config PATH`, each at most once and in any
-/// order; nothing else may be there.
-fn config_paths(args: &[OsString]) -> Result<(PathBuf, Option<PathBuf>), String> {
-    let wrong = || "this command takes only --config PATH and --hub-config PATH".to_string();
-    let (mut config, mut hub) = (None, None);
-    let mut rest = args.iter();
-    while let Some(flag) = rest.next() {
-        let slot = match flag.to_str() {
-            Some("--config") => &mut config,
-            Some("--hub-config") => &mut hub,
-            _ => return Err(wrong()),
-        };
-        let value = rest.next().ok_or_else(wrong)?;
-        if slot.replace(PathBuf::from(value)).is_some() {
-            return Err(wrong());
-        }
-    }
-    let config = config.unwrap_or_else(|| PathBuf::from(DEFAULT_CONFIG_PATH));
-    Ok((config, hub))
-}
-
-fn check_config(path: &Path, hub: Option<&Path>) -> ExitCode {
-    match Config::load_with_hub(path, hub) {
+fn check_config(path: &Path) -> ExitCode {
+    match Config::load(path) {
         Ok(config) => {
             let roles: Vec<&str> = config.roles.iter().map(|role| role.name()).collect();
             println!("configuration OK: {}", path.display());
-            if let Some(hub) = hub {
-                println!("  hub file: {}", hub.display());
-            }
             println!("  roles: {}", roles.join(", "));
             println!("  sample every {} s", config.sample_interval_secs);
             println!(
@@ -125,10 +114,6 @@ fn check_config(path: &Path, hub: Option<&Path>) -> ExitCode {
                 config.socket_path.display(),
                 config.max_connections
             );
-            if config.roles.iter().any(|role| *role != Role::Collector) {
-                let intake = SocketAddr::new(config.hub.intake_bind, config.hub.intake_port);
-                println!("  intake on {intake}");
-            }
             println!("  docker gate {}", config.docker_gate.display());
             println!("  write secret: hash set");
             ExitCode::SUCCESS
@@ -140,15 +125,56 @@ fn check_config(path: &Path, hub: Option<&Path>) -> ExitCode {
     }
 }
 
-fn run(path: &Path, hub: Option<&Path>) -> ExitCode {
-    let config = match Config::load_with_hub(path, hub) {
+fn run(path: &Path) -> ExitCode {
+    let config = match Config::load(path) {
         Ok(config) => config,
         Err(error) => {
             eprintln!("configuration refused: {error}");
             return ExitCode::from(1);
         }
     };
-    match crate::run::run(&config) {
+    finished(crate::run::run(&config))
+}
+
+fn check_hub(path: &Path) -> ExitCode {
+    match HubFile::load(path) {
+        Ok(file) => {
+            let roles: Vec<&str> = file.roles.iter().map(|role| role.name()).collect();
+            let config = &file.config;
+            println!("hub configuration OK: {}", path.display());
+            println!("  roles: {}", roles.join(", "));
+            let intake = SocketAddr::new(config.intake_bind, config.intake_port);
+            println!("  intake on {intake}");
+            println!(
+                "  store {} capped at {} MiB",
+                file.data_dir.join(crate::hub::HUB_DB).display(),
+                config.store_cap_bytes / (1024 * 1024)
+            );
+            println!("  socket {}", crate::hub::HUB_SOCKET);
+            println!("  write secret: hash set");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("hub configuration refused: {error}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn hub(path: &Path) -> ExitCode {
+    let file = match HubFile::load(path) {
+        Ok(file) => file,
+        Err(error) => {
+            eprintln!("hub configuration refused: {error}");
+            return ExitCode::from(1);
+        }
+    };
+    finished(crate::hub::run_service(&file))
+}
+
+/// The exit code of `run` or `hub`: 2 off Linux, 1 when it failed.
+fn finished(result: Result<(), String>) -> ExitCode {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) if error == crate::UNIX_ONLY => {
             eprintln!("{error}");
@@ -181,20 +207,25 @@ mod tests {
     }
 
     #[test]
-    fn run_and_check_config_take_a_config_and_a_hub_file_in_any_order() {
-        let args = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
+    fn the_collector_no_longer_takes_a_hub_file() {
+        // ADR-057: the old drop-in started `run --hub-config`; the agent
+        // refuses it rather than run the intake in the collector.
+        let code = |list: &[&str]| main(list.iter().map(OsString::from));
+        let old = [
+            "agent",
+            "run",
+            "--config",
+            "/a.json",
+            "--hub-config",
+            "/h.json",
+        ];
+        assert_eq!(code(&old), ExitCode::from(2));
+        let check = ["agent", "check-config", "--hub-config", "/h.json"];
+        assert_eq!(code(&check), ExitCode::from(2));
         assert_eq!(
-            config_paths(&args(&[])),
-            Ok((PathBuf::from(DEFAULT_CONFIG_PATH), None))
+            code(&["agent", "check-hub", "--hub-config", "/h.json"]),
+            ExitCode::from(2)
         );
-        let both = (PathBuf::from("/a.json"), Some(PathBuf::from("/h.json")));
-        assert_eq!(
-            config_paths(&args(&["--hub-config", "/h.json", "--config", "/a.json"])),
-            Ok(both)
-        );
-        assert!(config_paths(&args(&["--hub-config"])).is_err());
-        assert!(config_paths(&args(&["--config", "/a", "--config", "/b"])).is_err());
-        assert!(config_paths(&args(&["--socket", "/s"])).is_err());
     }
 
     #[test]

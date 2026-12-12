@@ -28,13 +28,13 @@ fn a_file_with_only_the_secret_hash_gets_the_defaults() {
 #[test]
 fn every_key_is_read_and_unknown_keys_are_ignored() {
     let text = with(
-        r#", "roles": ["collector", "hub_uptime", "hub_errors"],
+        r#", "roles": ["collector"],
             "sample_interval_secs": 30, "store_cap_mb": 64,
             "socket_path": "/tmp/a.sock", "data_dir": "/srv/agent",
             "max_connections": 2, "max_series": 500, "added_later": {"x": 1}"#,
     );
     let config = Config::parse(&text).unwrap();
-    assert_eq!(config.roles.len(), 3);
+    assert_eq!(config.roles, [Role::Collector]);
     assert_eq!(config.sample_interval_secs, 30);
     assert_eq!(config.store_cap_bytes, 64 * 1024 * 1024);
     assert_eq!(config.data_dir, PathBuf::from("/srv/agent"));
@@ -101,51 +101,21 @@ fn the_gate_socket_has_the_module_default_and_can_be_moved() {
 }
 
 #[test]
-fn a_hub_file_adds_its_roles_and_settings_to_the_agent_file() {
-    let hub = r#"{"roles": ["hub_uptime", "hub_errors"], "intake_port": 9100,
-                  "intake_trust_forwarded_for": true, "hub_store_cap_mb": 64}"#;
-    let config = Config::parse_with_hub(&with(""), Some(hub)).unwrap();
-    assert_eq!(
-        config.roles,
-        [Role::Collector, Role::HubUptime, Role::HubErrors]
-    );
-    assert_eq!(config.hub.intake_port, 9100);
-    assert!(config.hub.trust_forwarded_for);
-    assert_eq!(config.hub.store_cap_bytes, 64 * 1024 * 1024);
-    // The agent file's own roles are kept, a role named twice once.
-    let both = with(r#", "roles": ["collector", "hub_errors"]"#);
-    let config = Config::parse_with_hub(&both, Some(r#"{"roles": ["hub_errors"]}"#)).unwrap();
-    assert_eq!(config.roles, [Role::Collector, Role::HubErrors]);
-}
-
-#[test]
-fn a_hub_file_holds_hub_settings_only() {
-    let refused = |hub: &str| Config::parse_with_hub(&with(""), Some(hub)).unwrap_err();
-    for hub in [
-        r#"{"secret_sha256": "00"}"#,
-        r#"{"socket_path": "/tmp/x.sock"}"#,
-        r#"{"roles": ["collector"]}"#,
-        r#"{"roles": []}"#,
-        r#"{"roles": "hub_uptime"}"#,
-        r#"{"intake_added_later": 1}"#,
-        "[]",
-        "not json",
-    ] {
-        assert_eq!(refused(hub).key, "(hub file)", "{hub}");
+fn the_agent_can_never_be_configured_to_open_the_intake() {
+    // ADR-057: the hub roles run in their own service. A hub role in the
+    // agent's file is refused, and the intake settings mean nothing here.
+    for roles in [r#"["hub_uptime"]"#, r#"["collector", "hub_errors"]"#] {
+        let error = Config::parse(&with(&format!(r#", "roles": {roles}"#))).unwrap_err();
+        assert_eq!(error.key, "roles", "{roles}");
+        assert!(
+            error.problem.contains("monitoring.hub"),
+            "{}",
+            error.problem
+        );
     }
-    // A bad value of a hub key names that key, as in the agent file.
-    let error = refused(r#"{"intake_bind": "0.0.0.0"}"#);
-    assert_eq!(error.key, "intake_bind");
-}
-
-#[test]
-fn a_missing_hub_file_names_the_file() {
-    let dir = std::env::temp_dir().join(format!("sv-agent-config-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let main = dir.join("agent.json");
-    std::fs::write(&main, with("")).unwrap();
-    let hub = dir.join("no-such-hub.json");
-    let error = Config::load_with_hub(&main, Some(&hub)).unwrap_err();
-    assert_eq!(error.key, hub.display().to_string());
-    let _ = std::fs::remove_dir_all(&dir);
+    let config = Config::parse(&with(
+        r#", "intake_bind": "0.0.0.0", "intake_port": 8790, "hub_store_cap_mb": 64"#,
+    ))
+    .unwrap();
+    assert_eq!(config.roles, [Role::Collector], "ignored as unknown keys");
 }

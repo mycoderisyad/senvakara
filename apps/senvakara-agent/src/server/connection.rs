@@ -11,8 +11,7 @@ use senvakara_monitor_core::protocol::{
     Request, CONNECTION_ID, MAX_IN_FLIGHT, SUPPORTED,
 };
 
-use super::answer::answer;
-use super::Context;
+use super::Responder;
 
 /// How a connection ended, for the agent's log.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,7 +32,7 @@ pub enum Outcome {
 /// The writing half, shared by the connection thread and the request
 /// threads. Frames are written whole under the lock, so the answers of
 /// several requests interleave only at frame boundaries.
-pub(super) struct Out<W> {
+pub struct Out<W> {
     inner: Arc<Mutex<W>>,
 }
 
@@ -46,7 +45,8 @@ impl<W> Clone for Out<W> {
 }
 
 impl<W: Write> Out<W> {
-    pub(super) fn send(&self, frame: &Frame) -> io::Result<()> {
+    /// Writes one whole frame.
+    pub fn send(&self, frame: &Frame) -> io::Result<()> {
         let bytes = frame
             .encode()
             .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
@@ -67,10 +67,11 @@ const REQUEST_STACK: usize = 256 * 1024;
 /// falls silent (when `reader` has a read timeout).
 ///
 /// Blocking: run it on the connection's own thread.
-pub fn serve_connection<R, W>(mut reader: R, writer: W, ctx: Arc<Context>) -> Outcome
+pub fn serve_connection<R, W, A>(mut reader: R, writer: W, ctx: Arc<A>) -> Outcome
 where
     R: Read,
     W: Write + Send + 'static,
+    A: Responder,
 {
     let out = Out {
         inner: Arc::new(Mutex::new(writer)),
@@ -84,15 +85,11 @@ where
     outcome
 }
 
-fn read_frames<R, W>(
-    reader: &mut R,
-    out: &Out<W>,
-    ctx: &Arc<Context>,
-    in_flight: &InFlight,
-) -> Outcome
+fn read_frames<R, W, A>(reader: &mut R, out: &Out<W>, ctx: &Arc<A>, in_flight: &InFlight) -> Outcome
 where
     R: Read,
     W: Write + Send + 'static,
+    A: Responder,
 {
     let mut decoder = Decoder::new();
     let mut welcomed = false;
@@ -122,7 +119,7 @@ where
             let step = if welcomed {
                 handle(frame, out, ctx, in_flight)
             } else {
-                let step = greet(&frame, out, ctx);
+                let step = greet(&frame, out, ctx.as_ref());
                 welcomed = step.is_none();
                 step
             };
@@ -147,7 +144,7 @@ fn send<W: Write>(out: &Out<W>, frame: &Frame) -> Option<Outcome> {
 }
 
 /// Handles the first frame; `None` when the connection goes on.
-fn greet<W: Write>(frame: &Frame, out: &Out<W>, ctx: &Context) -> Option<Outcome> {
+fn greet<W: Write, A: Responder>(frame: &Frame, out: &Out<W>, ctx: &A) -> Option<Outcome> {
     if frame.kind != Kind::Hello || frame.id != CONNECTION_ID {
         return Some(refuse(
             out,
@@ -158,20 +155,16 @@ fn greet<W: Write>(frame: &Frame, out: &Out<W>, ctx: &Context) -> Option<Outcome
         Ok(hello) => hello,
         Err(error) => return Some(refuse(out, format!("bad HELLO: {error}"))),
     };
-    let answer = answer_hello(SUPPORTED, &ctx.agent_name, &hello);
+    let answer = answer_hello(SUPPORTED, ctx.name(), &hello);
     let mismatch = answer.kind == Kind::Mismatch;
     send(out, &answer).or(mismatch.then_some(Outcome::Mismatch))
 }
 
 /// Handles a frame after the handshake; `None` when the connection goes on.
-fn handle<W>(
-    frame: Frame,
-    out: &Out<W>,
-    ctx: &Arc<Context>,
-    in_flight: &InFlight,
-) -> Option<Outcome>
+fn handle<W, A>(frame: Frame, out: &Out<W>, ctx: &Arc<A>, in_flight: &InFlight) -> Option<Outcome>
 where
     W: Write + Send + 'static,
+    A: Responder,
 {
     match frame.kind {
         Kind::Request if frame.id != CONNECTION_ID => start(frame, out, ctx, in_flight),
@@ -196,9 +189,10 @@ where
 }
 
 /// Starts a request thread, or answers at once when the request cannot run.
-fn start<W>(frame: Frame, out: &Out<W>, ctx: &Arc<Context>, in_flight: &InFlight) -> Option<Outcome>
+fn start<W, A>(frame: Frame, out: &Out<W>, ctx: &Arc<A>, in_flight: &InFlight) -> Option<Outcome>
 where
     W: Write + Send + 'static,
+    A: Responder,
 {
     let id = frame.id;
     let request = match Request::from_json(&frame.payload) {
@@ -238,7 +232,7 @@ where
         .name("request".into())
         .stack_size(REQUEST_STACK)
         .spawn(move || {
-            let last = answer(&ctx, id, request, &cancel, &out_for_request);
+            let last = ctx.respond(id, request, &cancel, &out_for_request);
             // The id is free again before the last frame says so, so the
             // desktop may reuse it as soon as it reads that frame.
             flights.lock().unwrap().remove(&id);

@@ -1,5 +1,11 @@
-//! The configuration keys of the hub roles. Read only when a hub role is
-//! on; every key is optional.
+//! The hub file (`/etc/senvakara/hub.json`, [`HubFile`]), the only
+//! configuration the hub service reads (ADR-057). The `monitoring.hub`
+//! module writes it, mode 0640, `root:senvakara-hub`. It holds the hub's
+//! `roles` (`hub_uptime`, `hub_errors`, at least one), `secret_sha256` (the
+//! hash of the per-host secret, copied from the agent's file, so the hub
+//! checks write requests itself) and the hub keys below, every one
+//! optional. Any other key is refused, so a module that writes a key this
+//! binary does not know finds out (`check-hub`) before the hub restarts.
 //!
 //! ```json
 //! {
@@ -22,13 +28,24 @@
 //! `intake_trusted_proxies` may connect.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::path::{Path, PathBuf};
 
+use senvakara_monitor_core::protocol::{Role, SecretHash};
 use serde_json::{Map, Value};
 
 use crate::config::ConfigError;
 
-/// Every key [`HubConfig::parse`] reads; the hub file holds these and
-/// `roles`, nothing else (`crate::config`).
+/// Where `hub` and `check-hub` look without `--config`.
+pub const DEFAULT_HUB_FILE: &str = "/etc/senvakara/hub.json";
+
+/// The hub service's data directory (`StateDirectory=senvakara-hub`).
+pub const HUB_DATA_DIR: &str = "/var/lib/senvakara-hub";
+
+/// How errors name the hub file itself.
+const HUB_FILE: &str = "(hub file)";
+
+/// Every key [`HubConfig::parse`] reads; the hub file holds these,
+/// `roles` and `secret_sha256`, nothing else.
 pub const KEYS: [&str; 10] = [
     "hub_store_cap_mb",
     "hub_check_workers",
@@ -41,6 +58,71 @@ pub const KEYS: [&str; 10] = [
     "errors_project_quota_mb",
     "sourcemaps_cap_mb",
 ];
+
+/// A hub file that passed every check.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HubFile {
+    pub roles: Vec<Role>,
+    /// Hash of the per-host secret that write requests must carry.
+    pub secret: SecretHash,
+    pub config: HubConfig,
+    pub data_dir: PathBuf,
+}
+
+impl HubFile {
+    /// Reads and checks the hub file at `path`.
+    ///
+    /// Fails when it cannot be read, is writable by group or others (on
+    /// Unix), or holds a bad value or a key this binary does not know.
+    pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        Self::parse(&crate::config::read_private(path)?)
+    }
+
+    /// Checks a hub file given as JSON text.
+    pub fn parse(text: &str) -> Result<Self, ConfigError> {
+        let map = crate::config::object(text, HUB_FILE)?;
+        for key in map.keys() {
+            if key != "roles" && key != "secret_sha256" && !KEYS.contains(&key.as_str()) {
+                return Err(ConfigError {
+                    key: HUB_FILE.to_owned(),
+                    problem: format!("{key} is not a hub setting this agent knows; update it"),
+                });
+            }
+        }
+        Ok(Self {
+            roles: hub_roles(&map)?,
+            secret: crate::config::secret(&map)?,
+            config: HubConfig::parse(&map)?,
+            data_dir: PathBuf::from(HUB_DATA_DIR),
+        })
+    }
+}
+
+/// The hub roles of the file: at least one, each once, no collector.
+fn hub_roles(map: &Map<String, Value>) -> Result<Vec<Role>, ConfigError> {
+    let refuse = |problem: String| ConfigError {
+        key: "roles".to_owned(),
+        problem,
+    };
+    let items = map
+        .get("roles")
+        .and_then(Value::as_array)
+        .filter(|items| !items.is_empty())
+        .ok_or_else(|| refuse("must be a non-empty list of hub_uptime and hub_errors".into()))?;
+    let mut roles = Vec::new();
+    for item in items {
+        let role = item
+            .as_str()
+            .and_then(Role::from_name)
+            .filter(|role| *role != Role::Collector)
+            .ok_or_else(|| refuse(format!("{item} is not hub_uptime or hub_errors")))?;
+        if roles.contains(&role) {
+            return Err(refuse(format!("{} is listed twice", role.name())));
+        }
+        roles.push(role);
+    }
+    Ok(roles)
+}
 
 /// Most addresses in `intake_trusted_proxies`.
 const MAX_PROXIES: usize = 16;
@@ -313,6 +395,61 @@ mod tests {
         assert!(config.accepts_peer(ip("127.0.0.1")));
         assert!(!config.accepts_peer(ip("10.0.0.7")));
         assert!(!config.accepts_peer(ip("203.0.113.9")));
+    }
+
+    const HASH: &str = "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4";
+
+    #[test]
+    fn a_hub_file_names_its_roles_its_secret_hash_and_hub_settings() {
+        let file = HubFile::parse(&format!(
+            r#"{{"roles": ["hub_uptime", "hub_errors"], "secret_sha256": "{HASH}",
+                "intake_port": 9100, "hub_store_cap_mb": 64}}"#
+        ))
+        .unwrap();
+        assert_eq!(file.roles, [Role::HubUptime, Role::HubErrors]);
+        assert_eq!(file.secret.to_hex(), HASH);
+        assert_eq!(file.config.intake_port, 9100);
+        assert_eq!(file.config.store_cap_bytes, 64 * MIB);
+        assert_eq!(file.data_dir, PathBuf::from("/var/lib/senvakara-hub"));
+    }
+
+    #[test]
+    fn a_hub_file_holds_hub_settings_only() {
+        let refused = |extra: &str| {
+            HubFile::parse(&format!(
+                r#"{{"roles": ["hub_errors"], "secret_sha256": "{HASH}"{extra}}}"#
+            ))
+            .unwrap_err()
+            .key
+        };
+        for (extra, key) in [
+            (r#", "socket_path": "/tmp/x.sock""#, "(hub file)"),
+            (r#", "data_dir": "/srv/hub""#, "(hub file)"),
+            (r#", "docker_gate_socket": "/run/x.sock""#, "(hub file)"),
+            (r#", "intake_added_later": 1"#, "(hub file)"),
+            (r#", "intake_bind": "0.0.0.0""#, "intake_bind"),
+        ] {
+            assert_eq!(refused(extra), key, "{extra}");
+        }
+        for roles in [
+            r#"[]"#,
+            r#"["collector"]"#,
+            r#""hub_uptime""#,
+            r#"["hub_errors", "hub_errors"]"#,
+        ] {
+            let text = format!(r#"{{"roles": {roles}, "secret_sha256": "{HASH}"}}"#);
+            assert_eq!(HubFile::parse(&text).unwrap_err().key, "roles", "{roles}");
+        }
+        let no_secret = HubFile::parse(r#"{"roles": ["hub_errors"]}"#).unwrap_err();
+        assert_eq!(no_secret.key, "secret_sha256");
+        assert_eq!(HubFile::parse("[]").unwrap_err().key, "(hub file)");
+    }
+
+    #[test]
+    fn a_missing_hub_file_names_the_file() {
+        let path = std::env::temp_dir().join("senvakara-no-such-hub-file.json");
+        let error = HubFile::load(&path).unwrap_err();
+        assert_eq!(error.key, path.display().to_string());
     }
 
     #[test]

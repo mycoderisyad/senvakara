@@ -348,6 +348,8 @@ impl FakeHub {
                     .retain(|r| r.release != delete.release);
                 reply(id, &self.maps_list(delete.project_id))
             }
+            // Internal to the host (ADR-057): a real agent refuses it.
+            HubRequest::NoticesSince(_) => error(id, ErrorCode::UnknownMethod, "internal"),
         }
     }
 }
