@@ -83,7 +83,12 @@ fi
 if [ "$(stat -c '%a %U %G' /var/lib/senvakara-agent 2>/dev/null || true)" != "750 senvakara-agent senvakara-agent" ]; then
   echo "The agent's data folder is missing or has the wrong owner."; exit 10
 fi
-if ! cmp -s "$SV_MODULE_DIR/agent.service" "$units/senvakara-agent.service"; then
+# True when both files exist and hold the same bytes. Uses sha256sum: cmp is not on a
+# minimal Rocky or Fedora.
+same_file() {
+  [ -f "$1" ] && [ -f "$2" ] && [ "$(sha256sum <"$1")" = "$(sha256sum <"$2")" ]
+}
+if ! same_file "$SV_MODULE_DIR/agent.service" "$units/senvakara-agent.service"; then
   echo "The agent service is not written yet or differs."; exit 10
 fi
 
@@ -91,8 +96,8 @@ want_gate=0
 if [ "$gate" = 1 ] && getent group docker >/dev/null; then want_gate=1; fi
 if [ "$want_gate" = 1 ]; then
   if ! getent passwd senvakara-gate >/dev/null \
-    || ! cmp -s "$SV_MODULE_DIR/docker-gate.socket" "$units/senvakara-docker-gate.socket" \
-    || ! cmp -s "$SV_MODULE_DIR/docker-gate.service" "$units/senvakara-docker-gate@.service"; then
+    || ! same_file "$SV_MODULE_DIR/docker-gate.socket" "$units/senvakara-docker-gate.socket" \
+    || ! same_file "$SV_MODULE_DIR/docker-gate.service" "$units/senvakara-docker-gate@.service"; then
     echo "The read-only Docker gate is not set up yet."; exit 10
   fi
   if ! systemctl is-enabled --quiet senvakara-docker-gate.socket || ! systemctl is-active --quiet senvakara-docker-gate.socket; then

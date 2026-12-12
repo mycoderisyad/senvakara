@@ -15,12 +15,17 @@ require_proxy
 
 changed=0
 restart=0
+# True when both files exist and hold the same bytes. Uses sha256sum: cmp is not on a
+# minimal Rocky or Fedora.
+same_file() {
+  [ -f "$1" ] && [ -f "$2" ] && [ "$(sha256sum <"$1")" = "$(sha256sum <"$2")" ]
+}
 # Writes stdin to $1 with mode $2 and owner $3 when the text differs; true when it wrote.
 put() {
   local tmp
   tmp=$(mktemp)
   cat >"$tmp"
-  if cmp -s "$tmp" "$1" && [ "$(stat -c '%a %U:%G' "$1")" = "$2 $3" ]; then
+  if same_file "$tmp" "$1" && [ "$(stat -c '%a %U:%G' "$1")" = "$2 $3" ]; then
     rm -f "$tmp"
     return 1
   fi

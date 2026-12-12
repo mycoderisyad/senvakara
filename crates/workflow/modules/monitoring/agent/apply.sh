@@ -144,8 +144,13 @@ fi
 
 # --- Units -------------------------------------------------------------------------
 reload=0
+# True when both files exist and hold the same bytes. Uses sha256sum: cmp is not on a
+# minimal Rocky or Fedora.
+same_file() {
+  [ -f "$1" ] && [ -f "$2" ] && [ "$(sha256sum <"$1")" = "$(sha256sum <"$2")" ]
+}
 put_unit() { # module file, installed name
-  if ! cmp -s "$SV_MODULE_DIR/$1" "$units/$2"; then
+  if ! same_file "$SV_MODULE_DIR/$1" "$units/$2"; then
     install -m 0644 -o root -g root "$SV_MODULE_DIR/$1" "$units/$2"
     reload=1; changed=1
     return 0
