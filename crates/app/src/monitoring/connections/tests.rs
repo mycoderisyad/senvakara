@@ -189,6 +189,15 @@ fn a_token_revoked_after_saving_turns_the_connection_to_connect_again() {
 }
 
 #[test]
+fn a_stored_note_loses_what_looks_like_a_secret() {
+    let refused = CheckOutcome::Refused {
+        sentence: "The provider refused it (password=hunter2).".into(),
+    };
+    let (_, note) = stored(&refused);
+    assert!(!note.unwrap().contains("hunter2"));
+}
+
+#[test]
 fn missing_permissions_are_saved_and_named() {
     let db = Mutex::new(Db::open_in_memory().unwrap());
     let vault = FakeVault::default();
