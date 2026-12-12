@@ -124,6 +124,8 @@ elif [ "$(stat -c '%a %U %G' "$conf")" != "640 root senvakara-agent" ]; then
 fi
 if [ "$(stat -c '%a %U %G' "$data" 2>/dev/null || true)" != "750 senvakara-agent senvakara-agent" ]; then
   install -d -o senvakara-agent -g senvakara-agent -m 0750 "$data"
+  # Data kept from an earlier install belongs to root or to the old account's uid.
+  chown -R senvakara-agent:senvakara-agent "$data"
   changed=1
 fi
 
