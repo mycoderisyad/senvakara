@@ -87,10 +87,12 @@ pub(super) fn setup_reason(status: Option<&HubStatus>, busy: bool) -> &'static s
     }
 }
 
-/// Why checks, projects and issues cannot be changed; empty when they can.
+/// Why checks, projects and issues cannot be changed; empty when they can or when the
+/// hub's state is not known yet.
 pub(in crate::monitoring) fn write_reason(status: Option<&HubStatus>) -> &'static str {
     match status {
-        Some(status) if status.host_id.is_some() && !status.secret_saved => {
+        Some(status) if status.host_id.is_none() => NO_HUB,
+        Some(status) if !status.secret_saved => {
             "This app has no write secret for the hub's host, so it can only read. Set the \
              hub up again from this computer to change checks, projects and issues."
         }
@@ -286,5 +288,14 @@ mod tests {
         };
         assert!(write_reason(Some(&read_only)).contains("only read"));
         assert_eq!(write_reason(None), "");
+    }
+
+    #[test]
+    fn without_a_hub_host_nothing_can_be_changed() {
+        let unchosen = HubStatus {
+            host_id: None,
+            ..status(HubState::NotSetUp)
+        };
+        assert_eq!(write_reason(Some(&unchosen)), NO_HUB);
     }
 }
