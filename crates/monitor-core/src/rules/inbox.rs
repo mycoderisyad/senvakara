@@ -87,13 +87,13 @@ pub fn fold_inbox(entries: &mut Vec<InboxEntry>, app: &AppId, event: &Transition
         // both saw it) is the same alert, not another one.
         TransitionKind::StartedFiring => {
             if entry.firing.insert(event.subject.clone()) {
-                entry.fired += 1;
+                entry.fired = entry.fired.saturating_add(1);
             }
         }
         TransitionKind::Resolved => {
             entry.firing.remove(&event.subject);
         }
-        TransitionKind::NoDataStarted => entry.no_data += 1,
+        TransitionKind::NoDataStarted => entry.no_data = entry.no_data.saturating_add(1),
         TransitionKind::RepeatDue | TransitionKind::NoDataEnded => {}
     }
 }
@@ -225,5 +225,29 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].fired, 1);
         assert_eq!(entries[0].last_ms, MINUTE);
+    }
+
+    #[test]
+    fn the_counts_stop_at_their_largest_value() {
+        let app = AppId::new("shop").unwrap();
+        let mut entries = Vec::new();
+        fold_inbox(
+            &mut entries,
+            &app,
+            &event("web", TransitionKind::StartedFiring, 0),
+        );
+        entries[0].fired = u32::MAX;
+        entries[0].no_data = u32::MAX;
+        fold_inbox(
+            &mut entries,
+            &app,
+            &event("db", TransitionKind::StartedFiring, MINUTE),
+        );
+        fold_inbox(
+            &mut entries,
+            &app,
+            &event("db", TransitionKind::NoDataStarted, MINUTE),
+        );
+        assert_eq!((entries[0].fired, entries[0].no_data), (u32::MAX, u32::MAX));
     }
 }

@@ -109,7 +109,10 @@ fn fold(
     transition: &mut Transition,
     detail: Option<&str>,
 ) -> CmdResult<(Option<String>, JumpTarget)> {
-    let since = transition.at_ms - INBOX_QUIET_SECS as i64 * 1000;
+    // An agent's time may be anything: no arithmetic on it may overflow.
+    let since = transition
+        .at_ms
+        .saturating_sub(INBOX_QUIET_SECS as i64 * 1000);
     let stored = db
         .inbox_to_fold(&row.app_id, &row.id, since)
         .map_err(|e| db_err("monitoring", e))?;

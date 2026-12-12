@@ -406,6 +406,31 @@ fn thinning_keeps_the_extremes_and_weights_the_mean() {
     assert!((one[0].mean - (2.0 + 15.0 + 4.0) / 5.0).abs() < 1e-9);
 }
 
+#[test]
+fn thinning_counts_an_agent_cannot_overflow() {
+    let p = |ts| HistoryPoint {
+        ts,
+        min: 1.0,
+        max: 1.0,
+        mean: 1.0,
+        count: u32::MAX,
+    };
+    let one = thin(vec![p(0), p(60)], 1);
+    assert_eq!(one[0].count, u32::MAX);
+    assert!((one[0].mean - 1.0).abs() < 1e-9);
+}
+
+#[tokio::test]
+async fn a_history_span_from_the_start_to_the_end_of_time_is_refused() {
+    let w = world();
+    let scope = HistoryScope::Host {
+        host_id: w.host.clone(),
+    };
+    let signals = vec!["cpu.percent".into()];
+    let all = history(&w.app, scope, signals, i64::MIN, i64::MAX, 5).await;
+    assert_eq!(all.unwrap_err().code, ErrorCode::InvalidInput);
+}
+
 #[tokio::test]
 async fn the_agent_workflow_checks_out_and_holds_only_the_secrets_hash() {
     let w = world();

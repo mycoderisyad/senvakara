@@ -9,7 +9,7 @@ use senvakara_monitor_core::rules::{RuleId, Severity, SubjectId, Transition, Tra
 use super::app::{event, rule_on, transition, world};
 use crate::monitoring::agent::sync::sync_host;
 use crate::monitoring::alerts::tests::{host, unit};
-use crate::monitoring::alerts::{parse_rule, Notification};
+use crate::monitoring::alerts::{fold_agent, parse_rule, Notification};
 use crate::monitoring::connections::now_ms;
 use crate::App;
 
@@ -192,4 +192,28 @@ async fn a_flood_of_agent_alerts_in_one_sync_is_one_notification() {
     let heard = heard.lock().unwrap().clone();
     assert_eq!(heard.len(), 2, "{}", heard.len());
     assert!(heard[1].body.starts_with("699 alerts"), "{:?}", heard[1]);
+}
+
+#[tokio::test]
+async fn a_transition_at_either_end_of_time_folds_without_overflow() {
+    // Past the clamp of the events catch-up, the engine itself must not
+    // overflow: a panic there would poison the database lock.
+    let w = world();
+    let memory = rule_on(&w.app, "pressure.memory");
+    let at = |kind, at_ms| Transition {
+        rule: RuleId::new(&memory),
+        subject: SubjectId::new("host"),
+        kind,
+        at_ms,
+        severity: Severity::Warning,
+        value: None,
+        notify: true,
+    };
+    let transitions = vec![
+        at(TransitionKind::StartedFiring, i64::MIN),
+        at(TransitionKind::Resolved, i64::MAX),
+    ];
+    let (folded, _) = fold_agent(&w.app, &w.host, transitions).unwrap();
+    assert_eq!(folded, 2);
+    assert_eq!(inbox_rules(&w.app), vec![memory]);
 }
