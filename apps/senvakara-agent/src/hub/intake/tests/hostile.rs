@@ -155,22 +155,29 @@ fn slow_heads_and_slow_bodies_are_cut_at_the_request_deadline() {
 }
 
 /// When the server answered or closed `stream`, fed one byte of `bytes`
-/// every 50 ms.
-fn drip_until_cut(stream: &mut TcpStream, bytes: &[u8]) -> Instant {
+/// every 50 ms, and the start of its answer.
+fn drip_until_cut(stream: &mut TcpStream, bytes: &[u8]) -> (Instant, String) {
     stream
         .set_read_timeout(Some(Duration::from_millis(20)))
         .unwrap();
+    let mut answer = Vec::new();
     for byte in bytes {
         if stream.write_all(&[*byte]).is_err() {
             break;
         }
         let mut buf = [0u8; 512];
         match stream.read(&mut buf) {
-            Ok(_) => break,
+            Ok(read) => {
+                answer.extend_from_slice(&buf[..read]);
+                break;
+            }
             Err(_) => thread::sleep(Duration::from_millis(30)),
         }
     }
-    Instant::now()
+    (
+        Instant::now(),
+        String::from_utf8_lossy(&answer).into_owned(),
+    )
 }
 
 #[test]
@@ -182,7 +189,9 @@ fn a_slow_head_is_cut_at_the_head_deadline_before_the_request_deadline() {
         "GET /hb/{TOKEN} HTTP/1.1\r\nHost: hub\r\nX-Pad: {}\r\n",
         "p".repeat(40)
     );
-    let took = drip_until_cut(&mut stream, head.as_bytes()) - started;
+    let (cut, answer) = drip_until_cut(&mut stream, head.as_bytes());
+    let took = cut - started;
+    assert!(answer.is_empty() || status_of(&answer) == 408, "{answer}");
     eprintln!(
         "hostile intake/slow head: one byte per 50 ms, cut after {} ms (head deadline {} ms)",
         took.as_millis(),
