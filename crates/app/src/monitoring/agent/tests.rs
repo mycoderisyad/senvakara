@@ -8,6 +8,7 @@ pub(crate) mod app;
 mod fake_hub;
 mod handover;
 mod hostile;
+mod trust;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -58,6 +59,8 @@ pub(crate) struct Fake {
     pub secret: Mutex<Option<SecretHash>>,
     pub rules: Mutex<(u64, Vec<HostRule>)>,
     pub events: Mutex<Vec<Event>>,
+    /// A cursor `events.since` answers instead of the one after its page.
+    pub lying_cursor: Mutex<Option<u64>>,
     pub points: Mutex<Vec<Point>>,
     /// Roles besides `collector` that `agent.info` names.
     pub roles: Mutex<Vec<Role>>,
@@ -182,7 +185,11 @@ impl Fake {
                     .take(params.limit as usize)
                     .cloned()
                     .collect();
-                let next_cursor = events.last().map_or(params.cursor, |e| e.seq);
+                let next_cursor = self
+                    .lying_cursor
+                    .lock()
+                    .unwrap()
+                    .unwrap_or_else(|| events.last().map_or(params.cursor, |e| e.seq));
                 let page = EventsPage {
                     events,
                     next_cursor,

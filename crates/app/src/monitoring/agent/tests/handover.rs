@@ -127,6 +127,9 @@ async fn the_disk_rule_stays_on_this_computer() {
     let disk = rule_on(&w.app, "disk.used_percent");
     sync_host(&w.app, &w.host, true).await.unwrap();
     let (_, rules) = w.fake.rules.lock().unwrap().clone();
-    assert!(!rules.iter().any(|r| r.rule.id.as_str() == disk), "{rules:?}");
+    assert!(
+        !rules.iter().any(|r| r.rule.id.as_str() == disk),
+        "{rules:?}"
+    );
     assert!(!delegated(&w.app).contains(&disk));
 }

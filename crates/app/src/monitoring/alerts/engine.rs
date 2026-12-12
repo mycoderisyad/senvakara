@@ -6,6 +6,10 @@
 //! Rounds come from every live host read (the scheduler's observer) and
 //! from provider polls. One round runs at a time.
 
+mod from_agent;
+
+pub(crate) use from_agent::{fold_agent, tell_agent, Heard};
+
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,8 +17,8 @@ use std::sync::{Arc, Mutex};
 use senvakara_core::{CoreError, ErrorCode};
 use senvakara_monitor_core::model::AppId;
 use senvakara_monitor_core::rules::{
-    evaluate, fold_inbox, FiringInfo, InboxEntry, Phase, Rule, RuleState, Severity, SubjectId,
-    Transition, TransitionKind, INBOX_QUIET_SECS,
+    evaluate, fold_inbox, InboxEntry, Rule, RuleState, Severity, SubjectId, Transition,
+    TransitionKind, INBOX_QUIET_SECS,
 };
 use senvakara_storage::{ComponentRecord, Db, InboxSave, RuleRow};
 use serde::{Deserialize, Serialize};
@@ -259,6 +263,12 @@ fn notices_of(db: &Db, fired: &[Fired]) -> Vec<AlertNotice> {
 
 /// Tells the UI and the notifier about `fired`.
 fn announce(app: &App, fired: &[Fired], notices: &[AlertNotice], generic: bool, catch_up: bool) {
+    show(app, fired);
+    tell(app, notices, generic, catch_up);
+}
+
+/// Tells the UI about `fired`.
+fn show(app: &App, fired: &[Fired]) {
     let state = &app.monitor.service.alerts;
     if !fired.is_empty() {
         state.started.store(true, Ordering::SeqCst);
@@ -283,6 +293,11 @@ fn announce(app: &App, fired: &[Fired], notices: &[AlertNotice], generic: bool, 
             state.events.lock().unwrap().take();
         }
     }
+}
+
+/// Tells the notifier about `notices`.
+fn tell(app: &App, notices: &[AlertNotice], generic: bool, catch_up: bool) {
+    let state = &app.monitor.service.alerts;
     let notifier = state.notifier.lock().unwrap().clone();
     if let Some(sink) = notifier {
         for notification in notifications(notices, generic, catch_up) {
@@ -292,97 +307,6 @@ fn announce(app: &App, fired: &[Fired], notices: &[AlertNotice], generic: bool, 
             }
         }
     }
-}
-
-/// The desktop subject of an agent's subject on `host_id`: the component
-/// of a component rule, the host for `host`, else `<host id>/<subject>`.
-fn desktop_subject(row: &RuleRow, host_id: &str, agent: &str) -> String {
-    match &row.component_id {
-        Some(component) => component.clone(),
-        None if agent == "host" => host_id.to_string(),
-        None => format!("{host_id}/{agent}"),
-    }
-}
-
-/// Keeps the desktop's own state of a rule an agent evaluates in step with
-/// what the agent recorded for the desktop's subject, so the desktop takes
-/// the rule back from where the agent left it: an alert the agent resolved
-/// is not resolved again, and one it left firing is resolved here when the
-/// condition is gone.
-fn mirror(db: &Db, rule_id: &str, subject: &str, transition: &Transition) -> CmdResult<()> {
-    let saved = db
-        .rule_states()
-        .map_err(|e| db_err("monitoring", e))?
-        .into_iter()
-        .find(|s| s.rule_id == rule_id && s.subject == subject)
-        .and_then(|s| serde_json::from_str::<RuleState>(&s.state_json).ok());
-    let mut state = saved.unwrap_or_else(|| RuleState::new(SubjectId::new(subject)));
-    match transition.kind {
-        TransitionKind::StartedFiring if !state.is_firing() => {
-            state.phase = Phase::Firing(FiringInfo {
-                since_ms: transition.at_ms,
-                last_notified_ms: transition.notify.then_some(transition.at_ms),
-                acknowledged: false,
-            });
-        }
-        TransitionKind::Resolved if state.is_firing() => state.phase = Phase::Ok,
-        _ => return Ok(()),
-    }
-    db.save_rule_state(rule_id, subject, &json(&state)?)
-        .map_err(|e| db_err("monitoring", e))
-}
-
-/// Folds transitions an agent on `host_id` recorded into the inbox, and
-/// tells the UI and the notifier like a round does. A transition of a rule
-/// the desktop no longer has is dropped. Blocking.
-pub(crate) fn fold_agent(
-    app: &App,
-    host_id: &str,
-    transitions: Vec<Transition>,
-    catch_up: bool,
-) -> CmdResult<usize> {
-    if transitions.is_empty() {
-        return Ok(0);
-    }
-    let state = &app.monitor.service.alerts;
-    let _one = state.round.lock().unwrap();
-    let (fired, notices, generic) = {
-        let db = app.state.db.lock().unwrap();
-        let rows: HashMap<String, RuleRow> = db
-            .list_rules(None)
-            .map_err(|e| db_err("monitoring", e))?
-            .into_iter()
-            .map(|r| (r.id.clone(), r))
-            .collect();
-        let mut fired = Vec::new();
-        for mut transition in transitions {
-            let Some(row) = rows.get(transition.rule.as_str()) else {
-                continue;
-            };
-            let Ok(rule) = parse(row) else { continue };
-            let own = row.component_id.is_some() || transition.subject.as_str() == "host";
-            let subject = desktop_subject(row, host_id, transition.subject.as_str());
-            transition.subject = SubjectId::new(&subject);
-            let (entry_id, jump) = fold(&db, row, &rule, &mut transition, None)?;
-            if own {
-                mirror(&db, &row.id, &subject, &transition)?;
-            }
-            fired.push(Fired {
-                app_id: row.app_id.clone(),
-                entry_id,
-                rule,
-                subject,
-                transition,
-                target: jump,
-            });
-        }
-        let notices = notices_of(&db, &fired);
-        let generic = db.alert_settings().map(|s| s.generic_text).unwrap_or(false);
-        (fired, notices, generic)
-    };
-    let catch_up = catch_up || !state.started.load(Ordering::SeqCst);
-    announce(app, &fired, &notices, generic, catch_up);
-    Ok(fired.len())
 }
 
 /// Evaluates `rounds` in their order (observations a hub recorded, each
