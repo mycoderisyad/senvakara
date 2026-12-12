@@ -298,6 +298,8 @@ Every hub method starts with `hub.`. Read methods are open to whoever may use th
 | `errors.newest_issue` | project id | text: id of the newest issue |
 | `errors.newest_regression` | project id | text `<issue id>:<count when it regressed>` |
 
+**Who judges these rules:** the desktop only, from these signals and the events of 13.5, so an incident or issue is one alert. The hub's agent does not feed any of these signals (`rules::fed`), so a `rules.put` lists such a rule in `unsupported` and never fires it; and the desktop never pushes the rules of `web_endpoint` or `error_project` components, which do not run on a host. While no desktop runs, nothing is judged; at the next sync the events are judged at the time they happened.
+
 ### 13.4 Uptime checks
 
 - Each check runs every `interval_secs` on a pool of `hub_check_workers` (default 4) threads fed by one scheduler through a queue of 32; a run that finds the queue full is stored as not run. A run never outlives `timeout_secs`.
