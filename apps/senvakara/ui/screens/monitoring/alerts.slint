@@ -4,7 +4,7 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../../theme.slint";
-import { Button, CheckBox, GroupTitle, Hint, Notice, Segmented, Select, StatusMark, TextField } from "../../components/widgets.slint";
+import { Button, CheckBox, GroupTitle, Hint, Labeled, Notice, Segmented, Select, StatusMark, TextField } from "../../components/widgets.slint";
 import { Monitoring, MonAlert, MonRule } from "model.slint";
 import { AlertSettings } from "alert-settings.slint";
 import { SubjectMute } from "alert-subjects.slint";
@@ -319,24 +319,32 @@ component RuleCard inherits Rectangle {
                 alignment: start;
                 spacing: Theme.space-2;
 
-                if root.item.threshold-label != "": TextField {
+                if root.item.threshold-label != "": Labeled {
                     width: Theme.alert-field-width;
-                    label: root.item.threshold-label;
-                    mono: true;
-                    text <=> Monitoring.rule-threshold;
-                    accepted => {
-                        Monitoring.rule-save(root.item.id, Monitoring.rule-threshold, Monitoring.rule-hold);
+                    label: root.item.threshold-label + (root.item.threshold-unit == "" ? "" : " (" + root.item.threshold-unit + ")");
+
+                    TextField {
+                        label: root.item.threshold-label;
+                        mono: true;
+                        text <=> Monitoring.rule-threshold;
+                        accepted => {
+                            Monitoring.rule-save(root.item.id, Monitoring.rule-threshold, Monitoring.rule-hold);
+                        }
                     }
                 }
 
-                TextField {
+                Labeled {
                     width: Theme.alert-field-width;
                     label: "Hold before it fires";
-                    placeholder: "0, 90s, 5m, 2h";
-                    mono: true;
-                    text <=> Monitoring.rule-hold;
-                    accepted => {
-                        Monitoring.rule-save(root.item.id, Monitoring.rule-threshold, Monitoring.rule-hold);
+
+                    TextField {
+                        label: "Hold before it fires";
+                        placeholder: "0, 90s, 5m, 2h";
+                        mono: true;
+                        text <=> Monitoring.rule-hold;
+                        accepted => {
+                            Monitoring.rule-save(root.item.id, Monitoring.rule-threshold, Monitoring.rule-hold);
+                        }
                     }
                 }
 
@@ -437,7 +445,7 @@ export component AlertsTab inherits ScrollView {
                 horizontal-stretch: 1;
             }
 
-            Button {
+            if Monitoring.alert-view != "settings": Button {
                 text: Monitoring.alert-checking ? "Checking..." : "Check now";
                 accessible-label: "Check the provider rules now";
                 enabled: !Monitoring.alert-checking;
@@ -448,7 +456,7 @@ export component AlertsTab inherits ScrollView {
             }
         }
 
-        Hint {
+        if Monitoring.alert-view != "settings": Hint {
             text: "Rules of a host are checked with every read of the host. Rules of a provider are checked when you press Check now.";
             ink: Theme.text-faint;
         }

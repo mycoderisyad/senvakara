@@ -51,6 +51,8 @@ export struct MonRule {
     is-default: bool,
     // The label of its threshold field; "" when the condition has no number to edit.
     threshold-label: string,
+    // What the number counts or measures ("%", "days"); "" when the signal has no known unit.
+    threshold-unit: string,
 }
 
 // One app in the list of background reading.

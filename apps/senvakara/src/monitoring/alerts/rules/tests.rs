@@ -72,11 +72,11 @@ fn a_duration_is_read_with_or_without_a_unit() {
 #[test]
 fn a_condition_says_its_limit_and_how_long_it_must_hold() {
     assert_eq!(
-        condition_text(&above().rule.condition, 300),
+        condition_text(&above().rule.condition, "", 300),
         "Above 90, held for 5 min"
     );
     assert_eq!(
-        condition_text(&Condition::Below { value: 0.5 }, 0),
+        condition_text(&Condition::Below { value: 0.5 }, "", 0),
         "Below 0.5, at once"
     );
     assert_eq!(
@@ -85,6 +85,7 @@ fn a_condition_says_its_limit_and_how_long_it_must_hold() {
                 low: 10.0,
                 high: 20.0
             },
+            "",
             60
         ),
         "Outside 10 to 20, held for 1 min"
@@ -94,15 +95,47 @@ fn a_condition_says_its_limit_and_how_long_it_must_hold() {
             &Condition::StateIs {
                 any_of: vec!["failed".into(), "inactive".into()]
             },
+            "",
             0
         ),
         "State is failed or inactive, at once"
     );
-    assert_eq!(condition_text(&Condition::Changed, 0), "On every change");
     assert_eq!(
-        condition_text(&Condition::NoDataFor { secs: 600 }, 0),
+        condition_text(&Condition::Changed, "", 0),
+        "On every change"
+    );
+    assert_eq!(
+        condition_text(&Condition::NoDataFor { secs: 600 }, "", 0),
         "No data for 10 min"
     );
+}
+
+#[test]
+fn a_limit_carries_the_unit_of_the_signal_of_its_rule() {
+    assert_eq!(signal_unit("tls.days_left"), "days");
+    assert_eq!(signal_unit("disk.used_percent"), "%");
+    assert_eq!(signal_unit("no.such.signal"), "");
+    assert_eq!(
+        condition_text(&Condition::Below { value: 14.0 }, "days", 0),
+        "Below 14 days, at once"
+    );
+    assert_eq!(
+        condition_text(
+            &Condition::Outside {
+                low: 10.0,
+                high: 20.0
+            },
+            "%",
+            0
+        ),
+        "Outside 10 to 20 %, at once"
+    );
+    // The rule of the tests watches `pressure.memory`.
+    let row = rule_row(&above(), "", false, 0, &utc);
+    assert_eq!(row.condition, "Above 90 %, held for 5 min");
+    assert_eq!(row.threshold_unit, "%");
+    let silence = rule(serde_json::json!({ "op": "no_data_for", "secs": 600 }), 0);
+    assert_eq!(rule_row(&silence, "", false, 0, &utc).threshold_unit, "");
 }
 
 #[test]
@@ -213,7 +246,7 @@ fn a_rule_is_off_muted_firing_or_has_no_open_alert() {
 fn a_row_carries_the_condition_the_subject_and_whether_it_is_a_default() {
     let row = rule_row(&above(), "web", false, 0, &utc);
     assert_eq!(row.id, "default.memory_pressure.c1");
-    assert_eq!(row.condition, "Above 90, held for 5 min  ·  web");
+    assert_eq!(row.condition, "Above 90 %, held for 5 min  ·  web");
     assert_eq!(row.description, "Memory is short on this service.");
     assert_eq!(row.severity, "Warning");
     assert_eq!(row.threshold_label, "Fires above");
@@ -223,7 +256,7 @@ fn a_row_carries_the_condition_the_subject_and_whether_it_is_a_default() {
     assert!(!rule_row(&own, "", false, 0, &utc).is_default);
     assert_eq!(
         rule_row(&own, "", false, 0, &utc).condition,
-        "Above 90, held for 5 min"
+        "Above 90 %, held for 5 min"
     );
 }
 

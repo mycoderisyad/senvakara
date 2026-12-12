@@ -4,7 +4,7 @@
 // them (`src/monitoring/alerts/settings.rs`).
 
 import { Theme } from "../../theme.slint";
-import { Button, CheckBox, GroupTitle, Hint, Notice, TextField } from "../../components/widgets.slint";
+import { Button, CheckBox, GroupTitle, Hint, Labeled, Notice, TextField } from "../../components/widgets.slint";
 import { Monitoring } from "model.slint";
 
 export component AlertSettings inherits VerticalLayout {
@@ -73,14 +73,18 @@ export component AlertSettings inherits VerticalLayout {
         alignment: start;
         spacing: Theme.space-2;
 
-        TextField {
+        Labeled {
             width: Theme.alert-field-width;
             label: "Read every";
-            placeholder: "30s, 60s, 5m";
-            mono: true;
-            text <=> Monitoring.alert-interval;
-            accepted => {
-                Monitoring.alert-interval-save(Monitoring.alert-interval);
+
+            TextField {
+                label: "Read every";
+                placeholder: "30s, 60s, 5m";
+                mono: true;
+                text <=> Monitoring.alert-interval;
+                accepted => {
+                    Monitoring.alert-interval-save(Monitoring.alert-interval);
+                }
             }
         }
 

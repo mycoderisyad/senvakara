@@ -91,14 +91,37 @@ fn number(text: &str) -> Result<f64, String> {
         .ok_or_else(|| "Write the threshold as a number, such as 90 or 0.5.".to_string())
 }
 
-/// What a rule's condition says, with how long it must hold.
-pub(super) fn condition_text(condition: &Condition, hold_secs: u64) -> String {
+/// The unit of what a rule's signal measures, as it follows a number: "%" or "days". Empty for
+/// a signal that is not listed here, so no unit is guessed for it.
+pub(super) fn signal_unit(signal: &str) -> &'static str {
+    match signal {
+        "access.server_error_percent"
+        | "disk.used_percent"
+        | "pressure.cpu"
+        | "pressure.memory"
+        | "pressure.io" => "%",
+        "tls.days_left" => "days",
+        "errors.events_5m" => "events",
+        "security.ssh_failed_logins_5m" => "failed logins",
+        "security.critical_dependency_alerts" => "alerts",
+        "service.restarts_15m" => "restarts",
+        _ => "",
+    }
+}
+
+/// What a rule's condition says, with how long it must hold. `unit` follows each number.
+pub(super) fn condition_text(condition: &Condition, unit: &str, hold_secs: u64) -> String {
+    let unit = if unit.is_empty() {
+        String::new()
+    } else {
+        format!(" {unit}")
+    };
     let what = match condition {
-        Condition::Above { value } => format!("Above {value}"),
-        Condition::Below { value } => format!("Below {value}"),
-        Condition::Equal { value } => format!("Equal to {value}"),
-        Condition::NotEqual { value } => format!("Not equal to {value}"),
-        Condition::Outside { low, high } => format!("Outside {low} to {high}"),
+        Condition::Above { value } => format!("Above {value}{unit}"),
+        Condition::Below { value } => format!("Below {value}{unit}"),
+        Condition::Equal { value } => format!("Equal to {value}{unit}"),
+        Condition::NotEqual { value } => format!("Not equal to {value}{unit}"),
+        Condition::Outside { low, high } => format!("Outside {low} to {high}{unit}"),
         Condition::StateIs { any_of } => format!(
             "State is {}",
             any_of
@@ -234,7 +257,8 @@ pub(super) fn rule_row(
     offset: OffsetFn,
 ) -> MonRule {
     let (tone, state) = rule_state(rule, firing, now_ms, offset);
-    let condition = condition_text(&rule.rule.condition, rule.rule.hold_secs);
+    let unit = signal_unit(rule.rule.signal.as_str());
+    let condition = condition_text(&rule.rule.condition, unit, rule.rule.hold_secs);
     MonRule {
         id: rule.rule.id.as_str().into(),
         name: plain(&rule.rule.name, NAME_CAP).into(),
@@ -251,6 +275,12 @@ pub(super) fn rule_row(
         muted: rule.rule.enabled && muted_at(rule.rule.muted_until_ms, now_ms),
         is_default: rule.default_key.is_some(),
         threshold_label: threshold_label(&rule.rule.condition).into(),
+        threshold_unit: if matches!(rule.rule.condition, Condition::NoDataFor { .. }) {
+            ""
+        } else {
+            unit
+        }
+        .into(),
     }
 }
 
