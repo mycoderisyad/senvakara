@@ -32,7 +32,7 @@ mod maps;
 mod setup;
 mod signals;
 mod status;
-mod text;
+pub(crate) mod text;
 mod uptime;
 
 #[cfg(test)]

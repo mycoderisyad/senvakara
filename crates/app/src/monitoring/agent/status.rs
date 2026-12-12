@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use super::client::AgentError;
 use super::transport::{diagnose, Finding, Route};
+use crate::monitoring::hub::text;
 
 /// Where a host's agent stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -59,11 +60,16 @@ pub(crate) fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some(version)
 }
 
-/// The bare version of a version text (`0.5.0`), or the text itself.
+/// Bytes of an agent's version text or HELLO name as the desktop shows
+/// it.
+const VERSION_TEXT: usize = 64;
+
+/// The bare version of a version text (`0.5.0`), or the text itself on
+/// one line, capped: it is the agent's word.
 pub(crate) fn bare_version(text: &str) -> String {
     match parse_version(text) {
         Some((a, b, c)) => format!("{a}.{b}.{c}"),
-        None => text.trim().to_string(),
+        None => text::line(text.trim(), VERSION_TEXT),
     }
 }
 
@@ -121,7 +127,10 @@ pub(crate) fn refused(error: &AgentError, route: Route) -> (AgentState, String) 
             ..
         } => (
             AgentState::Outdated,
-            format!("{agent} speaks an older protocol: run the update"),
+            format!(
+                "{} speaks an older protocol: run the update",
+                text::line(agent, VERSION_TEXT)
+            ),
         ),
         other => (AgentState::Unreachable, other.sentence()),
     }
@@ -201,5 +210,31 @@ mod tests {
         let (state, sentence) = refused(&newer, Route::Socket);
         assert_eq!(state, AgentState::Unreachable);
         assert!(sentence.contains("update Senvakara"), "{sentence}");
+    }
+
+    #[test]
+    fn an_agent_text_reaches_the_screen_as_one_short_line() {
+        let short = |text: &str, max: usize| {
+            assert!(text.len() <= max, "{} bytes", text.len());
+            assert!(!text.chars().any(char::is_control), "{text:?}");
+        };
+        let long = format!("1.0.0\n\u{1b}[31m{}", "x".repeat(10_000));
+        short(&bare_version(&long), 64);
+        short(
+            &answering(&info(&long, vec![]), Route::Socket, "0.5.0").1,
+            512,
+        );
+        let mismatch = AgentError::Mismatch {
+            agent: long.clone(),
+            accepts: VersionRange::new(0, 0),
+            older: Some(Older::Agent),
+        };
+        short(&refused(&mismatch, Route::Socket).1, 512);
+        short(&mismatch.sentence(), 512);
+        let remote = AgentError::Remote {
+            code: senvakara_monitor_core::protocol::ErrorCode::Internal,
+            message: long,
+        };
+        short(&remote.sentence(), 512);
     }
 }
