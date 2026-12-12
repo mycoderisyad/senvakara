@@ -453,6 +453,10 @@ export global Monitoring {
     callback alert-acknowledge(id: string);
     callback alert-mute(id: string, choice: int);
     callback alert-unmute(id: string);
+    // The subjects of the open entry, by name: each can be muted on its own.
+    in property <[string]> alert-subjects;
+    callback alert-subject-mute(id: string, subject: int, choice: int);
+    callback alert-subject-unmute(id: string, subject: int);
     callback alert-jump(id: string);
     in property <[MonRule]> rules;
     // The rule whose editor is shown, or "".

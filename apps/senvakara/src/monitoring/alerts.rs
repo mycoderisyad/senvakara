@@ -21,6 +21,7 @@ mod jump;
 mod landing;
 mod rules;
 mod settings;
+mod subjects;
 
 pub(super) use self::entries::Counts;
 
@@ -200,6 +201,7 @@ impl App {
             view.set_alert_events(ModelRc::new(VecModel::<MonAlertEvent>::default()));
             view.set_alert_events_note("".into());
             view.set_alert_open("".into());
+            view.set_alert_subjects(ModelRc::default());
             view.set_rule_open("".into());
             view.set_rule_problem("".into());
             view.set_alert_status("".into());
@@ -332,6 +334,7 @@ impl App {
         drop(inbox);
         *alerts.open_entry.borrow_mut() = open_entry.clone();
         view.set_alert_open(open_entry.as_deref().unwrap_or("").into());
+        self.monitoring_alert_subjects_publish();
         match open_entry {
             Some(id) => self.monitoring_alert_events(id),
             None => view.set_alert_events(ModelRc::new(VecModel::<MonAlertEvent>::default())),
@@ -365,6 +368,7 @@ impl App {
         view.set_alert_events(ModelRc::new(VecModel::<MonAlertEvent>::default()));
         view.set_alert_events_note("".into());
         view.set_alert_open(if opening { id.into() } else { "".into() });
+        self.monitoring_alert_subjects_publish();
         if opening {
             self.monitoring_alert_events(id.to_string());
         } else {

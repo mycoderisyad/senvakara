@@ -22,7 +22,7 @@ use super::rules::{edit_of, mute_until, remove_body};
 impl App {
     /// Run one change of the inbox or the rules, then read the tab and the badges again. A
     /// failure is said above the list.
-    fn monitoring_alerts_act(
+    pub(super) fn monitoring_alerts_act(
         self: &Rc<Self>,
         work: impl FnOnce(&Arc<senvakara_app::App>) -> Result<(), CoreError> + Send + 'static,
     ) {

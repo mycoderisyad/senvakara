@@ -7,6 +7,7 @@ import { Theme } from "../../theme.slint";
 import { Button, CheckBox, GroupTitle, Hint, Notice, Segmented, Select, StatusMark, TextField } from "../../components/widgets.slint";
 import { Monitoring, MonAlert, MonRule } from "model.slint";
 import { AlertSettings } from "alert-settings.slint";
+import { SubjectMute } from "alert-subjects.slint";
 
 // The severity and the state of an entry or a rule, each a word; the shape goes with the state.
 component MarkColumn inherits VerticalLayout {
@@ -190,6 +191,11 @@ component AlertCard inherits Rectangle {
             if root.item.jump != "": Hint {
                 text: root.item.jump;
                 ink: Theme.text-faint;
+            }
+
+            if Monitoring.alert-subjects.length > 0: SubjectMute {
+                entry: root.item.id;
+                title: root.item.title;
             }
 
             VerticalLayout {

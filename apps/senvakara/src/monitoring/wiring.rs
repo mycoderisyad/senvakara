@@ -151,6 +151,10 @@ impl App {
             .monitoring_alert_mute(&id, Some(choice)));
         wire!(on_alert_unmute, |app, id| app
             .monitoring_alert_mute(&id, None));
+        wire!(on_alert_subject_mute, |app, id, subject, choice| app
+            .monitoring_alert_subject_mute(&id, subject, Some(choice)));
+        wire!(on_alert_subject_unmute, |app, id, subject| app
+            .monitoring_alert_subject_mute(&id, subject, None));
         wire!(on_alert_jump, |app, id| app.monitoring_alert_jump(&id));
         wire!(on_rule_toggle, |app, id| app.monitoring_rule_toggle(&id));
         wire!(on_rule_enable, |app, id, on| app
