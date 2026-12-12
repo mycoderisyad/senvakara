@@ -188,6 +188,33 @@ The SQL is a **starting model**, not a migration to execute blindly. Validate ti
   - Covered by `the_hub_keeps_its_address_settings_and_links_until_another_host_is_chosen`, `links_go_with_the_component_and_the_hub_with_its_host` and `bad_input_is_refused_before_anything_is_written` (`hub/tests.rs`).
 - `recipes.steps_json` holds at most 20 steps of the allowlisted kinds `install_apk`, `uninstall_package`, `launch_app`, `wait`, `device_shell`, `screenshot`, `flutter_deploy`; `permissions_json` is `{install, shell}`. Parameters are validated by the app before saving and again (with permissions) before every run. Deleting a recipe keeps its runs.
 
+### Hub store (`hub.db`, plan phase 13)
+
+The hub roles of the Linux agent keep their data in a SQLite file of their own, `hub.db`, beside the agent's `metrics.db`, so the metrics store and its migrations stay as they are (`apps/senvakara-agent/src/hub/store.rs`). It is not a desktop database: the desktop reaches it only through the agent's `hub.*` methods (API.md sections 12 and 13). Its migrations are `apps/senvakara-agent/migrations/hub/0001` to `0004`; `PRAGMA user_version` holds how many have been applied. Times are Unix milliseconds. The tables below are written from the SQL files; the retention periods are those the migrations state.
+
+- **`0001_uptime` (schema 1, MON-IMPL-42 to 44).**
+  - `meta(key PK, value INTEGER)`: the version of the check set (`checks_version`) and the end of the last hour rolled up (`rolled_up_to_ms`).
+  - `checks(id PK, spec, token_sha256 UNIQUE NULL, tracker, heartbeat NULL, days_left NULL)`: the checks the desktop pushed. `spec` is the check as JSON without a heartbeat token; the token is kept only as its SHA-256. `tracker` and `heartbeat` are the state of the status window and of a heartbeat as JSON; `days_left` is the latest reading of a certificate check.
+  - `results(check_id → checks ON DELETE CASCADE, at_ms, outcome, response_ms NULL, reason NULL, PK on check_id and at_ms)`: every result, kept 31 days. `outcome` is 0 up, 1 down, 2 not run; `reason` is set for down and not run.
+  - `results_hourly(check_id → checks ON DELETE CASCADE, hour_ms, up, down, not_run, rt_min, rt_max, rt_sum, rt_count, up_ms, down_ms, no_data_ms, maintenance_ms, PK on check_id and hour_ms)`: one row per check and hour, kept 400 days, so an availability over a long range is a sum of whole hours.
+  - `incidents(id AUTOINCREMENT, check_id → checks ON DELETE CASCADE, started_ms, ended_ms NULL, cause, failed_checks)` with index `incidents_by_check`: kept 400 days after they closed.
+  - `maintenance(id PK, check_id → checks ON DELETE CASCADE NULL, spec, label)`: a window as JSON; a null `check_id` mutes every check.
+- **`0002_errors` (schema 2, MON-IMPL-46 to 48).**
+  - `projects(id AUTOINCREMENT, name, created_ms)`: the ids that DSNs and envelope paths use.
+  - `project_keys(public_key PK, project_id → projects ON DELETE CASCADE, created_ms)`: 32 lowercase hex digits, at most 10 per project. A DSN key is public by design.
+  - `issues(id AUTOINCREMENT, project_id → projects ON DELETE CASCADE, hash, state, count, last_seen_ms, issue, first_event_id NULL, regressed_ms NULL, regressed_count NULL, UNIQUE(project_id, hash))` with indexes by last seen and by count: one row per grouping hash and project; `issue` is the grouped issue as JSON, and `state`, `count` and `last_seen_ms` repeat it for filtering and sorting. The two `regressed_*` columns are set when a resolved issue happened again. Issue rows count toward the project's quota (MON-IMPL-51): over it, resolved and ignored issues go before first events and open issues; the size cap of `hub.db` removes resolved and ignored issues only.
+  - `events(id AUTOINCREMENT, issue_id → issues ON DELETE CASCADE, project_id, event_id, received_ms, level, release NULL, environment NULL, size, trimmed, body)` with indexes by issue and by project: the stored, scrubbed events, the newest 30 of each issue plus its first, within the project's quota and at most 90 days (the first stays). `body` is the event as JSON, at most 256 KiB; `trimmed` lists the optional parts removed to fit.
+  - `event_minutes(project_id → projects ON DELETE CASCADE, minute_ms, count, PK on both)`: events received per project and minute, kept an hour, for the `errors.events_5m` signal.
+- **`0003_sourcemaps` (schema 3, MON-IMPL-50).**
+  - `upload_tokens(project_id PK → projects ON DELETE CASCADE, digest, created_ms)`: only the SHA-256 of a project's upload token, never the token.
+  - `upload_chunks(project_id → projects ON DELETE CASCADE, checksum, received_ms, size, bytes, PK on project_id and checksum)`: chunks of a bundle not yet assembled, by SHA-1; removed once assembled and after an hour.
+  - `bundles(id AUTOINCREMENT, project_id → projects ON DELETE CASCADE, checksum, release NULL, dist NULL, state, detail NULL, created_ms, UNIQUE(project_id, checksum))`: assembled bundles; `state` is `ok` or `error`, which is what the assemble endpoint answers when asked again. An error row has no maps and goes after a day.
+  - `source_maps(id AUTOINCREMENT, bundle_id → bundles ON DELETE CASCADE, project_id, debug_id NULL, release NULL, dist NULL, url, size, created_ms, body BLOB)` with indexes by debug id and by bundle: maps as uploaded, at most 32 MiB each; past `sourcemaps_cap_mb` for all maps together the oldest release goes first.
+  - `source_map_files(map_id → source_maps ON DELETE CASCADE, project_id, release, dist, url, PK on project_id, release, dist, url and map_id)` with an index by map: the minified files each map is for, for the lookup by release.
+- **`0004_paused` (schema 4).** `ALTER TABLE checks ADD COLUMN paused INTEGER NOT NULL DEFAULT 0`: a check the user paused is neither run nor judged and reports no signal; its state and history stay. This column is the only place the flag is kept; the spec JSON is stored without it.
+- **Secrets.** No credential is stored: heartbeat and upload tokens are kept as SHA-256 only, DSN keys are public, and the hub's write secret is the agent's per-host secret (its hash lives with the agent).
+- **Tests.** Not run on a Linux host. Tests that touch this store are in `apps/senvakara-agent/src/hub/errors/tests.rs` and `hub/sourcemaps/tests`; they ran on the development PC.
+
 ## 3. Runtime vs persisted state
 
 Runtime live connections, ADB transport handles and stream sockets remain in Rust memory. Database retains preferred routes, host definitions, non-secret UI state and last-observed metadata. Never treat last-seen as current online proof.

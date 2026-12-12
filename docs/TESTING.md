@@ -329,7 +329,66 @@ Nothing below has been shown to work.
 - **Live providers.** No request was sent to Vercel, Cloudflare or Supabase, and none to GitHub for the security alerts; no real token was used.
 - **A real agent.** The desktop's client, the rule hand-over, the catch-up and the history were tested with fakes only; the install workflow was validated, not run. Migrations 0015 and 0016 were not tried on an existing user database.
 - **A real SDK and a real bundler.** No error was sent from an application to the built hub; no source map was uploaded from a production Next.js build.
-- **Tray and toasts** (MON-IMPL-31, 33), including the owner's manual clicks left open by MON-SPIKE-04.
+- **Tray and toasts** (MON-IMPL-31, 33), including the owner's manual clicks left open by MON-SPIKE-04. The steps are in section 11.6; none was performed.
+- **MON-IMPL-51 ran on Windows only.** To do on a Linux host: the *(Linux)* tests of `follow/file.rs`, the systemd units (sandbox, `TasksMax`, gate socket 0600), and the `monitoring.agent` and `monitoring.hub` remove order against Caddy and nginx.
 - **Hosts.** Debian, the RHEL family other than the Fedora captures, Alpine or BusyBox, cgroup v1, Podman; Caddy sites and `dnf` output on a real host; a real `access.log.1`; a container restart while it is followed; a new listener or key between two reads; certificate expiry against a real endpoint.
 - **Soak runs.** Background polling over hours, and the day-long agent run of MON-SPIKE-07 and MON-IMPL-41, are deferred to the end of the round.
-- **The distribution matrix** (MON-IMPL-53), the security review (MON-IMPL-51), and the uptime, errors and agent setup screens (MON-IMPL-40, 45, 49), which are not built.
+- **The distribution matrix** (MON-IMPL-53), the security review (MON-IMPL-51), and the Hub page, the Uptime and Errors tabs and the agent set-up screen (MON-IMPL-40, 45, 49), which are built but were never rendered; the steps are in section 11.6. The security review (MON-IMPL-51) is done (SECURITY.md section 11); what it could not run is the item above.
+
+### 11.6 Manual steps (none performed yet)
+
+None of the steps below has been performed. Tray icon and toasts are the user's own desktop, so a person clicks them; do not drive them with keystrokes sent to the foreground window. Use a scratch data folder (`SENVAKARA_DATA_DIR`, section 10.5) so the owner's app is not touched; the second-launch pipe is named after that folder. The other screens can be driven through the Slint debug server (section 10.5). Hosts and addresses below are examples (`hub.example`, `app.example`, 192.0.2.0/24); use a test host with the agent set up.
+
+**Tray (MON-IMPL-31)** *(Windows)*
+
+1. Start the app. Open Monitoring, an app, the Alerts tab, "Notifications". "Keep running in the tray when the window is closed" is off. Expect no tray icon. Close the window: the process ends.
+2. Start again and tick the setting. Expect a tray icon whose tooltip is "Senvakara" or "Senvakara: N open alerts". Close the window: it hides, the icon and the process stay.
+3. Left-click the icon: the window shows in front. Right-click: the menu has "Open Senvakara" and "Quit"; Open does the same as the click.
+4. With a terminal or SSH session open in a tab, hide the window and bring it back: the session is still open.
+5. With the window hidden, start the app a second time on the same data folder: the first window comes to the front and the second process ends within about a second.
+6. Choose Quit in the tray menu: the process and every child it started (SSH sessions, a remote desktop helper) are gone, and the icon is gone.
+7. Untick the setting while the window is open: the icon goes; closing ends the app again.
+
+**Background reading (MON-IMPL-32)**
+
+1. Under "Background reading" tick one app, leave another off, set "Read every" to `30s`. Hide the window.
+2. Expect only the ticked app's hosts to be read, no sooner than every 30 s, and no password, passphrase or host-key prompt. A host that needs one is listed under "Hosts left out" and is not tried again until the next start. Show the window: the background mode stops.
+
+**Notifications (MON-IMPL-33)**
+
+1. Lower the threshold of a rule of a test app so that it fires. Expect one toast with the app, rule and component. The same alert does not toast again until its repeat interval has passed.
+2. Tick "Show only the app in a notification". Fire another alert: the toast says "1 alert in <app>" and names neither the rule nor the component.
+3. Click a toast: the window comes to the front at what the alert is about (the same place as "Jump to the cause"). Click a summary toast: All apps opens.
+4. Quit, let a rule fire while the app is closed if an agent is set up (or fire one, then restart), and start the app: one summary toast lists what is open.
+5. Fire the same alert twice within 10 s: one toast. Click a toast after Senvakara has ended: nothing opens (the activator is not built; the alert is in the inbox).
+6. Check that the toast is shown under the name Senvakara; its identity is written per user under `HKCU\Software\Classes\AppUserModelId\dev.senvakara.desktop`.
+
+**Agent set-up and history (MON-IMPL-40)**
+
+1. Hosts page, a host without an agent: "Set up monitoring" opens the options dialog. Continue: the sudo prompt appears; a wrong password gives the failing step's message and does not reopen the prompt. A right one shows the run's progress and ends with the agent healthy.
+2. Update, "Check again", "Remove agent" (confirm; the data stays on the host) and "Forget agent" each do what their label says.
+3. Metrics tab of a component on that host: the 6 h to 30 d ranges can be picked after the agent has history, and without an agent they are locked with a reason. No moment is drawn twice where history meets the live window.
+
+**Hub page (MON-IMPL-47)**
+
+1. Hub, "Hub host": pick a host with an agent. "Set up hub": choose uptime checks, error intake, "Publish the intake through" (none, Caddy, nginx, Cloudflare Tunnel), a domain such as `hub.example`, the port and the caps. The sudo prompt and the run progress behave as on the agent card. Afterwards the state sentence says the hub is healthy.
+2. "Save address" keeps the public address; DSNs and heartbeat URLs use it. "Check the hub again" re-reads the state. "Remove hub" (confirm) takes the proxy site down before the intake port is freed; "Forget hub" only forgets the choice.
+3. From outside the host only the intake path answers (MON-IMPL-47's pass line).
+
+**Uptime (MON-IMPL-45)**
+
+1. "Add endpoint" with `https://app.example`; then "Add check" of each kind (HTTP, TCP, DNS, certificate, heartbeat). A bad value is refused with a sentence.
+2. Open a check: the history bar, response times, availability and incidents show for each time range. Compare the availability with a hand count of the stored results (the pass line of MON-IMPL-45).
+3. Stop the endpoint: after the configured failures an incident opens and an alert reaches the inbox; start it again and the incident closes.
+4. Add a maintenance window (once and weekly) and remove it; a paused check is not listed as a window and does not open an incident.
+5. A heartbeat check shows its token and ping URL once in a dialog with a copy button per line; "Done" closes it; opening the check again does not show the token. "New token" makes a new one.
+6. All apps has an Uptime column that matches the tab.
+
+**Errors (MON-IMPL-49, 50)**
+
+1. "Create project", then Keys and DSNs: "Copy DSN", "Add key", "Revoke". Pick each framework: the snippet is shown and "Copy snippet" copies it.
+2. Send the same error twice from a real Sentry SDK: one issue with count 2; a different error is a second issue. Resolve, Ignore, Reopen and Close change the state; a resolved issue that recurs reopens and alerts.
+3. Open an issue: events, stack trace (raw when no map exists), breadcrumbs, tags and request. Send an event whose message holds markup and a URL: it is drawn as plain text, not a link.
+4. "New upload token" shows it once; upload a production bundle's source maps with the bundler plugin; the release appears under Source maps and a new event shows original files and lines. "Delete maps" removes them and the event shows raw frames again.
+5. An alert about an issue: its jump opens the Errors tab at that issue.
+6. For every screen above: Tab reaches each control in order, the focus is visible, a screen reader reads the accessible labels, and the layout holds at the minimum window width.
