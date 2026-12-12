@@ -4,8 +4,11 @@
 //! alert that fired while the desktop was closed shows once and only once.
 //!
 //! Decisions:
-//! - Only `alert.*` events are read; `collector.*` and `hub.*` events are
-//!   skipped (their screens read them on their own).
+//! - `alert.*` events go into the inbox; `hub.*` events (incidents and
+//!   issues of a hub, `docs/API.md` §13.5) go to the alert engine through
+//!   [`crate::monitoring::hub::fold_events`], from the same cursor;
+//!   `collector.*` events are skipped (their screens read them on their
+//!   own).
 //! - The cursor is saved after each page is folded: a crash re-reads at
 //!   most one page, never skips one.
 //! - At most [`MAX_PAGES`] pages per sync; the rest waits for the next.
@@ -74,6 +77,21 @@ pub(crate) async fn catch_up(
             let (app, host) = (app.clone(), host_id.to_string());
             folded += tokio::task::spawn_blocking(move || {
                 alerts::fold_agent(&app, &host, transitions, catch_up)
+            })
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.message)?;
+        }
+        let hub_events: Vec<Event> = page
+            .events
+            .iter()
+            .filter(|e| e.kind.starts_with("hub."))
+            .cloned()
+            .collect();
+        if !hub_events.is_empty() {
+            let (app, host) = (app.clone(), host_id.to_string());
+            folded += tokio::task::spawn_blocking(move || {
+                crate::monitoring::hub::fold_events(&app, &host, &hub_events, catch_up)
             })
             .await
             .map_err(|e| e.to_string())?

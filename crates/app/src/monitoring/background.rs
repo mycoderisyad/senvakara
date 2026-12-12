@@ -258,6 +258,7 @@ fn runner(app: &Arc<App>) -> &Arc<Runner> {
             if let Some(app) = weak.upgrade() {
                 let only: HashSet<String> = apps.into_iter().collect();
                 super::alerts::poll_providers(&app, Some(&only));
+                super::hub::sync_soon(&app);
             }
         });
         Runner::new(

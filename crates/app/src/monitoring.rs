@@ -20,6 +20,7 @@ mod api;
 mod background;
 mod collect;
 mod connections;
+mod hub;
 mod live;
 mod logs;
 mod providers;
@@ -48,6 +49,12 @@ pub use background::{BackgroundView, MarkedHost};
 pub use connections::{
     CheckOutcome, ConnectionState, ConnectionView, ProviderKind, ProviderPermissions,
 };
+pub use hub::{
+    CheckDraft, CheckSaved, CheckStatusView, CheckView, ChecksView, EndpointState, EventView,
+    HeartbeatToken, HubOptions, HubState, HubStatus, IssueDetailView, IssueFilter, IssuePage,
+    ProjectCreated, ProjectView, Publish, QuotaView, ResultsView, UploadTokenView, MAX_CHECK_HOURS,
+    MAX_CHECK_RESULTS, MAX_ISSUE_PAGE,
+};
 pub use logs::{
     Cut, HistogramView, LogRunId, LogScope, LogSearch, LogSourceView, LogTail, NamedFile,
     NotReadable, QueryProblem, Resume, ResumeFrom, SearchEvent, SourceOutcome, SourceSpec,
@@ -68,8 +75,15 @@ pub use senvakara_monitor_core::access::{
     AccessReport, AgentClasses, ResponseTimes, SeriesPoint, StatusClasses, TopList, TopRow,
 };
 pub use senvakara_monitor_core::cgroup::CgroupVersion;
+pub use senvakara_monitor_core::envelope as error_event;
+pub use senvakara_monitor_core::grouping::{Issue, IssueState};
 pub use senvakara_monitor_core::logline::{
     Labels, Level, LogLine, Position, SourceKind, Timestamp,
+};
+pub use senvakara_monitor_core::protocol::{
+    AvailabilityAnswer, BodyMatch, CheckSpec, EventSummary, HourRow, HttpMethod, HttpTarget,
+    IncidentRow, IncidentsPage, IssueAction, IssueRow, IssueSort, MaintenanceEntry, ReleaseMaps,
+    ResultsTier, SourceMapRow, SourceMapsList, Target,
 };
 pub use senvakara_monitor_core::rules::{Condition, Rule, Severity, TransitionKind, Value};
 pub use senvakara_monitor_core::scan::{Proposal, Unseen};
@@ -78,6 +92,10 @@ pub use senvakara_monitor_core::security::{
     SecurityEvent, SecurityPart, SudoDetail, UpdateTool,
 };
 pub use senvakara_monitor_core::security::{CertExpiry, CertState};
+pub use senvakara_monitor_core::uptime::{
+    Availability, CheckResult, MaintenanceWindow, Outcome as CheckResultOutcome, Status,
+    StatusWindow,
+};
 pub use senvakara_storage::{AppRecord, ComponentRecord, NamedFileRecord};
 pub use views::{
     AppRef, AppSummary, ComponentPick, ComponentUse, HostSummary, LiveEvent, ProposalView,
@@ -105,6 +123,8 @@ pub struct Service {
     background: background::State,
     /// The host agents (MON-IMPL-40).
     agent: agent::State,
+    /// The hub's client side (MON-IMPL-45, 49, 50).
+    hub: hub::State,
 }
 
 impl Service {

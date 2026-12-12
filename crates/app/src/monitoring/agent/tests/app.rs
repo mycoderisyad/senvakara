@@ -27,9 +27,9 @@ use crate::wfrun::tests::app_in;
 use crate::App;
 
 /// Dials the fake agent, or finds what it is told to.
-struct Dialler {
+pub(crate) struct Dialler {
     fake: Arc<Fake>,
-    finding: Mutex<Option<Finding>>,
+    pub(crate) finding: Mutex<Option<Finding>>,
     dials: Mutex<u32>,
 }
 
@@ -48,17 +48,17 @@ impl Dialer for Dialler {
     }
 }
 
-pub(super) struct World {
-    pub(super) app: Arc<App>,
-    pub(super) host: String,
+pub(crate) struct World {
+    pub(crate) app: Arc<App>,
+    pub(crate) host: String,
     unit: String,
-    pub(super) fake: Arc<Fake>,
-    vault: Arc<FakeVault>,
-    dialler: Arc<Dialler>,
+    pub(crate) fake: Arc<Fake>,
+    pub(crate) vault: Arc<FakeVault>,
+    pub(crate) dialler: Arc<Dialler>,
 }
 
 /// An app with nginx on one host, a saved write secret the fake accepts.
-pub(super) fn world() -> World {
+pub(crate) fn world() -> World {
     let app = app_in(&temp_dir());
     let host = host(&app);
     let shop = app.monitoring_add_app("Shop".into()).unwrap().id;

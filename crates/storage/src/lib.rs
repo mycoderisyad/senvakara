@@ -14,6 +14,7 @@ mod github;
 mod graphs;
 mod history;
 mod hosts;
+mod hub;
 mod keychain;
 mod named_files;
 mod outputs;
@@ -47,6 +48,9 @@ pub use hosts::{
     SshEndpoint, VpnEndpoint, MAX_GROUP_LEN, MAX_SNIPPET_LEN, MAX_TAGS, MAX_TAG_LEN,
     MAX_VPN_ENDPOINTS,
 };
+pub use hub::{
+    is_check_id, HubCheckLink, HubRecord, MAX_CHECK_ID_LEN, MAX_HUB_OPTIONS_LEN, MAX_HUB_URL_LEN,
+};
 pub use keychain::{KeyKind, KeyRecord, KeyUpsert, MAX_KEY_LABEL_LEN};
 pub use named_files::{NamedFileRecord, MAX_NAMED_FILES, MAX_NAMED_PATH_LEN, NAMED_FILE_KINDS};
 pub use outputs::{StepOutput, MAX_OUTPUT_KEY_LEN, MAX_OUTPUT_VALUE_LEN};
@@ -76,6 +80,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0014_alert_inbox.sql"),
     include_str!("../migrations/0015_monitor_agents.sql"),
     include_str!("../migrations/0016_monitor_named_files.sql"),
+    include_str!("../migrations/0017_monitor_hub.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]

@@ -29,14 +29,15 @@ mod sync;
 mod transport;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use history::{HistoryPoint, HistoryScope, HistorySeries, HistoryView};
 pub use setup::{AgentOptions, AgentRun};
 pub use status::{AgentState, AgentStatus};
 
+pub(crate) use client::{AgentClient, AgentError, CALL_TIMEOUT};
 pub(crate) use rules::{forward, Forward};
-pub(crate) use sync::sync_soon;
+pub(crate) use sync::{sync_host, sync_soon};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -49,7 +50,6 @@ use super::connections::now_ms;
 use super::connections::vault::Vault;
 use crate::agentbin;
 use crate::App;
-use client::{AgentClient, CALL_TIMEOUT};
 use secret::AgentVault;
 use status::{absent, answering, refused};
 use transport::{Dialer, Route, SshDialer};
@@ -283,6 +283,21 @@ pub(crate) fn delegated(app: &App) -> HashSet<String> {
         .filter(|e| e.client.as_ref().is_some_and(|c| c.ended().is_none()))
         .flat_map(|e| e.delegated.keys().cloned())
         .collect()
+}
+
+/// The write secret of `host_id`'s agent as a write request carries it.
+/// Fails with a sentence when none is saved.
+pub(crate) fn write_auth(
+    app: &App,
+    host_id: &str,
+) -> crate::state::CmdResult<senvakara_monitor_core::protocol::WriteAuth> {
+    match with_vault(app, |vault| secret::saved(vault, host_id))? {
+        Some(secret) => Ok(secret.auth()),
+        None => Err(senvakara_core::CoreError::new(
+            senvakara_core::ErrorCode::Unauthorized,
+            "No write secret of this host is saved: set the agent up again on it",
+        )),
+    }
 }
 
 /// Drops what is known of `host_id`'s agent (after a remove).
