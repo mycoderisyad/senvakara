@@ -6,9 +6,11 @@
 //! deletes what is stored here. Map URLs and release names come from the
 //! uploading build: plain text, never markup, never a path.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::WriteAuth;
+use crate::protocol::{Redacted, WriteAuth};
 
 /// Most maps one `hub.sourcemaps.list` names.
 pub const MAX_MAPS_PER_LIST: usize = 500;
@@ -24,11 +26,21 @@ pub struct UploadTokenNew {
 /// Answer to `hub.sourcemaps.token`. The token is shown once: the hub
 /// keeps only its SHA-256. The build sets it as the plugin's `authToken`,
 /// the hub's public address as its `url`, and any organization and
-/// project names: the token alone decides the project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// project names: the token alone decides the project. Its `Debug` never
+/// prints the token.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadToken {
     pub project_id: i64,
     pub upload_token: String,
+}
+
+impl fmt::Debug for UploadToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UploadToken")
+            .field("project_id", &self.project_id)
+            .field("upload_token", &Redacted)
+            .finish()
+    }
 }
 
 /// Params of `hub.sourcemaps.list`.

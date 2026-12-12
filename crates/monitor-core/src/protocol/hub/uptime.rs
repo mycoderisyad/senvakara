@@ -5,12 +5,13 @@
 //! version ([`ChecksPut`]); the hub runs them and answers status, results,
 //! incidents and uptime percentages. Times are Unix milliseconds.
 
+use std::fmt;
 use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::protocol::WriteAuth;
+use crate::protocol::{Redacted, WriteAuth};
 use crate::uptime::{Availability, CheckResult, MaintenanceWindow, Status, StatusWindow};
 
 /// Most checks one hub runs.
@@ -52,8 +53,8 @@ fn default_timeout() -> u32 {
     10
 }
 
-/// What a check looks at.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// What a check looks at. Its `Debug` never prints a heartbeat's token.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Target {
     /// An HTTP or HTTPS address.
@@ -111,6 +112,45 @@ impl Target {
             Target::Certificate { .. } => "certificate",
             Target::Ping { .. } => "ping",
             Target::Heartbeat { .. } => "heartbeat",
+        }
+    }
+}
+
+impl fmt::Debug for Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Target::Http(http) => f.debug_tuple("Http").field(http).finish(),
+            Target::Tcp { host, port } => f
+                .debug_struct("Tcp")
+                .field("host", host)
+                .field("port", port)
+                .finish(),
+            Target::Dns { name, expect } => f
+                .debug_struct("Dns")
+                .field("name", name)
+                .field("expect", expect)
+                .finish(),
+            Target::Certificate {
+                host,
+                port,
+                warn_days,
+            } => f
+                .debug_struct("Certificate")
+                .field("host", host)
+                .field("port", port)
+                .field("warn_days", warn_days)
+                .finish(),
+            Target::Ping { host } => f.debug_struct("Ping").field("host", host).finish(),
+            Target::Heartbeat {
+                token,
+                period_secs,
+                grace_secs,
+            } => f
+                .debug_struct("Heartbeat")
+                .field("token", &token.as_ref().map(|_| Redacted))
+                .field("period_secs", period_secs)
+                .field("grace_secs", grace_secs)
+                .finish(),
         }
     }
 }

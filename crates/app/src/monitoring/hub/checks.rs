@@ -457,6 +457,9 @@ mod tests {
             target: spec.target.clone(),
             component_id: None,
         };
+        // A draft or spec that still holds the token prints without it.
+        assert!(!format!("{draft:?}").contains(&token));
+        assert!(!format!("{spec:?}").contains(&token));
         let Target::Heartbeat { token, .. } = spec_of("c2", &draft).target else {
             panic!("not a heartbeat");
         };

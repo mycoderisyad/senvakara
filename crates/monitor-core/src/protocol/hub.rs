@@ -285,6 +285,63 @@ mod tests {
     }
 
     #[test]
+    fn debug_output_of_every_type_with_a_token_or_secret_hides_it() {
+        const TOKEN: &str = "hb_token_0123456789abcdef0123456789abcdef";
+        const UPLOAD: &str = "svk_upload_feedfacefeedfacefeedfacefeedface";
+        let auth = WriteAuth {
+            secret: SECRET.into(),
+        };
+        let check: CheckSpec = serde_json::from_value(json!({
+            "id": "backup",
+            "target": {"type": "heartbeat", "token": TOKEN, "period_secs": 3600}
+        }))
+        .unwrap();
+        let put = ChecksPut {
+            auth: auth.clone(),
+            version: 1,
+            checks: vec![check.clone()],
+        };
+        let token = UploadToken {
+            project_id: 2,
+            upload_token: UPLOAD.into(),
+        };
+        let printed = [
+            format!("{:?}", check.target),
+            format!("{check:?}"),
+            format!("{put:?}"),
+            format!(
+                "{:?}",
+                ChecksList {
+                    version: 1,
+                    checks: vec![check],
+                }
+            ),
+            format!("{:?}", Request::Hub(HubRequest::ChecksPut(put))),
+            format!("{token:?}"),
+            format!(
+                "{:?}",
+                HubRequest::SourceMapsToken(UploadTokenNew {
+                    auth,
+                    project_id: 2,
+                })
+            ),
+        ];
+        for text in printed {
+            for secret in [TOKEN, UPLOAD, SECRET] {
+                assert!(!text.contains(secret), "{text}");
+            }
+        }
+        let shown = format!("{token:?}");
+        assert!(shown.contains("<redacted>") && shown.contains("project_id: 2"));
+        let empty = Target::Heartbeat {
+            token: None,
+            period_secs: 60,
+            grace_secs: 0,
+        };
+        assert!(format!("{empty:?}").contains("token: None"));
+    }
+
+    #[test]
     fn unknown_hub_methods_and_bad_params_are_named() {
         let error = Request::from_json(br#"{"method":"hub.nothing"}"#).unwrap_err();
         assert_eq!(error, RequestError::UnknownMethod("hub.nothing".into()));
