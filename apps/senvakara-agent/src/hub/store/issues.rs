@@ -159,7 +159,7 @@ impl HubStore {
              ON CONFLICT (project_id, minute_ms) DO UPDATE SET count = count + 1",
             params![new.project_id, minute],
         )?;
-        self.keep_quota(new.project_id, quota)?;
+        self.keep_quota(new.project_id, issue_id, quota)?;
         tx.commit()?;
         let row = IssueRow {
             id: issue_id,
@@ -182,7 +182,8 @@ impl HubStore {
         Ok(())
     }
 
-    /// Bytes the project's stored events take, as its quota counts them.
+    /// Bytes the project's stored events take; its quota also counts its
+    /// issue rows ([`Self::issue_bytes`]).
     pub(crate) fn event_bytes(&self, project_id: i64) -> Result<u64> {
         let used: i64 = self.conn.query_row(
             "SELECT COALESCE(SUM(size), 0) FROM events WHERE project_id = ?1",
@@ -192,20 +193,55 @@ impl HubStore {
         Ok(u64::try_from(used).unwrap_or(0))
     }
 
-    /// Deletes the project's oldest events while it holds more than
-    /// `quota` bytes: events other than first events, then first events.
-    fn keep_quota(&self, project_id: i64, quota: u64) -> Result<()> {
+    /// Bytes the project's issue rows take. `octet_length` reads only the
+    /// record headers, not the JSON itself.
+    fn issue_bytes(&self, project_id: i64) -> Result<u64> {
+        let used: i64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(octet_length(issue)), 0) FROM issues WHERE project_id = ?1",
+            [project_id],
+            |row| row.get(0),
+        )?;
+        Ok(u64::try_from(used).unwrap_or(0))
+    }
+
+    /// Deletes from the project while its events and issue rows take more
+    /// than `quota` bytes, oldest first: events other than first events,
+    /// then resolved and ignored issues with their events, then first
+    /// events, then open issues. Never the issue `keep`, which the event
+    /// being stored belongs to.
+    fn keep_quota(&self, project_id: i64, keep: i64, quota: u64) -> Result<()> {
         for _ in 0..MAX_QUOTA_ROUNDS {
-            if self.event_bytes(project_id)? <= quota {
+            if self.event_bytes(project_id)? + self.issue_bytes(project_id)? <= quota {
                 return Ok(());
             }
             if self.drop_oldest_events(Some(project_id), false)? == 0
+                && self.drop_oldest_issues(Some(project_id), Some(keep), false)? == 0
                 && self.drop_oldest_events(Some(project_id), true)? == 0
+                && self.drop_oldest_issues(Some(project_id), Some(keep), true)? == 0
             {
                 return Ok(());
             }
         }
         Ok(())
+    }
+
+    /// Deletes the [`PRUNE_BATCH`] issues of `project_id` (or of every
+    /// project) seen least recently, with their events: resolved and
+    /// ignored ones only unless `open` is set, and never `keep`.
+    pub(crate) fn drop_oldest_issues(
+        &self,
+        project_id: Option<i64>,
+        keep: Option<i64>,
+        open: bool,
+    ) -> Result<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM issues WHERE id IN (
+                 SELECT id FROM issues
+                 WHERE (?1 IS NULL OR project_id = ?1) AND id <> COALESCE(?2, -1)
+                   AND (?3 OR state <> 'unresolved')
+                 ORDER BY last_seen_ms, id LIMIT ?4)",
+            params![project_id, keep, open, PRUNE_BATCH],
+        )?)
     }
 
     /// Deletes the oldest [`PRUNE_BATCH`] events of `project_id` (or of

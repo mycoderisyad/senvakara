@@ -264,8 +264,21 @@ fn an_issue_keeps_its_newest_thirty_events_and_its_first() {
     assert_eq!(store.event_count().unwrap(), 31);
 }
 
+/// Bytes the issue rows of project 1 take.
+fn issue_bytes(test: &TestHub) -> i64 {
+    let store = test.hub.store.lock().unwrap();
+    store
+        .conn
+        .query_row(
+            "SELECT COALESCE(SUM(octet_length(issue)), 0) FROM issues WHERE project_id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
 #[test]
-fn a_project_over_its_quota_loses_its_oldest_events_but_no_issue() {
+fn a_project_over_its_quota_loses_its_oldest_events_before_any_issue() {
     let config = HubConfig {
         project_quota_bytes: 40 * 1024,
         ..HubConfig::default()
@@ -279,7 +292,7 @@ fn a_project_over_its_quota_loses_its_oldest_events_but_no_issue() {
         test.hub.ingest(event("x", tags));
     }
     let rows = issues(&test, None, IssueSort::LastSeen);
-    assert_eq!(rows.len(), 60, "issue rows are never pruned");
+    assert_eq!(rows.len(), 60, "dropping events was enough");
     let maps: SourceMapsList = reply(
         &test.hub,
         HubRequest::SourceMapsList(SourceMapsQuery {
@@ -292,9 +305,101 @@ fn a_project_over_its_quota_loses_its_oldest_events_but_no_issue() {
         .conn
         .query_row("SELECT SUM(size) FROM events", [], |row| row.get(0))
         .unwrap();
-    assert!(used <= 40 * 1024, "{used}");
     assert!(used > 0);
     assert_eq!(maps.event_bytes, Some(used as u64), "the list reports it");
+    drop(store);
+    let total = used + issue_bytes(&test);
+    assert!(total <= 40 * 1024, "{total}");
+}
+
+#[test]
+fn issue_rows_count_toward_the_quota_and_closed_ones_go_first() {
+    let config = HubConfig {
+        project_quota_bytes: 16 * 1024,
+        ..HubConfig::default()
+    };
+    let test = hub_with(Net::public(), config);
+    project(&test);
+    let raise = |name: String| {
+        let raised = json!({"exception": {"values": [{"type": name, "value": "x"}]}});
+        test.hub.ingest(event("x", raised));
+        test.clock.advance(1_000);
+    };
+    for n in 0..10 {
+        raise(format!("E{n}"));
+    }
+    for row in issues(&test, None, IssueSort::LastSeen).iter().take(5) {
+        set_state(&test, row.id, IssueAction::Resolve);
+    }
+    for n in 0..100 {
+        raise(format!("F{n}"));
+    }
+    let store = test.hub.store.lock().unwrap();
+    let events: i64 = store
+        .conn
+        .query_row("SELECT COALESCE(SUM(size), 0) FROM events", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    drop(store);
+    let total = events + issue_bytes(&test);
+    assert!(total <= 16 * 1024, "{total}");
+    let rows = issues(&test, None, IssueSort::LastSeen);
+    assert!(rows.len() > 10, "{}", rows.len());
+    assert!(
+        rows.iter()
+            .all(|row| row.issue.state == IssueState::Unresolved),
+        "the resolved issues went first, though newer"
+    );
+    let open: Vec<String> = (0..100)
+        .rev()
+        .map(|n| format!("F{n}: x"))
+        .chain((0..5).rev().map(|n| format!("E{n}: x")))
+        .collect();
+    assert_eq!(
+        titles(&rows),
+        open[..rows.len()],
+        "then the oldest open ones"
+    );
+}
+
+#[test]
+fn the_size_cap_drops_closed_issues_but_keeps_open_ones() {
+    let config = HubConfig {
+        store_cap_bytes: 1024 * 1024 + 512 * 1024,
+        ..HubConfig::default()
+    };
+    let test = hub_with(Net::public(), config);
+    project(&test);
+    for n in 0..100 {
+        let raised = json!({"exception": {"values": [{"type": format!("E{n}"), "value": "x"}]}});
+        test.hub.ingest(event("x", raised));
+        test.clock.advance(1_000);
+    }
+    let seen: Vec<String> = (0..MAX_RELEASES).map(|n| format!("{n:0>200}")).collect();
+    let store = test.hub.store.lock().unwrap();
+    store
+        .conn
+        .execute(
+            "UPDATE issues SET issue = json_set(issue, '$.releases', json(?1),
+                                                '$.environments', json(?1))",
+            [serde_json::to_string(&seen).unwrap()],
+        )
+        .unwrap();
+    store
+        .conn
+        .execute("UPDATE issues SET state = 'resolved' WHERE id <= 95", [])
+        .unwrap();
+    assert!(store.used_bytes().unwrap() > store.budget_bytes());
+    let pruned = store.prune(test.hub.now_ms()).unwrap();
+    assert!(store.used_bytes().unwrap() <= store.budget_bytes());
+    assert_eq!(pruned.issues, 95);
+    drop(store);
+    let rows = issues(&test, None, IssueSort::LastSeen);
+    assert_eq!(
+        titles(&rows),
+        ["E99: x", "E98: x", "E97: x", "E96: x", "E95: x"]
+    );
 }
 
 #[test]
