@@ -173,7 +173,7 @@ impl App {
             self.wf.open.borrow().is_some(),
             self.active.get() < 0,
             &ui.global::<crate::Nav>().get_section(),
-            crate::platform::is_minimized(ui.window()),
+            self.window_out_of_sight(),
         )
     }
 

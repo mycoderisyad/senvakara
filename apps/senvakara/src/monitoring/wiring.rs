@@ -164,5 +164,15 @@ impl App {
         wire!(on_rule_remove, |app, id| app.monitoring_rule_remove(&id));
         wire!(on_rule_reset, |app, id| app.monitoring_rule_reset(&id));
         wire!(on_rule_restore, |app, id| app.monitoring_rule_reset(&id));
+
+        // The settings of alerts: the tray, notifications and background reading.
+        wire!(on_alert_keep_toggled, |app, on| app
+            .monitoring_alert_keep(on));
+        wire!(on_alert_generic_toggled, |app, on| app
+            .monitoring_alert_generic(on));
+        wire!(on_alert_interval_save, |app, text| app
+            .monitoring_alert_interval_save(&text));
+        wire!(on_alert_app_background, |app, id, on| app
+            .monitoring_alert_app_background(&id, on));
     }
 }

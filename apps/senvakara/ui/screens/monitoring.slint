@@ -4,7 +4,7 @@
 
 import { Theme } from "../theme.slint";
 import { Notice, PageToolbar, ToolButton } from "../components/widgets.slint";
-import { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule } from "monitoring/model.slint";
+import { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost } from "monitoring/model.slint";
 import { AppList } from "monitoring/app-list.slint";
 import { AllAppsPage } from "monitoring/all-apps.slint";
 import { HostsPage } from "monitoring/hosts.slint";
@@ -14,7 +14,7 @@ import { ConnectionsPage, MonConnectionDialog } from "monitoring/connections.sli
 import { MonProviderDialog } from "monitoring/provider-add.slint";
 import { MonBuildLogDialog } from "monitoring/deploys.slint";
 
-export { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonNameDialog, MonScanDialog, MonConnectionDialog, MonProviderDialog, MonBuildLogDialog }
+export { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost, MonNameDialog, MonScanDialog, MonConnectionDialog, MonProviderDialog, MonBuildLogDialog }
 
 export component MonitoringPage inherits VerticalLayout {
     PageToolbar {

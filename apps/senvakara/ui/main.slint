@@ -20,8 +20,9 @@ import { SudoDialog } from "screens/workflows/sudo-dialog.slint";
 import { WfLive } from "screens/workflows/live-model.slint";
 import { WfLayers, WfLayer } from "screens/workflows/layers.slint";
 import { HomeScreen, Nav } from "screens/home.slint";
-import { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonNameDialog, MonScanDialog, MonConnectionDialog, MonProviderDialog, MonBuildLogDialog } from "screens/monitoring.slint";
+import { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost, MonNameDialog, MonScanDialog, MonConnectionDialog, MonProviderDialog, MonBuildLogDialog } from "screens/monitoring.slint";
 import { Confirm, ConfirmDialog } from "components/dialogs.slint";
+import { Tray } from "tray.slint";
 import { RdpDialog, RdpDialogHost } from "components/rdp-dialog.slint";
 import { DeviceTools } from "components/device-panel.slint";
 import { HostForm, NetPaths, KeyChoice } from "components/host-form.slint";
@@ -48,9 +49,11 @@ export { WfLayers, WfLayer }
 // compiled; the screens of the section import them where they place them.
 export { ChartView, ChartTick, ChartSeries, StatView, MonBar, MonBarList, StateBarView, StateSpan, TimeRangeView, RangeChoice }
 // the Monitoring section (MON-IMPL-15, MON-IMPL-21)
-export { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule }
+export { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost }
 // the questions of the embedded Remote Desktop client (ADR-041)
 export { RdpDialog }
+// the tray icon behind "Keep running in the tray" (MON-IMPL-31)
+export { Tray }
 
 export global Shell {
     in property <[TabInfo]> tabs;

@@ -7,6 +7,10 @@
 //! backend reports a transition; never on a timer. Opening the tab marks the app's entries as
 //! seen. Provider rules are checked on "Check now" only.
 //!
+//! The tab also holds the settings of alerts for every app (`settings`: the tray, the text of
+//! notifications, background reading) and is where a clicked desktop notification lands
+//! (`landing`).
+//!
 //! Threads: the backend calls the alert sink on its own threads; the sink only sets a flag
 //! and queues one refresh on the UI thread (`badges`).
 
@@ -14,7 +18,9 @@ mod actions;
 mod badges;
 mod entries;
 mod jump;
+mod landing;
 mod rules;
+mod settings;
 
 pub(super) use self::entries::Counts;
 
@@ -24,7 +30,9 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use senvakara_app::monitoring::{InboxEventView, InboxView, RemovedDefault, RuleView};
+use senvakara_app::monitoring::{
+    AlertSettings, InboxEventView, InboxView, RemovedDefault, RuleView,
+};
 use senvakara_app::CoreError;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -36,7 +44,36 @@ use super::tabs::Tab;
 use super::{now_ms, Page};
 
 use self::entries::{alert_row, event_row};
+use self::landing::Landing;
 use self::rules::{hold_text, removed_row, rule_row, threshold_text, MUTE_CHOICES};
+
+/// What the tab shows below its switch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum View {
+    #[default]
+    Inbox,
+    Rules,
+    /// The tray, the text of notifications and background reading, for every app.
+    Settings,
+}
+
+impl View {
+    fn of(id: &str) -> Self {
+        match id {
+            "rules" => Self::Rules,
+            "settings" => Self::Settings,
+            _ => Self::Inbox,
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Inbox => "inbox",
+            Self::Rules => "rules",
+            Self::Settings => "settings",
+        }
+    }
+}
 
 /// What one read of the tab brings.
 struct Loaded {
@@ -51,8 +88,7 @@ pub(super) struct Alerts {
     entered: RefCell<Option<String>>,
     /// Bumped by every read and when the tab is left: an answer to an older read is dropped.
     request: Cell<u64>,
-    /// The rules are shown, not the inbox.
-    on_rules: Cell<bool>,
+    view: Cell<View>,
     inbox: RefCell<Vec<InboxView>>,
     rules: RefCell<Vec<RuleView>>,
     removed: RefCell<Vec<RemovedDefault>>,
@@ -69,6 +105,18 @@ pub(super) struct Alerts {
     counts_request: Cell<u64>,
     /// Set by the alert sink: a refresh is already queued on the UI thread.
     signal: Arc<AtomicBool>,
+    /// The settings as last read; `None` until they were.
+    settings: RefCell<Option<AlertSettings>>,
+    settings_request: Cell<u64>,
+    /// Where a clicked notification leads, until the apps are known.
+    landing: RefCell<Option<Landing>>,
+}
+
+impl Alerts {
+    /// The section closed: a clicked notification that never found its app leads nowhere.
+    pub(super) fn forget_landing(&self) {
+        self.landing.borrow_mut().take();
+    }
 }
 
 fn load(backend: &senvakara_app::App, app_id: String) -> Result<Loaded, CoreError> {
@@ -143,7 +191,7 @@ impl App {
         alerts.removed.borrow_mut().clear();
         alerts.open_entry.borrow_mut().take();
         alerts.open_rule.borrow_mut().take();
-        alerts.on_rules.set(false);
+        alerts.view.set(View::Inbox);
         if let Some(ui) = self.ui.upgrade() {
             let view = ui.global::<Monitoring>();
             view.set_alerts(ModelRc::new(VecModel::<MonAlert>::default()));
@@ -162,19 +210,19 @@ impl App {
 
     fn monitoring_alerts_publish_view(&self) {
         if let Some(ui) = self.ui.upgrade() {
-            let id = if self.mon.alerts.on_rules.get() {
-                "rules"
-            } else {
-                "inbox"
-            };
-            ui.global::<Monitoring>().set_alert_view(id.into());
+            ui.global::<Monitoring>()
+                .set_alert_view(self.mon.alerts.view.get().id().into());
         }
     }
 
-    pub(super) fn monitoring_alerts_view_picked(&self, id: &str) {
-        self.mon.alerts.on_rules.set(id == "rules");
+    pub(super) fn monitoring_alerts_view_picked(self: &Rc<Self>, id: &str) {
+        let view = View::of(id);
+        self.mon.alerts.view.set(view);
         self.monitoring_alerts_publish_view();
         self.monitoring_alerts_say("");
+        if view == View::Settings {
+            self.monitoring_alert_settings_load();
+        }
     }
 
     /// Read the inbox and the rules of the open app again, off the UI thread.
@@ -400,6 +448,15 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_view_the_tab_does_not_know_is_the_inbox() {
+        for view in [View::Inbox, View::Rules, View::Settings] {
+            assert_eq!(View::of(view.id()), view);
+        }
+        assert_eq!(View::of(""), View::Inbox);
+        assert_eq!(View::of("quit"), View::Inbox);
+    }
 
     #[test]
     fn a_subject_is_named_by_its_component_or_host_and_else_by_its_id() {

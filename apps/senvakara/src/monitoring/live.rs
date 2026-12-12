@@ -170,7 +170,7 @@ impl App {
     }
 
     /// Start or stop reading to match what is on screen. Called whenever the section, the tab
-    /// in front or the window's minimised state changes.
+    /// in front or the window's minimised or hidden state changes.
     pub(crate) fn monitoring_sync(self: &Rc<Self>) {
         let shown = self.monitoring_in_front();
         if shown != self.mon.shown.get() {
@@ -180,13 +180,10 @@ impl App {
                 self.monitoring_closed();
             }
         }
-        let minimised = self
-            .ui
-            .upgrade()
-            .is_some_and(|ui| crate::platform::is_minimized(ui.window()));
-        let visible = shown && !minimised;
+        let visible = shown && !self.window_out_of_sight();
         if visible != self.mon.visible.replace(visible) {
-            // A minimised window pauses the reads; the live window is kept and shows the gap.
+            // A window that is minimised or hidden behind the tray icon pauses the reads; the
+            // live window is kept and shows the gap.
             let _ = self.backend.monitoring_set_visible(visible);
         }
         self.monitoring_clock_sync();
@@ -224,6 +221,7 @@ impl App {
         self.monitoring_security_leave();
         self.monitoring_deploys_leave();
         self.monitoring_alerts_leave();
+        self.mon.alerts.forget_landing();
         self.monitoring_dialog_close();
     }
 

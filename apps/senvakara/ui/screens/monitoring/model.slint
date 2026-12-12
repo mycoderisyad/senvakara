@@ -8,9 +8,9 @@ import { ChartView } from "../../components/monitoring/chart.slint";
 import { StatView } from "../../components/monitoring/stat.slint";
 import { TimeRangeView } from "../../components/monitoring/time-range.slint";
 import { MonConnection, MonDiscover, MonDeploy } from "provider-model.slint";
-import { MonAlert, MonAlertEvent, MonRule, MonRemovedRule } from "alert-model.slint";
+import { MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost } from "alert-model.slint";
 
-export { MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule }
+export { MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost }
 
 // One app in the list on the left.
 export struct MonApp {
@@ -432,7 +432,7 @@ export global Monitoring {
     in property <[MonLogLine]> build-log-lines;
 
     // The Alerts tab (MON-IMPL-29, MON-IMPL-30).
-    // "inbox" | "rules"
+    // "inbox" | "rules" | "settings"
     in property <string> alert-view: "inbox";
     callback alert-view-picked(id: string);
     // The provider rules are being checked ("Check now").
@@ -470,6 +470,25 @@ export global Monitoring {
     callback rule-reset(id: string);
     in property <[MonRemovedRule]> removed-rules;
     callback rule-restore(id: string);
+
+    // The settings of alerts, for every app (MON-IMPL-31 to MON-IMPL-33): the tray, the text of
+    // notifications and background reading. Rust reads them when the view opens.
+    in property <bool> alert-keep-in-tray;
+    in property <bool> alert-generic-text;
+    // The time between two background reads, as typed: "60s", "5m".
+    in-out property <string> alert-interval;
+    // Why the interval cannot be saved; "" when it can.
+    in property <string> alert-interval-problem;
+    // What the background mode does now, in one sentence.
+    in property <string> alert-background-state;
+    in property <[MonBackgroundApp]> alert-background-apps;
+    in property <[MonMarkedHost]> alert-marked-hosts;
+    // Why the settings could not be read or stored; "" when they were.
+    in property <string> alert-settings-status;
+    callback alert-keep-toggled(on: bool);
+    callback alert-generic-toggled(on: bool);
+    callback alert-interval-save(text: string);
+    callback alert-app-background(id: string, on: bool);
 
     // The dialog over the page: "" | "name" | "scan" | "provider" | "connection" | "build-log".
     in property <string> dialog;

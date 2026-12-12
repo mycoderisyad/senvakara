@@ -122,6 +122,8 @@ impl App {
             self.monitoring_watch_hosts();
         }
         self.monitoring_publish();
+        // A clicked notification waited for this read to know its app.
+        self.monitoring_land(true);
     }
 
     pub(super) fn monitoring_set_error(&self, text: &str) {

@@ -49,7 +49,7 @@ pub(super) fn duration_text(secs: u64) -> String {
 }
 
 /// A duration as it is typed back into a field: "90s", "5m", "2h", "1d".
-fn duration_field(secs: u64) -> String {
+pub(super) fn duration_field(secs: u64) -> String {
     match secs {
         0 => "0".to_string(),
         secs if secs % 86_400 == 0 => format!("{}d", secs / 86_400),

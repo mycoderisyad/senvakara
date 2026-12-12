@@ -73,6 +73,7 @@ impl App {
                 return;
             }
             let total = unread_total(&counts);
+            app.tray_alerts_changed(counts.values().map(|count| count.open).sum());
             *alerts.counts.borrow_mut() = counts;
             if let Some(ui) = app.ui.upgrade() {
                 ui.global::<Monitoring>().set_unread_total(total as i32);

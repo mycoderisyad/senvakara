@@ -10,7 +10,9 @@ build = "build.rs"
 [dependencies]
 senvakara-adapters-pty = { path = "../../crates/adapters-pty" }
 senvakara-app = { path = "../../crates/app" }
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+# `net` and `io-util`: the named pipe a second launch uses to bring the first instance's window
+# back (tray.rs); both are already built for crates/app.
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "io-util"] }
 # ADR-023: exact pins (ADR-016 policy).
 # `unstable-winit-030`: window attributes hook for the dark title bar (platform.rs); the API is
 # tied to this exact Slint pin.
@@ -30,6 +32,14 @@ openh264 = "=0.9.10"
 vnc-rs = "=0.6.1"
 # Local time for the "Modified" column of the file panes; already in the workspace lock.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[target.'cfg(windows)'.dependencies]
+# Desktop notifications (ADR-045): WinRT toasts. The crate is already in the tree through
+# Slint's tray icon (i-slint-core 1.19.0), so this adds features, not a crate. MIT OR Apache-2.0.
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications"] }
+# The per-user registry key that gives the toasts their name and icon, without `unsafe` in the
+# app. Same repository and release line as `windows`. MIT OR Apache-2.0.
+windows-registry = "0.6"
 
 [dev-dependencies]
 # Key form tests generate throw-away SSH keys. Same pins and features as crates/adapters-ssh

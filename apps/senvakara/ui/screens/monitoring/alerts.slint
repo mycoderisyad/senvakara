@@ -6,6 +6,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../../theme.slint";
 import { Button, CheckBox, GroupTitle, Hint, Notice, Segmented, Select, StatusMark, TextField } from "../../components/widgets.slint";
 import { Monitoring, MonAlert, MonRule } from "model.slint";
+import { AlertSettings } from "alert-settings.slint";
 
 // The severity and the state of an entry or a rule, each a word; the shape goes with the state.
 component MarkColumn inherits VerticalLayout {
@@ -416,11 +417,11 @@ export component AlertsTab inherits ScrollView {
             spacing: Theme.space-3;
 
             Segmented {
-                width: 2 * Theme.monitoring-tab-width;
-                items: [{ id: "inbox", label: "Inbox" }, { id: "rules", label: "Rules" }];
+                width: 3 * Theme.monitoring-tab-width;
+                items: [{ id: "inbox", label: "Inbox" }, { id: "rules", label: "Rules" }, { id: "settings", label: "Notifications" }];
                 current: Monitoring.alert-view;
                 accessible-role: tab-list;
-                accessible-label: "Inbox or rules";
+                accessible-label: "Inbox, rules or notification settings";
                 picked(id) => {
                     Monitoring.alert-view-picked(id);
                 }
@@ -487,6 +488,8 @@ export component AlertsTab inherits ScrollView {
                 ink: Theme.text-faint;
             }
         }
+
+        if Monitoring.alert-view == "settings": AlertSettings { }
 
         if Monitoring.alert-view == "rules" && Monitoring.removed-rules.length > 0: VerticalLayout {
             spacing: Theme.space-2;

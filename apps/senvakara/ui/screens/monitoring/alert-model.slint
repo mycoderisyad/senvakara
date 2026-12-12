@@ -53,6 +53,21 @@ export struct MonRule {
     threshold-label: string,
 }
 
+// One app in the list of background reading.
+export struct MonBackgroundApp {
+    id: string,
+    name: string,
+    // It is read while the window is hidden behind the tray icon.
+    on: bool,
+}
+
+// A host the background mode left out because it would have needed the user.
+export struct MonMarkedHost {
+    name: string,
+    // "The host key is not trusted yet."
+    reason: string,
+}
+
 // A default rule the user removed.
 export struct MonRemovedRule {
     id: string,

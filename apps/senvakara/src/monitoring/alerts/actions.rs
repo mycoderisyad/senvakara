@@ -5,7 +5,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use senvakara_app::monitoring::{ComponentRecord, RuleEdit};
+use senvakara_app::monitoring::{ComponentRecord, JumpTarget, RuleEdit};
 use senvakara_app::CoreError;
 use slint::ComponentHandle;
 
@@ -94,10 +94,20 @@ impl App {
         let (Some(target), Some(app_id)) = (target, alerts.entered.borrow().clone()) else {
             return;
         };
-        let Some(plan) = plan(&target) else {
-            self.monitoring_alerts_say(NEEDS_ERRORS_HUB);
-            return;
-        };
+        if let Err(why) = self.monitoring_jump_to(&app_id, &target) {
+            self.monitoring_alerts_say(&why);
+        }
+    }
+
+    /// Open the tab that shows the cause `target` names, in the open app `app_id`. The
+    /// sentence of the error says why it cannot be opened. Also the path of a click on a
+    /// desktop notification (`landing`).
+    pub(in crate::monitoring) fn monitoring_jump_to(
+        self: &Rc<Self>,
+        app_id: &str,
+        target: &JumpTarget,
+    ) -> Result<(), String> {
+        let plan = plan(target).ok_or_else(|| NEEDS_ERRORS_HUB.to_string())?;
         let has_tab = {
             let components = self.mon.components.borrow();
             let own: Vec<&ComponentRecord> = components
@@ -107,8 +117,7 @@ impl App {
             available(&own).contains(&plan.tab)
         };
         if !has_tab {
-            self.monitoring_alerts_say(&no_tab(plan.tab));
-            return;
+            return Err(no_tab(plan.tab));
         }
         if let Some(component) = &plan.component {
             match plan.tab {
@@ -122,6 +131,7 @@ impl App {
         if let Some((from_ms, to_ms)) = plan.range {
             self.monitoring_with_charts(|charts| charts.absolute_ms(from_ms, to_ms));
         }
+        Ok(())
     }
 
     /// Open an app at its Alerts tab: a click on the count of its open alerts.
