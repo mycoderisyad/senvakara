@@ -323,6 +323,46 @@ fn one_event_parses_at_most_eight_maps_the_cache_does_not_hold() {
 }
 
 #[test]
+fn source_lines_from_an_uploaded_map_are_scrubbed_before_they_are_stored() {
+    let test = hub();
+    let (project_id, _) = project_with_token(&test);
+    let map = json!({
+        "version": 3,
+        "sources": [SOURCE],
+        "sourcesContent": ["const password = 'hunter2'; boom();\n"],
+        "names": ["boom"],
+        "mappings": "AAAAA",
+        "debugId": ID,
+    });
+    let headers = json!({"sourcemap": "a1.js.map", "debug-id": ID});
+    let manifest = json!({"org": "shop", "files": {
+        "files/_/_/a1.js": {"url": "~/_next/static/chunks/a1.js",
+                            "type": "minified_source", "headers": headers},
+        "files/_/_/a1.js.map": {"url": "~/_next/static/chunks/a1.js.map",
+                                "type": "source_map"}
+    }});
+    let bytes = zip_of(&[
+        ("manifest.json", &serde_json::to_vec(&manifest).unwrap()),
+        ("files/_/_/a1.js", b"boom();\n"),
+        ("files/_/_/a1.js.map", &serde_json::to_vec(&map).unwrap()),
+    ]);
+    let answer = upload(&test, project_id, &bytes, 1 << 20, None);
+    assert_eq!(answer.state, AssembleState::Ok, "{:?}", answer.detail);
+    test.hub
+        .ingest(accepted(project_id, payload(Some(ID), None)));
+    let event = stored(&test);
+    let original = event.exceptions[0].frames[0]
+        .original
+        .as_deref()
+        .expect("symbolicated");
+    let line = original.context_line.as_deref().unwrap_or_default();
+    assert!(
+        line.contains("password") && !line.contains("hunter2"),
+        "{line}"
+    );
+}
+
+#[test]
 fn a_missing_unknown_or_broken_map_never_drops_the_event() {
     let test = hub();
     let (project_id, _) = project_with_token(&test);

@@ -26,7 +26,7 @@ use senvakara_monitor_core::grouping::{group, Notice};
 use senvakara_monitor_core::protocol::{
     DsnParts, ErrorCode, ErrorReply, IssueAction, IssueRow, ProjectList, MAX_KEYS, MAX_PROJECTS,
 };
-use senvakara_monitor_core::scrub::scrub_event;
+use senvakara_monitor_core::scrub::{scrub_event, scrub_originals};
 use senvakara_monitor_core::sourcemap::DebugImages;
 use serde_json::json;
 
@@ -221,6 +221,8 @@ impl Hub {
             Some(symbolicated) => {
                 let grouping = group(&symbolicated.for_grouping(&event));
                 symbolicated.apply_to(&mut event);
+                // The map's source lines were never scrubbed.
+                scrub_originals(&mut event);
                 grouping
             }
             None => group(&event),
