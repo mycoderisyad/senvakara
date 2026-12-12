@@ -5,8 +5,9 @@
 //! `curl -fsS -m 10 --retry 3 https://hub.example.org/hb/<token>`. GET,
 //! HEAD and POST count alike; a POST body (up to 16 KiB) is read and
 //! dropped. A known token answers 200 `OK`; anything else answers 404
-//! with no body, so a guess learns nothing. Pings are rate limited per
-//! client address, unknown tokens included.
+//! with no body and before any body is read, so a guess learns nothing
+//! and holds no worker. Pings are rate limited per client address,
+//! unknown tokens included.
 
 use std::io::BufReader;
 use std::net::{IpAddr, TcpStream};
@@ -53,10 +54,9 @@ pub(super) fn answer(
         answer.headers.push(("Retry-After", secs.to_string()));
         return Ok(answer);
     }
-    let body = super::read_body(request, reader, out, MAX_PING_BODY)?;
-    if body.len() > MAX_PING_BODY {
-        return Ok(http::plain(413, ""));
-    }
+    // A malformed framing or expectation is refused whatever the token.
+    request.body_kind()?;
+    request.expects_continue()?;
     let token = request.path().strip_prefix("/hb/").unwrap_or_default();
     let token = token.strip_suffix('/').unwrap_or(token);
     let found = if is_token(token) {
@@ -64,11 +64,15 @@ pub(super) fn answer(
     } else {
         None
     };
-    match found {
-        Some(id) => {
-            intake.hub.ping(&id);
-            Ok(http::plain(200, "OK\n"))
-        }
-        None => Ok(http::plain(404, "")),
+    // An unknown token is answered before its body: a guess must not hold
+    // a worker while it sends one slowly.
+    let Some(id) = found else {
+        return Ok(http::plain(404, ""));
+    };
+    let body = super::read_body(request, reader, out, MAX_PING_BODY)?;
+    if body.len() > MAX_PING_BODY {
+        return Ok(http::plain(413, ""));
     }
+    intake.hub.ping(&id);
+    Ok(http::plain(200, "OK\n"))
 }

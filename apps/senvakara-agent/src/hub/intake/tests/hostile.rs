@@ -1,6 +1,7 @@
 //! MON-IMPL-52 against the real listener with the test time-outs (300 ms
-//! per read, 800 ms per request): many silent connections, slow heads and
-//! bodies, lying or broken `Content-Length`, compressed bombs. Each test
+//! per read, 400 ms per head, 800 ms per request): many silent
+//! connections, slow heads and bodies, lying or broken `Content-Length`,
+//! compressed bombs, one forwarded client holding workers. Each test
 //! bounds its time, checks that the listener answers again afterwards and
 //! prints one `hostile intake ...` record.
 
@@ -13,7 +14,7 @@ use std::time::{Duration, Instant};
 use flate2::write::{GzEncoder, ZlibEncoder};
 use flate2::Compression;
 
-use super::{exchange, get, listening, listening_with, status_of, TIMING, TOKEN};
+use super::{exchange, get, listening, listening_with, status_of, trusting, TIMING, TOKEN};
 use crate::hub::intake::serve;
 use crate::hub::testing::{hub, TestHub, T0_MS};
 use crate::hub::HubConfig;
@@ -88,29 +89,29 @@ fn many_silent_connections_are_answered_or_closed_and_the_listener_recovers() {
 fn slow_heads_and_slow_bodies_are_cut_at_the_request_deadline() {
     let on = listening();
     let started = Instant::now();
-    let drips: Vec<(&str, Vec<u8>)> = vec![
+    // The head of the second is sent at once, so its body is what drips.
+    let drips: Vec<(&str, Vec<u8>, Vec<u8>)> = vec![
         (
             "head",
+            Vec::new(),
             format!("GET /hb/{TOKEN} HTTP/1.1\r\nHost: hub\r\n").into_bytes(),
         ),
         (
             "body",
-            format!(
-                "POST /hb/{TOKEN} HTTP/1.1\r\nContent-Length: 200\r\n\r\n{}",
-                "x".repeat(200)
-            )
-            .into_bytes(),
+            format!("POST /hb/{TOKEN} HTTP/1.1\r\nContent-Length: 200\r\n\r\n").into_bytes(),
+            "x".repeat(200).into_bytes(),
         ),
     ];
     let threads: Vec<_> = drips
         .into_iter()
-        .map(|(what, bytes)| {
+        .map(|(what, head, bytes)| {
             let address = on.address;
             thread::spawn(move || {
                 let mut stream = TcpStream::connect(address).unwrap();
                 stream
                     .set_read_timeout(Some(Duration::from_millis(20)))
                     .unwrap();
+                stream.write_all(&head).unwrap();
                 // One byte every 50 ms: each read is in time, the whole
                 // request is not.
                 let mut answer = Vec::new();
@@ -150,6 +151,96 @@ fn slow_heads_and_slow_bodies_are_cut_at_the_request_deadline() {
             "{what}: {answer}"
         );
     }
+    answers_again(on.address, Duration::from_secs(3));
+}
+
+/// When the server answered or closed `stream`, fed one byte of `bytes`
+/// every 50 ms.
+fn drip_until_cut(stream: &mut TcpStream, bytes: &[u8]) -> Instant {
+    stream
+        .set_read_timeout(Some(Duration::from_millis(20)))
+        .unwrap();
+    for byte in bytes {
+        if stream.write_all(&[*byte]).is_err() {
+            break;
+        }
+        let mut buf = [0u8; 512];
+        match stream.read(&mut buf) {
+            Ok(_) => break,
+            Err(_) => thread::sleep(Duration::from_millis(30)),
+        }
+    }
+    Instant::now()
+}
+
+#[test]
+fn a_slow_head_is_cut_at_the_head_deadline_before_the_request_deadline() {
+    let on = listening();
+    let started = Instant::now();
+    let mut stream = TcpStream::connect(on.address).unwrap();
+    let head = format!(
+        "GET /hb/{TOKEN} HTTP/1.1\r\nHost: hub\r\nX-Pad: {}\r\n",
+        "p".repeat(40)
+    );
+    let took = drip_until_cut(&mut stream, head.as_bytes()) - started;
+    eprintln!(
+        "hostile intake/slow head: one byte per 50 ms, cut after {} ms (head deadline {} ms)",
+        took.as_millis(),
+        TIMING.head.as_millis()
+    );
+    assert!(took >= TIMING.head, "{took:?}");
+    assert!(
+        took < TIMING.deadline - Duration::from_millis(100),
+        "{took:?}"
+    );
+    answers_again(on.address, Duration::from_secs(3));
+}
+
+#[test]
+fn a_ping_with_an_unknown_token_is_refused_before_its_body_is_read() {
+    let on = listening();
+    let started = Instant::now();
+    let mut stream = TcpStream::connect(on.address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let guess = format!("/hb/guess-{:0>40}", 7);
+    let head = format!("POST {guess} HTTP/1.1\r\nContent-Length: 200\r\n\r\n");
+    stream.write_all(head.as_bytes()).unwrap();
+    let status = head_of(&mut stream);
+    let took = started.elapsed();
+    eprintln!(
+        "hostile intake/unknown token with a body never sent: {status:?} after {} ms",
+        took.as_millis()
+    );
+    assert_eq!(status, Some(404));
+    assert!(took < TIMING.io - Duration::from_millis(100), "{took:?}");
+}
+
+#[test]
+fn one_forwarded_client_holds_at_most_one_worker() {
+    let on = listening_with(trusting(&["127.0.0.1"]));
+    let from = |client: &str, rest: &str| {
+        format!("POST /hb/{TOKEN} HTTP/1.1\r\nX-Forwarded-For: {client}\r\n{rest}")
+    };
+    // A body that never comes keeps this request in a worker.
+    let mut holder = TcpStream::connect(on.address).unwrap();
+    let held = from("203.0.113.9", "Content-Length: 200\r\n\r\n");
+    holder.write_all(held.as_bytes()).unwrap();
+    thread::sleep(Duration::from_millis(50));
+    let started = Instant::now();
+    let second = exchange(on.address, from("203.0.113.9", "\r\n").as_bytes());
+    let took = started.elapsed();
+    eprintln!(
+        "hostile intake/one client, two requests: the second answered {} after {} ms",
+        status_of(&second),
+        took.as_millis()
+    );
+    assert_eq!(status_of(&second), 429, "{second}");
+    assert!(second.contains("Retry-After: 1\r\n"), "{second}");
+    let other = exchange(on.address, from("203.0.113.10", "\r\n").as_bytes());
+    assert_eq!(status_of(&other), 200, "another client is served");
+    drop(holder);
     answers_again(on.address, Duration::from_secs(3));
 }
 

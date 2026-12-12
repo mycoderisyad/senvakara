@@ -22,6 +22,7 @@ use crate::hub::{HubConfig, MsClock};
 const TOKEN: &str = "nightly-backup-0123456789abcdef0123";
 pub(crate) const TIMING: Timing = Timing {
     io: Duration::from_millis(300),
+    head: Duration::from_millis(400),
     deadline: Duration::from_millis(800),
 };
 
