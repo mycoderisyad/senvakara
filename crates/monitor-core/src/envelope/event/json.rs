@@ -245,7 +245,10 @@ mod tests {
 
     #[test]
     fn control_characters_are_dropped_but_newlines_and_tabs_stay() {
-        assert_eq!(cap("a\u{1}b\u{1b}[31mc\r\nd\te\u{7f}\u{85}", 100), "ab[31mc\nd\te");
+        assert_eq!(
+            cap("a\u{1}b\u{1b}[31mc\r\nd\te\u{7f}\u{85}", 100),
+            "ab[31mc\nd\te"
+        );
         let body = json!({"release": "\u{1}".repeat(200), "environment": "prod"});
         let body = serde_json::to_vec(&body).unwrap();
         let event = crate::envelope::normalize_event(&body, None).unwrap();
