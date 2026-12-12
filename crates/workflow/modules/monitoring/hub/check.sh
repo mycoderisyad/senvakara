@@ -3,8 +3,10 @@
 # listens on the intake port. Exit 2, changing nothing, when a setting is refused, the agent
 # is missing or too old to run a hub, or the chosen proxy is not installed.
 export LC_ALL=C
-[ -n "${SV_MODULE_DIR:-}" ] && [ -f "$SV_MODULE_DIR/settings.bash" ] \
-  || { echo "The module file settings.bash was not uploaded. Nothing was checked."; exit 2; }
+if [ -z "${SV_MODULE_DIR:-}" ] || [ ! -f "$SV_MODULE_DIR/settings.bash" ]; then
+  echo "The module file settings.bash was not uploaded. Nothing was checked."
+  exit 2
+fi
 # shellcheck source=settings.bash
 . "$SV_MODULE_DIR/settings.bash"
 require_agent

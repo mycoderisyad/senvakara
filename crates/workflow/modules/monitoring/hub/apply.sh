@@ -4,8 +4,10 @@
 # checks the settings itself (check-config) before they are written. Opens no firewall port
 # and downloads nothing. Writes only what differs, so a second run changes nothing.
 export LC_ALL=C
-[ -n "${SV_MODULE_DIR:-}" ] && [ -f "$SV_MODULE_DIR/settings.bash" ] \
-  || { echo "The module file settings.bash was not uploaded. Nothing was changed."; exit 2; }
+if [ -z "${SV_MODULE_DIR:-}" ] || [ ! -f "$SV_MODULE_DIR/settings.bash" ]; then
+  echo "The module file settings.bash was not uploaded. Nothing was changed."
+  exit 2
+fi
 # shellcheck source=settings.bash
 . "$SV_MODULE_DIR/settings.bash"
 require_agent
