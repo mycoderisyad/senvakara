@@ -14,6 +14,8 @@ pub struct ProviderPermissions {
     pub where_to_create: &'static str,
     /// What to choose or tick, one line each.
     pub tick: &'static [&'static str],
+    /// What the scope field of the connection is called, for its placeholder.
+    pub scope_label: &'static str,
     /// What the scope field of the connection takes.
     pub scope_hint: &'static str,
     /// A limit of the provider the user should know.
@@ -27,6 +29,7 @@ const VERCEL: ProviderPermissions = ProviderPermissions {
         "Scope: the team that owns the projects, or your personal account.",
         "Expiration: the shortest you are willing to renew.",
     ],
+    scope_label: "Team id (optional)",
     scope_hint: "The team id (team_...) when the token is for a team; empty for your account.",
     note: "Vercel has no read-only token. Senvakara only reads with it, keeps it in \
            Credential Manager and sends it only to api.vercel.com.",
@@ -43,6 +46,7 @@ const CLOUDFLARE: ProviderPermissions = ProviderPermissions {
         "Zone: Zone Read.",
         "Zone: Analytics Read.",
     ],
+    scope_label: "Account id (optional)",
     scope_hint: "The account id the token is for; empty to use the first account it reaches.",
     note: "Tick only Read permissions: the token is then read-only. Grouped firewall \
            events need the Pro plan; Workers Logs are kept 7 days.",
@@ -56,6 +60,7 @@ const SUPABASE: ProviderPermissions = ProviderPermissions {
         "Usage analytics (read).",
         "Logs (read).",
     ],
+    scope_label: "Project ref (optional)",
     scope_hint: "The project ref to check the token against; empty to use the first project.",
     note: "Logs are kept 1 day on Free and 7 days on Pro, and one read covers at \
            most 24 hours. The metrics endpoint is in beta.",

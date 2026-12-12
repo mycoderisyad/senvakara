@@ -259,6 +259,7 @@ impl App {
         view.set_conn_provider(self.mon.connections.provider.get() as i32);
         view.set_conn_where(permissions.where_to_create.into());
         view.set_conn_ticks(ModelRc::new(VecModel::from(ticks)));
+        view.set_conn_scope_label(permissions.scope_label.into());
         view.set_conn_scope_hint(permissions.scope_hint.into());
         view.set_conn_note(permissions.note.into());
     }

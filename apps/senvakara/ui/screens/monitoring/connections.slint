@@ -193,7 +193,7 @@ export component MonConnectionDialog inherits DialogFrame {
         }
 
         for line in Monitoring.conn-ticks: Hint {
-            text: "Tick  " + line;
+            text: "Tick " + line;
             ink: Theme.text;
             accessible-role: list-item;
             accessible-label: "Tick " + line;
@@ -217,6 +217,7 @@ export component MonConnectionDialog inherits DialogFrame {
 
         TextField {
             label: "Scope (optional)";
+            placeholder: Monitoring.conn-scope-label;
             mono: true;
             text <=> Monitoring.conn-scope;
             enabled: !root.busy;
