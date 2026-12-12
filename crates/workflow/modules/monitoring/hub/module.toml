@@ -1,8 +1,8 @@
 id = "monitoring.hub"
 name = "Monitoring hub"
 category = "monitoring"
-summary = "Turns the Senvakara agent on this host into a hub: uptime checks of other services and an intake for heartbeats and application errors. The intake listens on loopback; publish it through Caddy, nginx or a Cloudflare tunnel, which forward only the intake paths with capped request sizes, or through your own proxy. Opens no firewall port. Needs monitoring.agent first. Remove turns the hub off and leaves its data in place, saying where."
-version = 1
+summary = "Runs a monitoring hub on this host as its own service and user (senvakara-hub), apart from the Senvakara agent: uptime checks of other services and an intake for heartbeats and application errors. The intake listens on loopback; publish it through Caddy, nginx or a Cloudflare tunnel, which forward only the intake paths with capped request sizes, or through your own proxy. The hub cannot read the host's logs, the agent's data or Docker; the agent passes your requests to it over a local socket. Opens no firewall port. Needs monitoring.agent first. Moves a hub that ran inside the agent, with its data. Remove turns the hub off and leaves its data in place, saying where."
+version = 2
 executor = "ssh_script"
 os = ["debian>=12", "ubuntu>=22.04", "fedora>=41", "rocky>=9", "almalinux>=9", "rhel>=9"]
 needs = ["root"]
@@ -14,7 +14,7 @@ name = "uptime_checks"
 label = "Uptime checks"
 kind = "bool"
 default = true
-help = "HTTP, TCP, DNS, certificate and ping checks of other services, and heartbeats from jobs. The agent may then connect to any address you give it a check for."
+help = "HTTP, TCP, DNS, certificate and ping checks of other services, and heartbeats from jobs. The hub may then connect to any address you give it a check for."
 
 [[params]]
 name = "error_intake"
@@ -99,5 +99,5 @@ help = "All projects together; past it the oldest release's maps go first."
 
 [service]
 kind = "systemd"
-unit = "senvakara-agent"
+unit = "senvakara-hub"
 details = ["service", "journal"]

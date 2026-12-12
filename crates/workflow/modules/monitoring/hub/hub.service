@@ -1,0 +1,64 @@
+# Installed by Senvakara (monitoring.hub) as senvakara-hub.service. Change it there: the next
+# run replaces this file.
+# The hub roles (uptime checks, error intake, source maps) as their own user and unit (ADR-057):
+# the internet-facing intake shares no process, user or sandbox with the collector. It reads
+# only /etc/senvakara/hub.json and its own data in /var/lib/senvakara-hub; host logs, the
+# journal, the agent's data and socket, and Docker are out of its reach. Network: loopback
+# only here; the drop-in network.conf adds what the chosen settings need.
+[Unit]
+Description=Senvakara monitoring hub (uptime checks and error intake)
+Requires=senvakara-hub.socket
+After=senvakara-hub.socket network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/senvakara-agent hub --config /etc/senvakara/hub.json
+# The listening socket of senvakara-hub.socket comes in on stdin; output goes to the journal.
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+User=senvakara-hub
+Group=senvakara-hub
+Restart=on-failure
+RestartSec=5
+StateDirectory=senvakara-hub
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=
+KeyringMode=private
+RemoveIPC=yes
+UMask=0077
+# The hub is not in adm, systemd-journal, docker or senvakara-agent; these paths are also hidden.
+InaccessiblePaths=-/var/log -/run/log -/var/lib/senvakara-agent -/run/senvakara -/run/senvakara-gate -/run/docker.sock -/var/run/docker.sock
+# 64 agent connections with a request thread each, the intake workers and the check workers.
+TasksMax=512
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

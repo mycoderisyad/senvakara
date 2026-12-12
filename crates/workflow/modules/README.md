@@ -222,19 +222,29 @@ newer agent without `force_downgrade`. Its units are module files (`agent.servic
 `docker-gate.socket`, `docker-gate.service`); with Docker it adds the read-only gate
 (`senvakara-agent docker-gate`). Remove leaves `/var/lib/senvakara-agent` and says so.
 
-`monitoring.hub` turns that agent into a hub. It needs the agent first and refuses (exit 2)
-without it, or when the installed agent cannot read a hub file: `check.sh` and `apply.sh` pass
-the rendered settings to `senvakara-agent check-config --hub-config`, so the agent's own rules
-check them before anything is written. It writes `/etc/senvakara/hub.json` (0640, root and the
-agent's group) and the drop-in `senvakara-agent.service.d/senvakara-hub.conf`, which starts the
-agent with `--hub-config` and adds `IPAddressAllow=any` for uptime checks (or the trusted
-proxies, for an intake bound off loopback without them); it never edits the agent's own files,
-which the agent module compares byte for byte. With `publish` = `caddy` or `nginx` it writes a
-site that forwards only `/hb/` and `/api/` with capped bodies and answers 404 for anything else,
-puts the earlier site back when the proxy refuses the result, and opens no firewall port;
-`cloudflared` only prints what to add to the tunnel. Its shared logic is `settings.bash`, which
-`check.sh` and `apply.sh` source from `$SV_MODULE_DIR`. Remove turns the hub off and leaves
-`hub.db` in `/var/lib/senvakara-agent`, saying how to delete it.
+`monitoring.hub` runs the hub roles as their own service and user (ADR-057): the units are
+module files (`hub.socket`, `hub.service`), installed as `senvakara-hub.socket` and
+`senvakara-hub.service`, which runs `senvakara-agent hub` as `senvakara-hub` with the socket
+`/run/senvakara-hub/hub.sock` (0600, the agent's user) on its stdin. It needs the agent first
+and refuses (exit 2) without it, or when the installed agent cannot run the hub this way:
+`check.sh` and `apply.sh` pass the rendered settings to `senvakara-agent check-hub`, so the
+hub's own rules check them before anything is written. It writes `/etc/senvakara/hub.json`
+(0640, root and the hub's group, with a copy of the agent's `secret_sha256`) and the drop-in
+`senvakara-hub.service.d/network.conf`, which adds `IPAddressAllow=any` for uptime checks (or
+the trusted proxies, for an intake bound off loopback without them) to the hub's unit; it never
+edits the agent's own files, which the agent module compares byte for byte. Its data is in
+`/var/lib/senvakara-hub`. An install from before ADR-057 ran the hub inside the agent from the
+drop-in `senvakara-agent.service.d/senvakara-hub.conf`: `apply.sh` (and the agent module's,
+from version 3) takes the proxy sites down, removes that drop-in and restarts the agent, then
+moves `hub.db-wal`, `hub.db-shm` and `hub.db` into the hub's folder; both folders holding a
+`hub.db` is refused. A proxy site is written only once the hub's own process holds the intake
+port. With `publish` = `caddy` or `nginx` it writes a site that forwards only `/hb/` and `/api/`
+with capped bodies and answers 404 for anything else, puts the earlier site back when the proxy
+refuses the result, and opens no firewall port; `cloudflared` only prints what to add to the
+tunnel. Its shared logic is `settings.bash`, which `check.sh` and `apply.sh` source from
+`$SV_MODULE_DIR`. Remove takes the sites down, then stops and removes the hub's units, file and
+account, and leaves `hub.db` in `/var/lib/senvakara-hub` (root, 0700), saying how to delete it.
+Removing the agent removes the hub too.
 
 ## Conventions
 
