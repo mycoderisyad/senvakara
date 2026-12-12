@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use senvakara_app::monitoring::{AgentOptions, AgentRun};
+use senvakara_app::monitoring::{AgentOptions, AgentRun, HubOptions};
 use senvakara_app::{CmdResult, CoreError, FlowEvent, RunEvent, Secret, Sink};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -44,6 +44,36 @@ pub(super) enum Waiting {
     },
     /// The remove was confirmed; the sudo prompt asks for this host.
     Remove { host_id: String },
+    /// The hub's options were accepted; the sudo prompt asks for the hub's host.
+    HubInstall {
+        host_id: String,
+        options: Box<HubOptions>,
+    },
+    /// The remove of the hub roles was confirmed; the sudo prompt asks for the hub's host.
+    HubRemove { host_id: String },
+}
+
+/// What a run that is about to start does.
+enum Job {
+    Install(AgentOptions),
+    Remove,
+    HubInstall(HubOptions),
+    HubRemove,
+}
+
+/// The key of the hub's run on `host_id` among the runs: a host can have a run of its agent
+/// and one of its hub roles remembered side by side.
+pub(in crate::monitoring) fn hub_key(host_id: &str) -> String {
+    format!("hub:{host_id}")
+}
+
+/// A run as a card shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::monitoring) struct RunView {
+    pub(in crate::monitoring) running: bool,
+    pub(in crate::monitoring) tone: String,
+    pub(in crate::monitoring) title: String,
+    pub(in crate::monitoring) detail: String,
 }
 
 impl Waiting {
@@ -51,20 +81,59 @@ impl Waiting {
         match self {
             Waiting::Options { host_id, .. }
             | Waiting::Install { host_id, .. }
-            | Waiting::Remove { host_id } => host_id,
+            | Waiting::Remove { host_id }
+            | Waiting::HubInstall { host_id, .. }
+            | Waiting::HubRemove { host_id } => host_id,
         }
     }
 }
 
 impl App {
-    /// Whether a run is under way on `host_id`: a second one waits for it.
-    fn monitoring_agent_busy(&self, host_id: &str) -> bool {
-        self.mon
-            .agents
-            .runs
-            .borrow()
-            .get(host_id)
-            .is_some_and(Progress::running)
+    /// Whether a run is under way on `host_id`, of its agent or of its hub roles: a second
+    /// one waits for it.
+    pub(in crate::monitoring) fn monitoring_agent_busy(&self, host_id: &str) -> bool {
+        let runs = self.mon.agents.runs.borrow();
+        [host_id.to_string(), hub_key(host_id)]
+            .iter()
+            .any(|key| runs.get(key).is_some_and(Progress::running))
+    }
+
+    /// The last run of the hub roles on `host_id`, for the Hub page.
+    pub(in crate::monitoring) fn monitoring_hub_run_view(&self, host_id: &str) -> RunView {
+        let runs = self.mon.agents.runs.borrow();
+        runs.get(&hub_key(host_id))
+            .map(|run| RunView {
+                running: run.running(),
+                tone: run.tone().to_string(),
+                title: run.title(),
+                detail: run.detail(),
+            })
+            .unwrap_or_default()
+    }
+
+    /// Set the hub roles up on `host_id` with `options`: ask for sudo like any run, then
+    /// start.
+    pub(in crate::monitoring) fn monitoring_hub_run_install(
+        self: &Rc<Self>,
+        host_id: String,
+        options: HubOptions,
+    ) {
+        *self.mon.agents.waiting.borrow_mut() = Some(Waiting::HubInstall {
+            host_id,
+            options: Box::new(options),
+        });
+        self.monitoring_agent_sudo_or_start();
+    }
+
+    /// Turn the hub roles off on `host_id`, after the user confirmed it.
+    pub(in crate::monitoring) fn monitoring_hub_run_remove(self: &Rc<Self>, host_id: String) {
+        *self.mon.agents.waiting.borrow_mut() = Some(Waiting::HubRemove { host_id });
+        self.monitoring_agent_sudo_or_start();
+    }
+
+    /// "Cancel" beside the hub's run.
+    pub(in crate::monitoring) fn monitoring_hub_run_cancel(&self, host_id: &str) {
+        self.monitoring_agent_cancel(&hub_key(host_id));
     }
 
     fn monitoring_agent_dialog(&self, dialog: &str, problem: &str) {
@@ -187,41 +256,83 @@ impl App {
         let agents = &self.mon.agents;
         let waiting = agents.waiting.borrow_mut().take();
         self.monitoring_agent_dialog("", "");
-        let (host_id, work, options) = match waiting {
+        let (host_id, work, job) = match waiting {
             Some(Waiting::Install {
                 host_id,
                 work,
                 options,
-            }) => (host_id, work, Some(options)),
-            Some(Waiting::Remove { host_id }) => (host_id, Work::Remove, None),
+            }) => (host_id, work, Job::Install(options)),
+            Some(Waiting::Remove { host_id }) => (host_id, Work::Remove, Job::Remove),
+            Some(Waiting::HubInstall { host_id, options }) => {
+                (host_id, Work::HubSetup, Job::HubInstall(*options))
+            }
+            Some(Waiting::HubRemove { host_id }) => (host_id, Work::HubRemove, Job::HubRemove),
             _ => return,
         };
         if self.monitoring_agent_busy(&host_id) {
             return;
         }
+        // The run's key among the runs: the host for its agent, the hub's own key for its
+        // hub roles.
+        let key = match job {
+            Job::Install(_) | Job::Remove => host_id.clone(),
+            Job::HubInstall(_) | Job::HubRemove => hub_key(&host_id),
+        };
         agents
             .runs
             .borrow_mut()
-            .insert(host_id.clone(), Progress::new(work));
+            .insert(key.clone(), Progress::new(work));
         if sudo.is_some() {
             agents.typed.borrow_mut().insert(host_id.clone());
         }
-        self.monitoring_publish_hosts();
+        self.monitoring_agent_progress_changed();
         let backend = self.backend.clone();
         let inbox = agents.inbox.clone();
-        let host = host_id.clone();
+        let (host, run_key) = (host_id.clone(), key.clone());
         let started = move |app: &Rc<App>, result: CmdResult<AgentRun>| {
-            app.monitoring_agent_started(&host, work, result);
+            app.monitoring_agent_started(&run_key, &host, work, result);
         };
-        match options {
-            Some(options) => {
-                let queued = host_id.clone();
-                let sink: Sink<RunEvent> = Arc::new(move |event| {
+        let queued = key;
+        let run_sink = {
+            let (inbox, queued) = (inbox.clone(), queued.clone());
+            move || -> Sink<RunEvent> {
+                Arc::new(move |event| {
                     if let Some(event) = Event::of_run(event) {
                         inbox.push(&queued, event);
                     }
                     true
-                });
+                })
+            }
+        };
+        let flow_sink = move || -> Sink<FlowEvent> {
+            Arc::new(move |event| {
+                if let Some(event) = Event::of_flow(event) {
+                    inbox.push(&queued, event);
+                }
+                true
+            })
+        };
+        match job {
+            Job::HubInstall(options) => {
+                let sink = run_sink();
+                self.run(
+                    async move {
+                        backend
+                            .monitoring_hub_install(host_id, options, sudo, sink)
+                            .await
+                    },
+                    started,
+                );
+            }
+            Job::HubRemove => {
+                let sink = flow_sink();
+                self.run(
+                    async move { backend.monitoring_hub_remove(sudo, sink).await },
+                    started,
+                );
+            }
+            Job::Install(options) => {
+                let sink = run_sink();
                 let by_host: HashMap<String, Secret> = sudo
                     .into_iter()
                     .map(|sudo| (host_id.clone(), sudo))
@@ -240,14 +351,8 @@ impl App {
                     started,
                 );
             }
-            None => {
-                let queued = host_id.clone();
-                let sink: Sink<FlowEvent> = Arc::new(move |event| {
-                    if let Some(event) = Event::of_flow(event) {
-                        inbox.push(&queued, event);
-                    }
-                    true
-                });
+            Job::Remove => {
+                let sink = flow_sink();
                 self.run(
                     async move { backend.monitoring_agent_remove(host_id, sudo, sink).await },
                     started,
@@ -256,9 +361,10 @@ impl App {
         }
     }
 
-    /// The backend started the run, or refused it before its first step.
+    /// The backend started the run kept under `key`, or refused it before its first step.
     fn monitoring_agent_started(
         self: &Rc<Self>,
+        key: &str,
         host_id: &str,
         work: Work,
         result: CmdResult<AgentRun>,
@@ -266,24 +372,30 @@ impl App {
         let agents = &self.mon.agents;
         match result {
             Ok(run) => {
-                if let Some(progress) = agents.runs.borrow_mut().get_mut(host_id) {
+                if let Some(progress) = agents.runs.borrow_mut().get_mut(key) {
                     progress.run_id = Some(run.run_id);
                 }
             }
             Err(error) => {
-                agents.runs.borrow_mut().insert(
-                    host_id.to_string(),
-                    Progress::refused(work, &friendly(&error)),
-                );
+                agents
+                    .runs
+                    .borrow_mut()
+                    .insert(key.to_string(), Progress::refused(work, &friendly(&error)));
                 if agents.typed.borrow_mut().remove(host_id) {
                     self.backend.workflow_sudo_forget(Some(host_id));
                 }
             }
         }
-        self.monitoring_publish_hosts();
+        self.monitoring_agent_progress_changed();
     }
 
-    /// "Cancel" beside a run under way.
+    /// A run started, moved or ended: draw the host cards and the hub's card again.
+    pub(in crate::monitoring) fn monitoring_agent_progress_changed(self: &Rc<Self>) {
+        self.monitoring_publish_hosts();
+        self.monitoring_hub_publish();
+    }
+
+    /// "Cancel" beside a run under way; `host_id` is the run's key.
     pub(in crate::monitoring) fn monitoring_agent_cancel(&self, host_id: &str) {
         let run_id = self
             .mon

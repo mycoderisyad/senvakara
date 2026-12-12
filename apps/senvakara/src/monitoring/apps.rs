@@ -21,8 +21,9 @@ use super::tabs::{available, Tab};
 use super::wording::{count, plain, NAME_CAP};
 use super::{sync_rows, Naming, Page};
 
-/// The row of the app list the first app is on: All apps, Hosts and Connections come before.
-const FIRST_APP_ROW: i32 = 3;
+/// The row of the app list the first app is on: All apps, Hosts, Connections and Hub come
+/// before.
+const FIRST_APP_ROW: i32 = 4;
 
 /// What one reload reads.
 struct Loaded {
@@ -123,6 +124,7 @@ impl App {
         }
         self.monitoring_agents_ensure();
         self.monitoring_publish();
+        self.monitoring_hub_facts_read(false);
         // A clicked notification waited for this read to know its app.
         self.monitoring_land(true);
     }
@@ -181,7 +183,9 @@ impl App {
                 .iter()
                 .zip(&statuses)
                 .map(|(app, status)| {
+                    let (uptime, errors) = self.monitoring_hub_cells(&app.app.id);
                     AppRow::of(app, *status, self.monitoring_alert_counts(&app.app.id).open)
+                        .with_hub(uptime, errors)
                 })
                 .collect();
             sort_rows(&mut rows, column, direction);
@@ -226,6 +230,11 @@ impl App {
                 view.set_current("".into());
                 view.set_page("connections".into());
             }
+            Page::Hub => {
+                self.monitoring_hub_publish();
+                view.set_current("".into());
+                view.set_page("hub".into());
+            }
             Page::App(id) => {
                 let tabs = {
                     let components = self.mon.components.borrow();
@@ -256,6 +265,8 @@ impl App {
         self.monitoring_security_sync();
         self.monitoring_deploys_sync();
         self.monitoring_alerts_sync();
+        self.monitoring_uptime_sync();
+        self.monitoring_errors_sync();
     }
 
     fn monitoring_show(self: &Rc<Self>, page: Page, cursor: i32) {
@@ -271,6 +282,7 @@ impl App {
             self.monitoring_watch_hosts();
         }
         self.monitoring_publish();
+        self.monitoring_hub_facts_read(false);
     }
 
     pub(super) fn monitoring_open_all(self: &Rc<Self>) {
@@ -285,6 +297,11 @@ impl App {
     pub(super) fn monitoring_open_connections(self: &Rc<Self>) {
         self.monitoring_show(Page::Connections, 2);
         self.monitoring_connections_reload();
+    }
+
+    pub(super) fn monitoring_open_hub(self: &Rc<Self>) {
+        self.monitoring_show(Page::Hub, 3);
+        self.monitoring_hub_load(false);
     }
 
     pub(super) fn monitoring_open_app(self: &Rc<Self>, id: &str) {
@@ -315,6 +332,7 @@ impl App {
             0 => self.monitoring_open_all(),
             1 => self.monitoring_open_hosts(),
             2 => self.monitoring_open_connections(),
+            3 => self.monitoring_open_hub(),
             row => {
                 let id = self
                     .mon
@@ -472,6 +490,7 @@ impl App {
         self.monitoring_conn_closed();
         self.monitoring_deploys_log_closed();
         self.monitoring_agent_dialog_closed();
+        self.monitoring_hub_dialog_closed();
         if let Some(ui) = self.ui.upgrade() {
             ui.global::<Monitoring>().set_dialog("".into());
         }

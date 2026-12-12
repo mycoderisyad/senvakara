@@ -1,6 +1,7 @@
 //! The Monitoring section (plan phase 13, `docs/MONITORING.md` section 3): every app with its
 //! state, the All apps table, the hosts they run on, the provider connections, and one app
-//! with its tabs from Overview to Alerts (MON-IMPL-15 to MON-IMPL-30).
+//! with its tabs from Overview to Alerts (MON-IMPL-15 to MON-IMPL-30), and the hub with its
+//! uptime checks and error projects (MON-IMPL-45, MON-IMPL-49, MON-IMPL-50).
 //!
 //! Values are read only while the section is on screen: entering it tells the backend's
 //! scheduler so and starts a watch, leaving it (another section, a session tab in front, the
@@ -24,8 +25,10 @@ mod alerts;
 mod apps;
 mod connections;
 mod deploys;
+mod errors;
 mod history;
 mod hosts;
+mod hub;
 mod live;
 mod logs;
 mod metrics;
@@ -39,6 +42,7 @@ mod sort;
 mod status;
 mod table;
 mod tabs;
+mod uptime;
 mod wiring;
 mod wording;
 
@@ -51,6 +55,7 @@ use slint::{Model, VecModel};
 
 use crate::{MonApp, MonAppRow, MonColumn, MonComponent, MonHost, StatView};
 
+pub(crate) use self::hub::HubAsk;
 use self::live::{Inbox, Live};
 use self::sort::Direction;
 use self::table::Column;
@@ -64,6 +69,8 @@ enum Page {
     Hosts,
     /// The provider connections.
     Connections,
+    /// The hub: its setup, every uptime check and every error project.
+    Hub,
     /// The app with this id.
     App(String),
 }
@@ -106,8 +113,8 @@ pub(crate) struct State {
     visible: Cell<bool>,
     page: RefCell<Page>,
     tab: Cell<Tab>,
-    /// The row of the app list the keyboard is on: 0 All apps, 1 Hosts, 2 Connections, then
-    /// the apps.
+    /// The row of the app list the keyboard is on: 0 All apps, 1 Hosts, 2 Connections, 3 Hub,
+    /// then the apps.
     cursor: Cell<i32>,
     sort: Cell<(Column, Direction)>,
     /// Every app with its sums, as the backend last gave them.
@@ -139,6 +146,9 @@ pub(crate) struct State {
     deploys: deploys::Deploys,
     alerts: alerts::Alerts,
     agents: agent::Agents,
+    hub: hub::Hub,
+    uptime: uptime::Uptime,
+    errors: errors::Errors,
     /// Moves the charts with the clock; runs only while the Metrics tab is on screen.
     clock: slint::Timer,
     app_model: Rc<VecModel<MonApp>>,

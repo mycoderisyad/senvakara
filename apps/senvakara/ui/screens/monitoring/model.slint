@@ -190,11 +190,11 @@ export struct MonSecHost {
 export global Monitoring {
     // The list on the left.
     in property <[MonApp]> apps;
-    // What the right-hand side shows: "all" | "hosts" | "connections" | "app".
+    // What the right-hand side shows: "all" | "hosts" | "connections" | "hub" | "app".
     in property <string> page: "all";
     // The open app's id ("" on the other pages).
     in property <string> current;
-    // The row the keyboard is on: 0 All apps, 1 Hosts, 2 Connections, then the apps.
+    // The row the keyboard is on: 0 All apps, 1 Hosts, 2 Connections, 3 Hub, then the apps.
     in property <int> cursor;
     // "3 apps on 2 hosts  ·  read every 5 s"
     in property <string> summary;
@@ -204,6 +204,8 @@ export global Monitoring {
     callback open-all();
     callback open-hosts();
     callback open-connections();
+    // The hub: its setup, every uptime check and every error project (`hub-model.slint`).
+    callback open-hub();
     // Open an app at its Alerts tab (a click on the count of its open alerts).
     callback open-alerts(id: string);
     // Alerts nobody has looked at yet, over every app; the badge of the section.
@@ -527,7 +529,8 @@ export global Monitoring {
     callback agent-sudo-submit(text: string);
 
     // The dialog over the page: "" | "name" | "scan" | "provider" | "connection" | "build-log"
-    // | "agent" | "agent-sudo".
+    // | "agent" | "agent-sudo" | "hub-setup" | "hub-check" | "hub-secret" | "hub-endpoint"
+    // | "hub-project".
     in property <string> dialog;
     callback dialog-close();
 

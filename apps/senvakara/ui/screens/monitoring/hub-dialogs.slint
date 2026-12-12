@@ -1,0 +1,390 @@
+// The dialogs of the hub: its setup with the parameters of `monitoring.hub`, a web
+// endpoint, an error project, and a secret that is shown once (a heartbeat token with its ping
+// URL, or the upload token of a project's source maps). Rust fills, checks and saves them
+// (`src/monitoring/hub`, `src/monitoring/uptime`, `src/monitoring/errors`). The dialog of a check
+// is in `check-dialog.slint`.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { DialogFrame } from "../../components/dialogs.slint";
+import { Button, CheckBox, GroupTitle, Hint, Notice, Select, TextField } from "../../components/widgets.slint";
+import { Monitoring } from "model.slint";
+import { MonHub } from "hub-model.slint";
+import { MonErrors } from "errors-model.slint";
+
+// One option with the sentence that explains it.
+export component Explained inherits VerticalLayout {
+    in property <string> help;
+
+    spacing: 2px;
+
+    @children
+
+    Hint {
+        text: root.help;
+        ink: Theme.text-faint;
+    }
+}
+
+export component DialogButtons inherits HorizontalLayout {
+    in property <string> action;
+    in property <bool> busy;
+    callback apply();
+
+    alignment: end;
+    spacing: Theme.space-2;
+
+    Button {
+        text: "Cancel";
+        clicked => {
+            Monitoring.dialog-close();
+        }
+    }
+
+    Button {
+        text: root.busy ? "Saving..." : root.action;
+        kind: "primary";
+        accessible-label: root.action;
+        enabled: !root.busy;
+        reason: "The hub is being asked.";
+        clicked => {
+            root.apply();
+        }
+    }
+}
+
+export component MonHubDialog inherits DialogFrame {
+    title: MonHub.setup-title;
+    panel-width: Theme.monitoring-scan-width;
+    dismissed => {
+        Monitoring.dialog-close();
+    }
+
+    Hint {
+        text: "Turns the agent of this host into the hub: it runs the uptime checks and takes the errors your applications send. Its settings go to /etc/senvakara/hub.json; its data stays on the host when the hub is removed.";
+    }
+
+    Notice {
+        kind: "info";
+        text: "This needs root on the host once. The sudo password is asked for this run and is never written to disk.";
+    }
+
+    ScrollView {
+        height: Theme.monitoring-scan-list;
+
+        VerticalLayout {
+            alignment: start;
+            padding-right: Theme.space-3;
+            spacing: Theme.space-3;
+
+            Explained {
+                help: "Runs HTTP, TCP, DNS, certificate, ping and heartbeat checks from this host.";
+
+                CheckBox {
+                    text: "Uptime checks";
+                    checked: MonHub.opt-uptime;
+                    toggled(on) => {
+                        MonHub.opt-uptime = on;
+                    }
+                }
+            }
+
+            Explained {
+                help: "Takes the errors of applications that use a Sentry SDK with a DSN of this hub.";
+
+                CheckBox {
+                    text: "Error intake";
+                    checked: MonHub.opt-errors;
+                    toggled(on) => {
+                        MonHub.opt-errors = on;
+                    }
+                }
+            }
+
+            Explained {
+                help: "The intake listens on loopback only by default. It is published only through your own proxy or tunnel, which forwards just /hb/ and /api/. Caddy and nginx are set up for you on this host; for a Cloudflare Tunnel the run prints what to add in the dashboard; with \"My own proxy or tunnel\" nothing is published by the setup.";
+
+                Select {
+                    label: "Publish the intake through";
+                    model: MonHub.publishes;
+                    index: MonHub.opt-publish;
+                    picked(index) => {
+                        MonHub.opt-publish = index;
+                    }
+                }
+            }
+
+            if MonHub.opt-publish == 1 || MonHub.opt-publish == 2: Explained {
+                help: "The public name of the hub, such as hub.example.org. Caddy and nginx need it.";
+
+                TextField {
+                    label: "Domain";
+                    placeholder: "hub.example.org";
+                    mono: true;
+                    text <=> MonHub.opt-domain;
+                }
+            }
+
+            if MonHub.opt-publish == 2: Explained {
+                help: "nginx only. Leave both empty to use the Let's Encrypt files of the domain.";
+
+                HorizontalLayout {
+                    spacing: Theme.space-2;
+
+                    TextField {
+                        label: "TLS certificate file";
+                        mono: true;
+                        text <=> MonHub.opt-cert;
+                    }
+
+                    TextField {
+                        label: "TLS key file";
+                        mono: true;
+                        text <=> MonHub.opt-key;
+                    }
+                }
+            }
+
+            Explained {
+                help: "The local port of the intake, 1024 to 65535 (default 8790).";
+
+                TextField {
+                    label: "Intake port";
+                    placeholder: "8790";
+                    text <=> MonHub.opt-port;
+                }
+            }
+
+            if MonHub.opt-publish == 0: Explained {
+                help: "127.0.0.1 unless your proxy runs on another machine. Then also list that proxy below, or the intake refuses it.";
+
+                TextField {
+                    label: "Intake listens on";
+                    placeholder: "127.0.0.1";
+                    mono: true;
+                    text <=> MonHub.opt-bind;
+                }
+            }
+
+            if MonHub.opt-publish == 0: Explained {
+                help: "Addresses of proxies on other machines whose forwarded client address is trusted, separated by commas, at most 16. Leave empty for a proxy on this host.";
+
+                TextField {
+                    label: "Trusted proxies";
+                    mono: true;
+                    text <=> MonHub.opt-proxies;
+                }
+            }
+
+            Explained {
+                help: "The most disk space the hub's data may take, 16 to 65536 MiB (default 256).";
+
+                TextField {
+                    label: "Hub store cap in MiB";
+                    placeholder: "256";
+                    text <=> MonHub.opt-store-cap;
+                }
+            }
+
+            Explained {
+                help: "The most one error project may keep, 1 to 4096 MiB (default 64). The oldest events go first.";
+
+                TextField {
+                    label: "Quota per error project in MiB";
+                    placeholder: "64";
+                    text <=> MonHub.opt-project-quota;
+                }
+            }
+
+            Explained {
+                help: "The most all source maps may take, 32 to 4096 MiB (default 64). The oldest release goes first.";
+
+                TextField {
+                    label: "Source maps cap in MiB";
+                    placeholder: "64";
+                    text <=> MonHub.opt-maps-cap;
+                }
+            }
+        }
+    }
+
+    if MonHub.setup-problem != "": Notice {
+        kind: "danger";
+        text: MonHub.setup-problem;
+    }
+
+    DialogButtons {
+        action: "Set up";
+        apply => {
+            MonHub.apply();
+        }
+    }
+}
+
+// A secret shown once. Its lines live in the model only while this dialog is open.
+export component MonSecretDialog inherits DialogFrame {
+    title: MonHub.secret-title;
+    panel-width: Theme.monitoring-scan-width;
+    dismissed => {
+        Monitoring.dialog-close();
+    }
+
+    Notice {
+        kind: "warning";
+        text: "This is shown once. Copy it now: Senvakara does not keep it, and the hub keeps only its hash.";
+    }
+
+    Hint {
+        text: MonHub.secret-what;
+    }
+
+    for line[index] in MonHub.secret-lines: VerticalLayout {
+        spacing: Theme.space-1;
+
+        GroupTitle {
+            text: line.label;
+        }
+
+        HorizontalLayout {
+            spacing: Theme.space-2;
+
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                height: Theme.row;
+                border-radius: Theme.radius;
+                background: Theme.ground;
+
+                Text {
+                    x: Theme.space-3;
+                    width: parent.width - 2 * Theme.space-3;
+                    vertical-alignment: center;
+                    text: line.value;
+                    color: Theme.text;
+                    font-family: Theme.mono;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: line.label;
+                }
+            }
+
+            Button {
+                text: "Copy";
+                accessible-label: "Copy " + line.label;
+                clicked => {
+                    MonHub.secret-copy(index);
+                }
+            }
+        }
+    }
+
+    if MonHub.secret-copied != "": Hint {
+        text: MonHub.secret-copied;
+        ink: Theme.success;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+
+        Button {
+            text: "Done";
+            kind: "primary";
+            accessible-label: "Done, close and forget the secret";
+            clicked => {
+                Monitoring.dialog-close();
+            }
+        }
+    }
+}
+
+export component MonEndpointDialog inherits DialogFrame {
+    title: "Add a web endpoint";
+    panel-width: Theme.monitoring-agent-width;
+    dismissed => {
+        Monitoring.dialog-close();
+    }
+
+    Hint {
+        text: "A web endpoint is a component of an app that the hub watches from outside. It gets the rules \"endpoint down\" and \"certificate expiring\". Link checks to it afterwards.";
+    }
+
+    Select {
+        label: "App";
+        model: MonHub.end-apps;
+        index: MonHub.end-app;
+        picked(index) => {
+            MonHub.end-app = index;
+        }
+    }
+
+    TextField {
+        label: "Endpoint name";
+        placeholder: "Website";
+        text <=> MonHub.end-name;
+    }
+
+    TextField {
+        label: "Address";
+        placeholder: "https://app.example.com/";
+        mono: true;
+        text <=> MonHub.end-url;
+        accepted => {
+            MonHub.end-save();
+        }
+    }
+
+    if MonHub.end-problem != "": Notice {
+        kind: "danger";
+        text: MonHub.end-problem;
+    }
+
+    DialogButtons {
+        action: "Add endpoint";
+        apply => {
+            MonHub.end-save();
+        }
+    }
+}
+
+export component MonProjectDialog inherits DialogFrame {
+    title: MonErrors.proj-title;
+    panel-width: Theme.monitoring-agent-width;
+    dismissed => {
+        Monitoring.dialog-close();
+    }
+
+    Hint {
+        text: MonErrors.proj-attach ? "The project becomes an error project component of the app, with the rules \"error spike\", \"new issue\" and \"regression\"." : "A project has its own keys, DSNs, issues and source maps. With an app it also becomes a component of that app with its alert rules.";
+    }
+
+    if !MonErrors.proj-attach: TextField {
+        label: "Project name";
+        placeholder: "checkout";
+        text <=> MonErrors.proj-name;
+        enabled: !MonErrors.proj-saving;
+    }
+
+    Select {
+        label: "App";
+        model: MonErrors.proj-apps;
+        index: MonErrors.proj-app;
+        enabled: !MonErrors.proj-saving;
+        picked(index) => {
+            MonErrors.proj-app = index;
+        }
+    }
+
+    if MonErrors.proj-problem != "": Notice {
+        kind: "danger";
+        text: MonErrors.proj-problem;
+    }
+
+    DialogButtons {
+        action: MonErrors.proj-attach ? "Attach project" : "Create project";
+        busy: MonErrors.proj-saving;
+        apply => {
+            MonErrors.proj-save();
+        }
+    }
+}

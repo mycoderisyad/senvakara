@@ -1,7 +1,8 @@
 //! The All apps table: its columns, the value of every cell and the order of its rows.
 //!
 //! A column a later task fills gets its value in [`cell`], the one place that decides what a
-//! cell says; until then the cell says "Not available" and what it is waiting for. A hosted
+//! cell says; until then the cell says "Not available" and what it is waiting for. The Uptime
+//! and Errors cells come from the hub (`hub::facts`), which says why when it has no answer. A hosted
 //! app has no CPU or memory at all (MONITORING.md section 9.1): it says so as well, and never
 //! shows a number that was not read.
 
@@ -25,12 +26,13 @@ pub(super) enum Column {
     Requests,
     ErrorRate,
     Slowest,
+    Uptime,
     Errors,
     Deploy,
 }
 
 /// Every column, in the order of the table. The cells of a row are the ones after Status.
-pub(super) const COLUMNS: [Column; 10] = [
+pub(super) const COLUMNS: [Column; 11] = [
     Column::Name,
     Column::Status,
     Column::Alerts,
@@ -39,6 +41,7 @@ pub(super) const COLUMNS: [Column; 10] = [
     Column::Requests,
     Column::ErrorRate,
     Column::Slowest,
+    Column::Uptime,
     Column::Errors,
     Column::Deploy,
 ];
@@ -54,6 +57,7 @@ impl Column {
             Column::Requests => "requests",
             Column::ErrorRate => "error-rate",
             Column::Slowest => "slowest",
+            Column::Uptime => "uptime",
             Column::Errors => "errors",
             Column::Deploy => "deploy",
         }
@@ -73,6 +77,7 @@ impl Column {
             Column::Requests => "Requests/min",
             Column::ErrorRate => "Error rate",
             Column::Slowest => "Slowest",
+            Column::Uptime => "Uptime",
             Column::Errors => "Errors",
             Column::Deploy => "Last deploy",
         }
@@ -95,6 +100,9 @@ impl Column {
             Column::Requests => "Requests per minute, from web server access logs.",
             Column::ErrorRate => "The share of requests answered with an error.",
             Column::Slowest => "The slowest response in the time range.",
+            Column::Uptime => {
+                "Whether the app's web endpoints are up, as the hub's checks last found them."
+            }
             Column::Errors => "Application errors that are not resolved yet.",
             Column::Deploy => "When the app was last deployed.",
         }
@@ -166,7 +174,8 @@ pub(super) fn cell(column: Column, summary: &AppSummary, open_alerts: u32) -> Ce
         Column::Requests | Column::ErrorRate | Column::Slowest => {
             Cell::missing("needs access logs")
         }
-        Column::Errors => Cell::missing("needs the hub"),
+        // The hub's answers are put in by [`AppRow::with_hub`] once they were read.
+        Column::Uptime | Column::Errors => Cell::missing("needs the hub"),
         Column::Deploy => Cell::missing("no provider connected"),
         Column::Name | Column::Status => Cell::missing(""),
     }
@@ -203,6 +212,17 @@ impl AppRow {
                 .map(|column| cell(*column, summary, open_alerts))
                 .collect(),
         }
+    }
+
+    /// The row with what the hub said of the app's endpoints and error projects.
+    pub(super) fn with_hub(mut self, uptime: Cell, errors: Cell) -> AppRow {
+        for (column, cell) in [(Column::Uptime, uptime), (Column::Errors, errors)] {
+            let index = COLUMNS[2..].iter().position(|other| *other == column);
+            if let Some(slot) = index.and_then(|index| self.cells.get_mut(index)) {
+                *slot = cell;
+            }
+        }
+        self
     }
 
     fn number(&self, column: Column) -> Option<f64> {

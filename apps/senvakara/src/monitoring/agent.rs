@@ -225,15 +225,22 @@ impl App {
                 }
             }
         }
-        for host_id in ended {
+        for key in ended {
+            // A run of the hub roles is kept under the hub's own key.
+            let hub_host = key.strip_prefix("hub:");
+            let host_id = hub_host.unwrap_or(&key).to_string();
             if agents.typed.borrow_mut().remove(&host_id) {
                 self.backend.workflow_sudo_forget(Some(&host_id));
+            }
+            if hub_host.is_some() {
+                self.monitoring_hub_load(true);
+                continue;
             }
             // What the charts knew of this host's history is about the agent as it was.
             self.mon.charts.history.reset();
             self.monitoring_agent_check(&host_id);
         }
-        self.monitoring_publish_hosts();
+        self.monitoring_agent_progress_changed();
     }
 
     /// The agent of `host_id` as its host card shows it.

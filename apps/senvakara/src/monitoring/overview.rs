@@ -252,7 +252,22 @@ impl App {
         let scale = ui.window().scale_factor();
         let totals = tiles(&self.mon.live.borrow().rings, app_id, &style, scale);
         sync_rows(&self.mon.total_model, totals);
-        let rows: Vec<MonComponent> = lines.iter().map(line_view).collect();
+        let rows: Vec<MonComponent> = lines
+            .iter()
+            .map(|line| {
+                let mut row = line_view(line);
+                // A web endpoint and an error project are not read from a host: what the
+                // hub said of them stands in for "Not measured".
+                if let Some(facts) = self.monitoring_hub_facts(&line.id) {
+                    row.tone = facts.tone.into();
+                    row.status = facts.word.into();
+                    if !facts.note.is_empty() {
+                        row.note = facts.note.into();
+                    }
+                }
+                row
+            })
+            .collect();
         sync_rows(&self.mon.component_model, rows);
         ui.global::<Monitoring>()
             .set_totals_note(totals_note(lines).into());

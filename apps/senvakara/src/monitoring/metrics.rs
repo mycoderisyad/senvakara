@@ -416,6 +416,8 @@ impl App {
     pub(super) fn monitoring_with_charts(&self, f: impl FnOnce(&ChartGroup)) {
         // The group may call back into the section (its range changed), so no borrow is held.
         let group = match self.mon.tab.get() {
+            // The history of a check is drawn on the Hub page as well as on the Uptime tab.
+            _ if self.monitoring_uptime_group().is_some() => self.monitoring_uptime_group(),
             Tab::Logs => self.monitoring_logs_group(),
             Tab::Access => self.monitoring_access_group(),
             Tab::Deploys => self.monitoring_deploys_group(),

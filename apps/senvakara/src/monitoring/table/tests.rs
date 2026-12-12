@@ -158,9 +158,37 @@ fn open_alerts_are_counted_and_the_columns_of_later_tasks_say_what_they_wait_for
     assert_eq!(reason(Column::Requests), "needs access logs");
     assert_eq!(reason(Column::ErrorRate), "needs access logs");
     assert_eq!(reason(Column::Slowest), "needs access logs");
+    assert_eq!(reason(Column::Uptime), "needs the hub");
     assert_eq!(reason(Column::Errors), "needs the hub");
     assert_eq!(reason(Column::Deploy), "no provider connected");
     assert_eq!(row.cells.len(), COLUMNS.len() - 2);
+}
+
+#[test]
+fn what_the_hub_said_fills_the_uptime_and_errors_columns_and_no_other() {
+    let plain = AppRow::of(&summary("shop", Some(1.0), Some(1)), Status::Fine, 0);
+    let row = plain.clone().with_hub(
+        Cell::of(0.0, "Up".to_string()),
+        Cell::missing("no error project"),
+    );
+    let place = |column: Column| {
+        COLUMNS[2..]
+            .iter()
+            .position(|other| *other == column)
+            .expect("a cell column")
+    };
+    let uptime = &row.cells[place(Column::Uptime)];
+    assert_eq!((uptime.text.as_str(), uptime.value), ("Up", Some(0.0)));
+    let errors = &row.cells[place(Column::Errors)];
+    assert_eq!(
+        (errors.reason.as_str(), errors.value),
+        ("no error project", None)
+    );
+    for (index, cell) in row.cells.iter().enumerate() {
+        if index != place(Column::Uptime) && index != place(Column::Errors) {
+            assert_eq!(cell, &plain.cells[index]);
+        }
+    }
 }
 
 #[test]

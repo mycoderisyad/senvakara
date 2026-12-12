@@ -220,6 +220,8 @@ impl App {
         self.monitoring_access_leave();
         self.monitoring_security_leave();
         self.monitoring_deploys_leave();
+        self.monitoring_uptime_leave();
+        self.monitoring_errors_leave();
         self.monitoring_alerts_leave();
         self.mon.alerts.forget_landing();
         self.monitoring_dialog_close();

@@ -171,12 +171,16 @@ pub(super) fn interval_labels() -> Vec<String> {
     INTERVALS.iter().map(|secs| format!("{secs} s")).collect()
 }
 
-/// What a run does to the agent.
+/// What a run does to the agent, or to the hub roles of a host's agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Work {
     Install,
     Update,
     Remove,
+    /// Set the hub roles up or change their settings (`monitoring.hub`).
+    HubSetup,
+    /// Turn the hub roles off; the hub's data stays on the host.
+    HubRemove,
 }
 
 impl Work {
@@ -193,6 +197,8 @@ impl Work {
             Work::Install => "Installing",
             Work::Update => "Updating",
             Work::Remove => "Removing",
+            Work::HubSetup => "Setting up the hub",
+            Work::HubRemove => "Removing the hub",
         }
     }
 
@@ -201,6 +207,8 @@ impl Work {
             Work::Install => "Installed",
             Work::Update => "Updated",
             Work::Remove => "Removed",
+            Work::HubSetup => "The hub is set up",
+            Work::HubRemove => "The hub is removed",
         }
     }
 
@@ -209,6 +217,8 @@ impl Work {
             Work::Install => "The install",
             Work::Update => "The update",
             Work::Remove => "The remove",
+            Work::HubSetup => "The hub setup",
+            Work::HubRemove => "The hub remove",
         }
     }
 }

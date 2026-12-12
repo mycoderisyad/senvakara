@@ -14,8 +14,15 @@ import { ConnectionsPage, MonConnectionDialog } from "monitoring/connections.sli
 import { MonProviderDialog } from "monitoring/provider-add.slint";
 import { MonBuildLogDialog } from "monitoring/deploys.slint";
 import { MonAgentDialog, MonAgentSudoDialog } from "monitoring/agent.slint";
+import { MonHub, HubCheck, HubIncident, HubWindow, HubSecretLine } from "monitoring/hub-model.slint";
+import { MonErrors, ErrIssue, ErrEvent, ErrFrame, ErrException, ErrPair, ErrKey, ErrRelease } from "monitoring/errors-model.slint";
+import { HubPage } from "monitoring/hub.slint";
+import { MonHubDialog, MonSecretDialog, MonEndpointDialog, MonProjectDialog } from "monitoring/hub-dialogs.slint";
+import { MonCheckDialog } from "monitoring/check-dialog.slint";
 
 export { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonAgent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost, MonNameDialog, MonScanDialog, MonConnectionDialog, MonProviderDialog, MonBuildLogDialog, MonAgentDialog, MonAgentSudoDialog }
+
+export { MonHub, HubCheck, HubIncident, HubWindow, HubSecretLine, MonErrors, ErrIssue, ErrEvent, ErrFrame, ErrException, ErrPair, ErrKey, ErrRelease, MonHubDialog, MonCheckDialog, MonSecretDialog, MonEndpointDialog, MonProjectDialog }
 
 export component MonitoringPage inherits VerticalLayout {
     PageToolbar {
@@ -54,6 +61,8 @@ export component MonitoringPage inherits VerticalLayout {
             if Monitoring.page == "hosts": HostsPage { }
 
             if Monitoring.page == "connections": ConnectionsPage { }
+
+            if Monitoring.page == "hub": HubPage { }
 
             if Monitoring.page == "app": AppPage { }
         }

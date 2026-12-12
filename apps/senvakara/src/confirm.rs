@@ -118,6 +118,8 @@ pub enum Pending {
     RemoveMonitoringAgent(String),
     /// Id of a host: forget its monitoring agent and the secret saved for it.
     ForgetMonitoringAgent(String),
+    /// A question of the monitoring hub: which one, and about what, is in the value.
+    MonitoringHub(crate::monitoring::HubAsk),
 }
 
 impl App {
@@ -285,6 +287,7 @@ impl App {
             Pending::RemoveMonitoringRule(id) => self.monitoring_rule_remove_confirmed(id),
             Pending::RemoveMonitoringAgent(id) => self.monitoring_agent_remove_confirmed(id),
             Pending::ForgetMonitoringAgent(id) => self.monitoring_agent_forget_confirmed(id),
+            Pending::MonitoringHub(ask) => self.monitoring_hub_confirmed(ask),
         }
     }
 }

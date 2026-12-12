@@ -21,6 +21,7 @@ import { WfLive } from "screens/workflows/live-model.slint";
 import { WfLayers, WfLayer } from "screens/workflows/layers.slint";
 import { HomeScreen, Nav } from "screens/home.slint";
 import { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonAgent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost, MonNameDialog, MonScanDialog, MonConnectionDialog, MonProviderDialog, MonBuildLogDialog, MonAgentDialog, MonAgentSudoDialog } from "screens/monitoring.slint";
+import { MonHub, HubCheck, HubIncident, HubWindow, HubSecretLine, MonErrors, ErrIssue, ErrEvent, ErrFrame, ErrException, ErrPair, ErrKey, ErrRelease, MonHubDialog, MonCheckDialog, MonSecretDialog, MonEndpointDialog, MonProjectDialog } from "screens/monitoring.slint";
 import { Confirm, ConfirmDialog } from "components/dialogs.slint";
 import { Tray } from "tray.slint";
 import { RdpDialog, RdpDialogHost } from "components/rdp-dialog.slint";
@@ -50,6 +51,8 @@ export { WfLayers, WfLayer }
 export { ChartView, ChartTick, ChartSeries, StatView, MonBar, MonBarList, StateBarView, StateSpan, TimeRangeView, RangeChoice }
 // the Monitoring section (MON-IMPL-15, MON-IMPL-21)
 export { Monitoring, MonApp, MonColumn, MonCell, MonAppRow, MonComponent, MonAgent, MonHost, MonHostApp, MonHostLine, MonProposal, MonProposalGroup, MonLogSource, MonLogLine, MonLogFile, MonSecRow, MonSecSection, MonSecHost, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost }
+// the hub of the Monitoring section: its setup, uptime checks and error projects
+export { MonHub, HubCheck, HubIncident, HubWindow, HubSecretLine, MonErrors, ErrIssue, ErrEvent, ErrFrame, ErrException, ErrPair, ErrKey, ErrRelease }
 // the questions of the embedded Remote Desktop client (ADR-041)
 export { RdpDialog }
 // the tray icon behind "Keep running in the tray" (MON-IMPL-31)
@@ -191,6 +194,17 @@ export component MainWindow inherits Window {
         if Monitoring.dialog == "agent": MonAgentDialog { }
 
         if Monitoring.dialog == "agent-sudo": MonAgentSudoDialog { }
+
+        // The hub: its setup, a check, a web endpoint, an error project, a secret shown once.
+        if Monitoring.dialog == "hub-setup": MonHubDialog { }
+
+        if Monitoring.dialog == "hub-check": MonCheckDialog { }
+
+        if Monitoring.dialog == "hub-secret": MonSecretDialog { }
+
+        if Monitoring.dialog == "hub-endpoint": MonEndpointDialog { }
+
+        if Monitoring.dialog == "hub-project": MonProjectDialog { }
 
         // The embedded Remote Desktop client: certificate and password questions (ADR-041).
         if RdpDialog.kind != "": RdpDialogHost { }

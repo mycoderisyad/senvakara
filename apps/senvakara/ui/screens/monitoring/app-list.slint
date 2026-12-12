@@ -1,4 +1,4 @@
-// The list on the left of the Monitoring section: "All apps", "Hosts" and "Connections", then every app with
+// The list on the left of the Monitoring section: "All apps", "Hosts", "Connections" and "Hub", then every app with
 // its status mark and, once alerts exist, the count of its open alerts. One click opens a row;
 // with the keyboard, Up and Down move and Enter opens.
 
@@ -166,6 +166,17 @@ export component AppList inherits Rectangle {
                     }
                 }
 
+                ListRow {
+                    text: "Hub";
+                    icon: @image-url("../../icons/monitor.svg");
+                    active: Monitoring.page == "hub";
+                    current: focus.has-focus && Monitoring.cursor == 3;
+                    clicked => {
+                        focus.focus();
+                        Monitoring.open-hub();
+                    }
+                }
+
                 HorizontalLayout {
                     padding-left: Theme.space-3;
                     padding-top: Theme.space-3;
@@ -181,7 +192,7 @@ export component AppList inherits Rectangle {
                     status: app.status;
                     alerts: app.alerts;
                     active: Monitoring.page == "app" && Monitoring.current == app.id;
-                    current: focus.has-focus && Monitoring.cursor == index + 3;
+                    current: focus.has-focus && Monitoring.cursor == index + 4;
                     clicked => {
                         focus.focus();
                         Monitoring.open-app(app.id);

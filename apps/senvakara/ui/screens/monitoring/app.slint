@@ -12,6 +12,8 @@ import { AccessTab } from "access.slint";
 import { SecurityTab } from "security.slint";
 import { DeploysTab } from "deploys.slint";
 import { AlertsTab } from "alerts.slint";
+import { UptimeTab } from "uptime.slint";
+import { ErrorsTab } from "errors.slint";
 
 export component AppPage inherits VerticalLayout {
     HorizontalLayout {
@@ -64,7 +66,10 @@ export component AppPage inherits VerticalLayout {
         alignment: start;
 
         Segmented {
-            width: Monitoring.tabs.length * Theme.monitoring-tab-width;
+            // Nine tabs are wider than the narrowest page: the strip then takes the room there is.
+            preferred-width: Monitoring.tabs.length * Theme.monitoring-tab-width;
+            max-width: self.preferred-width;
+            min-width: 0px;
             items: Monitoring.tabs;
             current: Monitoring.tab;
             picked(id) => {
@@ -82,6 +87,10 @@ export component AppPage inherits VerticalLayout {
     if Monitoring.tab == "access": AccessTab { }
 
     if Monitoring.tab == "security": SecurityTab { }
+
+    if Monitoring.tab == "uptime": UptimeTab { }
+
+    if Monitoring.tab == "errors": ErrorsTab { }
 
     if Monitoring.tab == "deploys": DeploysTab { }
 

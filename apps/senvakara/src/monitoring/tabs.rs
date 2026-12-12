@@ -12,6 +12,11 @@ use super::wording::has_resource_use;
 /// The kind of a component whose access log the Access tab counts.
 pub(super) const SITE_KIND: &str = "web_server_site";
 
+/// The kind of a component the hub checks from outside: the Uptime tab shows its checks.
+pub(super) const ENDPOINT_KIND: &str = "web_endpoint";
+/// The kind of a component that stands for an error project of the hub.
+pub(super) const ERROR_PROJECT_KIND: &str = "error_project";
+
 /// The kinds of component a provider answers for: the Deploys tab reads those.
 const PROVIDER_KINDS: [&str; 3] = ["provider_deployment", "managed_database", "repository"];
 
@@ -25,7 +30,9 @@ pub(super) enum Tab {
     #[default]
     Overview,
     Metrics,
+    Uptime,
     Logs,
+    Errors,
     Access,
     Security,
     Deploys,
@@ -33,10 +40,12 @@ pub(super) enum Tab {
 }
 
 /// Every tab that is built, in the order of the strip.
-const ALL: [Tab; 7] = [
+const ALL: [Tab; 9] = [
     Tab::Overview,
     Tab::Metrics,
+    Tab::Uptime,
     Tab::Logs,
+    Tab::Errors,
     Tab::Access,
     Tab::Security,
     Tab::Deploys,
@@ -49,6 +58,8 @@ impl Tab {
         match self {
             Tab::Overview => "overview",
             Tab::Metrics => "metrics",
+            Tab::Uptime => "uptime",
+            Tab::Errors => "errors",
             Tab::Logs => "logs",
             Tab::Access => "access",
             Tab::Security => "security",
@@ -61,6 +72,8 @@ impl Tab {
         match self {
             Tab::Overview => "Overview",
             Tab::Metrics => "Metrics",
+            Tab::Uptime => "Uptime",
+            Tab::Errors => "Errors",
             Tab::Logs => "Logs",
             Tab::Access => "Access",
             Tab::Security => "Security",
@@ -86,6 +99,15 @@ impl Tab {
             Tab::Logs | Tab::Security => components
                 .iter()
                 .any(|component| component.host_id.is_some()),
+            // The hub checks a web endpoint from outside; the tab says so when no check is
+            // linked to it yet.
+            Tab::Uptime => components
+                .iter()
+                .any(|component| component.kind == ENDPOINT_KIND),
+            // Issues are read from the hub project an error project component stands for.
+            Tab::Errors => components
+                .iter()
+                .any(|component| component.kind == ERROR_PROJECT_KIND),
             // Requests are counted from the access log of a web server site on a host.
             Tab::Access => components
                 .iter()
@@ -180,7 +202,20 @@ mod tests {
         for tab in ALL {
             assert_eq!(Tab::from_id(tab.id()), Some(tab));
         }
-        assert_eq!(Tab::from_id("errors"), None);
+        assert_eq!(Tab::from_id("traces"), None);
+    }
+
+    #[test]
+    fn uptime_needs_a_web_endpoint_and_errors_an_error_project() {
+        let unit = component("service.systemd", Some("h1"));
+        let tabs = available(&[&unit]);
+        assert!(!tabs.contains(&Tab::Uptime) && !tabs.contains(&Tab::Errors));
+        let endpoint = component("web_endpoint", None);
+        let project = component("error_project", None);
+        assert_eq!(
+            available(&[&endpoint, &project]),
+            [Tab::Overview, Tab::Uptime, Tab::Errors, Tab::Alerts]
+        );
     }
 
     #[test]

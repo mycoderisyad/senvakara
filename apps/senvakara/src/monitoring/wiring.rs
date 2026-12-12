@@ -22,6 +22,7 @@ impl App {
         self.monitoring_connections_models(&view);
         self.monitoring_alerts_models(&view);
         self.monitoring_alerts_listen();
+        self.monitoring_hub_init(ui);
         state.column_model.set_vec(column_views(state.sort.get()));
 
         macro_rules! wire {
@@ -32,6 +33,7 @@ impl App {
         }
         wire!(on_open_all, |app| app.monitoring_open_all());
         wire!(on_open_hosts, |app| app.monitoring_open_hosts());
+        wire!(on_open_hub, |app| app.monitoring_open_hub());
         wire!(on_open_app, |app, id| app.monitoring_open_app(&id));
         wire!(on_list_step, |app, delta| app.monitoring_list_step(delta));
         wire!(on_list_activate, |app| app.monitoring_list_activate());
