@@ -9,8 +9,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# Read-only by default (MON-IMPL-51): the build jobs run third-party build scripts and
+# proc macros, so only the publish job, which runs none, may write to the repository.
 permissions:
-  contents: write # `gh release create`
+  contents: read
 
 # One release run per tag or branch at a time; never cancelled half way.
 concurrency:
@@ -37,6 +39,8 @@ jobs:
       CARGO_ZIGBUILD_VERSION: "0.24.1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       # Same toolchain as the Windows job. No build cache: a release agent is built from
       # a clean target folder.
@@ -111,8 +115,12 @@ jobs:
     defaults:
       run:
         shell: bash
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       # First, before the toolchain and the cache: a wrong tag fails in seconds.
       - name: Read version
@@ -207,8 +215,21 @@ jobs:
           name: senvakara-${{ steps.version.outputs.version }}-windows
           path: dist/*
 
+  # Publishing is its own job: it holds the only token that can write and runs no build
+  # tool, only the files the Windows job uploaded.
+  publish:
+    needs: windows
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # `gh release create`
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: senvakara-${{ needs.windows.outputs.version }}-windows
+          path: dist
       - name: Publish GitHub Release
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Senvakara $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Senvakara $GITHUB_REF_NAME" --generate-notes
