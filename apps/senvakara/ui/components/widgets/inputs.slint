@@ -345,11 +345,12 @@ export component BoundField inherits TextField {
 }
 
 // A drop-down list. Rust owns which entry is chosen (`index`) and hears about a pick; the
-// field shows `model[index]` until Rust changes `index`.
+// field shows `model[index]` until Rust changes `index`, or `placeholder` when no entry is chosen.
 export component Select inherits Rectangle {
     in property <[string]> model;
     in property <int> index;
     in property <string> label;
+    in property <string> placeholder;
     in property <bool> enabled: true;
     callback picked(int);
 
@@ -412,8 +413,8 @@ export component Select inherits Rectangle {
             horizontal-stretch: 1;
             min-width: 0px;
             vertical-alignment: center;
-            text: root.index >= 0 && root.index < root.model.length ? root.model[root.index] : "";
-            color: root.usable ? Theme.text : Theme.text-faint;
+            text: root.index >= 0 && root.index < root.model.length ? root.model[root.index] : root.placeholder;
+            color: root.usable && root.index >= 0 ? Theme.text : Theme.text-faint;
             font-size: Theme.text-body;
             overflow: elide;
         }

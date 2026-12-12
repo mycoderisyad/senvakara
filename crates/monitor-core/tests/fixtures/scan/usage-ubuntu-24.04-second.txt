@@ -1,0 +1,848 @@
+@@USE 1
+@@CLK 100
+@@UPTIME 98123.21
+@@MOUNTS
+cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec,relatime,nsdelegate,memory_recursiveprot 0 0
+@@HOST
+cpu  676385 1626 237663 18606804 2136 0 10809 43369 0 0
+cpu0 335628 572 118696 9306216 1081 0 5412 21574 0 0
+cpu1 340757 1053 118966 9300587 1055 0 5396 21795 0 0
+intr 64115311 75 9 0 0 849 0 0 0 1 0 0 0 15 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127344 145594 0 103875 93401 110584 98897 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+ctxt 112590886
+btime 1796890678
+processes 1248663
+procs_running 1
+procs_blocked 0
+softirq 26387654 0 4324641 62 2178840 11 0 6197 9574826 0 10303077
+MemTotal:        4009864 kB
+MemFree:          443276 kB
+MemAvailable:    3337876 kB
+Buffers:           84572 kB
+Cached:          2897844 kB
+SwapCached:            0 kB
+Active:           399460 kB
+Inactive:        2775360 kB
+Active(anon):     215960 kB
+Inactive(anon):        0 kB
+Active(file):     183500 kB
+Inactive(file):  2775360 kB
+Unevictable:           0 kB
+Mlocked:               0 kB
+SwapTotal:        507900 kB
+SwapFree:         507900 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:               712 kB
+Writeback:             0 kB
+AnonPages:        192404 kB
+Mapped:           347100 kB
+Shmem:             23556 kB
+KReclaimable:     228940 kB
+Slab:             305128 kB
+SReclaimable:     228940 kB
+SUnreclaim:        76188 kB
+KernelStack:        4864 kB
+PageTables:         7504 kB
+SecPageTables:         0 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:     2512832 kB
+Committed_AS:    2182912 kB
+VmallocTotal:   34359738367 kB
+VmallocUsed:       22012 kB
+VmallocChunk:          0 kB
+Percpu:             1912 kB
+HardwareCorrupted:     0 kB
+AnonHugePages:         0 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:         0 kB
+FilePmdMapped:         0 kB
+Unaccepted:            0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+DirectMap4k:      186228 kB
+DirectMap2M:     4007936 kB
+DirectMap1G:     2097152 kB
+98123.21 186068.04
+0.06 0.05 0.04 2/303 1249190
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo: 50295568  275697    0    0    0     0          0         0 50295568  275697    0    0    0     0       0          0
+  eth0: 721148851  230414    0    0    0     0          0         0 80133002  197387    0    0    0     0       0          0
+docker0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+br-84888ec66dab: 31365295   91214    0    0    0     0          0         0 21330633  182137    0    0    0     0       0          0
+veth59f4db0: 8146481  111503    0    0    0     0          0         0 16112359  220787    0    0    0     0       0          0
+vethec8a9d7: 33729659  407532    0    0    0     0          0         0 84018340  747827    0    0    0     0       0          0
+veth6e342ae: 48648521  396128    0    0    0     0          0         0 22698534  252556    0    0    0     0       0          0
+veth04baba7: 46531649  364440    0    0    0     0          0         0 22559818  250701    0    0    0     0       0          0
+@@DF
+Filesystem        1-blocks       Used   Available Capacity Mounted on
+/dev/sda       83921281024 4816248832 74821021696       7% /
+@@NPROC
+2
+@@C 0
+@@F cpu.stat
+usage_usec 2757785383
+user_usec 2634108556
+system_usec 123676827
+core_sched.force_idle_usec 0
+nr_periods 0
+nr_throttled 0
+throttled_usec 0
+nr_bursts 0
+burst_usec 0
+@@F memory.current
+8798208
+@@F memory.max
+max
+@@F memory.stat
+anon 2797568
+file 5496832
+kernel 483328
+kernel_stack 16384
+pagetables 139264
+sec_pagetables 0
+percpu 128
+sock 20480
+vmalloc 0
+shmem 4096
+zswap 0
+zswapped 0
+file_mapped 0
+file_dirty 0
+file_writeback 0
+swapcached 0
+anon_thp 0
+file_thp 0
+shmem_thp 0
+inactive_anon 0
+active_anon 2801664
+inactive_file 5492736
+active_file 0
+unevictable 0
+slab_reclaimable 170624
+slab_unreclaimable 137936
+slab 308560
+workingset_refault_anon 0
+workingset_refault_file 0
+workingset_activate_anon 0
+workingset_activate_file 0
+workingset_restore_anon 0
+workingset_restore_file 0
+workingset_nodereclaim 0
+pgscan 0
+pgsteal 0
+pgscan_kswapd 0
+pgscan_direct 0
+pgscan_khugepaged 0
+pgsteal_kswapd 0
+pgsteal_direct 0
+pgsteal_khugepaged 0
+pgfault 8727362
+pgmajfault 0
+pgrefill 0
+pgactivate 0
+pgdeactivate 0
+pglazyfree 0
+pglazyfreed 0
+zswpin 0
+zswpout 0
+zswpwb 0
+thp_fault_alloc 0
+thp_collapse_alloc 0
+thp_swpout 0
+thp_swpout_fallback 0
+@@F memory.events
+low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+@@F io.stat
+8:0 rbytes=761856 wbytes=24977408 rios=41 wios=6098 dbytes=0 dios=0
+@@F pids.current
+1
+@@F cpu.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=19299855
+full avg10=0.00 avg60=0.00 avg300=0.00 total=16931825
+@@F memory.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+@@F io.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=8309
+full avg10=0.00 avg60=0.00 avg300=0.00 total=8236
+@@C 1
+@@GONE
+@@C 2
+@@MEMBER 4d096c777aec5c31013df497d1db05d66ce990948233645d1f71cff36018c31a
+@@F cpu.stat
+usage_usec 518520168
+user_usec 377137753
+system_usec 141382414
+core_sched.force_idle_usec 0
+nr_periods 0
+nr_throttled 0
+throttled_usec 0
+nr_bursts 0
+burst_usec 0
+@@F memory.current
+6230016
+@@F memory.max
+167772160
+@@F memory.stat
+anon 5529600
+file 0
+kernel 700416
+kernel_stack 131072
+pagetables 200704
+sec_pagetables 0
+percpu 1424
+sock 0
+vmalloc 16384
+shmem 0
+zswap 0
+zswapped 0
+file_mapped 0
+file_dirty 0
+file_writeback 0
+swapcached 0
+anon_thp 0
+file_thp 0
+shmem_thp 0
+inactive_anon 0
+active_anon 5529600
+inactive_file 0
+active_file 0
+unevictable 0
+slab_reclaimable 84312
+slab_unreclaimable 249216
+slab 333528
+workingset_refault_anon 0
+workingset_refault_file 0
+workingset_activate_anon 0
+workingset_activate_file 0
+workingset_restore_anon 0
+workingset_restore_file 0
+workingset_nodereclaim 0
+pgscan 0
+pgsteal 0
+pgscan_kswapd 0
+pgscan_direct 0
+pgscan_khugepaged 0
+pgsteal_kswapd 0
+pgsteal_direct 0
+pgsteal_khugepaged 0
+pgfault 14091067
+pgmajfault 0
+pgrefill 0
+pgactivate 0
+pgdeactivate 0
+pglazyfree 0
+pglazyfreed 0
+zswpin 0
+zswpout 0
+zswpwb 0
+thp_fault_alloc 0
+thp_collapse_alloc 0
+thp_swpout 0
+thp_swpout_fallback 0
+@@F memory.events
+low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+@@F io.stat
+@@F pids.current
+8
+@@F cpu.pressure
+some avg10=0.24 avg60=0.06 avg300=0.01 total=89162632
+full avg10=0.12 avg60=0.02 avg300=0.00 total=52995127
+@@F memory.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+@@F io.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=21
+full avg10=0.00 avg60=0.00 avg300=0.00 total=21
+@@MEMBER a279c1694d2869901ed5300dbade15a67c773d287ce736fe01c625670ecb393d
+@@F cpu.stat
+usage_usec 517107214
+user_usec 375372963
+system_usec 141734250
+core_sched.force_idle_usec 0
+nr_periods 0
+nr_throttled 0
+throttled_usec 0
+nr_bursts 0
+burst_usec 0
+@@F memory.current
+6144000
+@@F memory.max
+167772160
+@@F memory.stat
+anon 5443584
+file 0
+kernel 700416
+kernel_stack 131072
+pagetables 196608
+sec_pagetables 0
+percpu 1424
+sock 0
+vmalloc 16384
+shmem 0
+zswap 0
+zswapped 0
+file_mapped 0
+file_dirty 0
+file_writeback 0
+swapcached 0
+anon_thp 0
+file_thp 0
+shmem_thp 0
+inactive_anon 0
+active_anon 5443584
+inactive_file 0
+active_file 0
+unevictable 0
+slab_reclaimable 85232
+slab_unreclaimable 250824
+slab 336056
+workingset_refault_anon 0
+workingset_refault_file 0
+workingset_activate_anon 0
+workingset_activate_file 0
+workingset_restore_anon 0
+workingset_restore_file 0
+workingset_nodereclaim 0
+pgscan 0
+pgsteal 0
+pgscan_kswapd 0
+pgscan_direct 0
+pgscan_khugepaged 0
+pgsteal_kswapd 0
+pgsteal_direct 0
+pgsteal_khugepaged 0
+pgfault 14094252
+pgmajfault 0
+pgrefill 0
+pgactivate 0
+pgdeactivate 0
+pglazyfree 0
+pglazyfreed 0
+zswpin 0
+zswpout 0
+zswpwb 0
+thp_fault_alloc 0
+thp_collapse_alloc 0
+thp_swpout 0
+thp_swpout_fallback 0
+@@F memory.events
+low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+@@F io.stat
+@@F pids.current
+8
+@@F cpu.pressure
+some avg10=0.24 avg60=0.06 avg300=0.01 total=89820931
+full avg10=0.12 avg60=0.02 avg300=0.00 total=53172406
+@@F memory.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+@@F io.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=3
+full avg10=0.00 avg60=0.00 avg300=0.00 total=3
+@@MEMBER 31e3634f2a35909784eb430ca55ef4d82f5656e9aead306d10ca00e01ae4c826
+@@F cpu.stat
+usage_usec 39617761
+user_usec 21338651
+system_usec 18279110
+core_sched.force_idle_usec 0
+nr_periods 0
+nr_throttled 0
+throttled_usec 0
+nr_bursts 0
+burst_usec 0
+@@F memory.current
+13328384
+@@F memory.max
+100663296
+@@F memory.stat
+anon 12300288
+file 16384
+kernel 1011712
+kernel_stack 147456
+pagetables 233472
+sec_pagetables 0
+percpu 208
+sock 0
+vmalloc 16384
+shmem 0
+zswap 0
+zswapped 0
+file_mapped 0
+file_dirty 0
+file_writeback 0
+swapcached 0
+anon_thp 0
+file_thp 0
+shmem_thp 0
+inactive_anon 0
+active_anon 12300288
+inactive_file 16384
+active_file 0
+unevictable 0
+slab_reclaimable 420064
+slab_unreclaimable 174952
+slab 595016
+workingset_refault_anon 0
+workingset_refault_file 0
+workingset_activate_anon 0
+workingset_activate_file 0
+workingset_restore_anon 0
+workingset_restore_file 0
+workingset_nodereclaim 0
+pgscan 0
+pgsteal 0
+pgscan_kswapd 0
+pgscan_direct 0
+pgscan_khugepaged 0
+pgsteal_kswapd 0
+pgsteal_direct 0
+pgsteal_khugepaged 0
+pgfault 11682
+pgmajfault 0
+pgrefill 0
+pgactivate 0
+pgdeactivate 0
+pglazyfree 0
+pglazyfreed 0
+zswpin 0
+zswpout 0
+zswpwb 0
+thp_fault_alloc 0
+thp_collapse_alloc 0
+thp_swpout 0
+thp_swpout_fallback 0
+@@F memory.events
+low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+@@F io.stat
+8:0 rbytes=0 wbytes=86016 rios=0 wios=21 dbytes=0 dios=0
+@@F pids.current
+9
+@@F cpu.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=19930303
+full avg10=0.00 avg60=0.00 avg300=0.00 total=13309884
+@@F memory.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+@@F io.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=21039
+full avg10=0.00 avg60=0.00 avg300=0.00 total=16796
+@@MEMBER 5d0c9a935ef6a93ca9a796c7c2533f23d753dda64c80dd3c9fb9c3e857e79566
+@@F cpu.stat
+usage_usec 3247577
+user_usec 2025003
+system_usec 1222573
+core_sched.force_idle_usec 0
+nr_periods 0
+nr_throttled 0
+throttled_usec 0
+nr_bursts 0
+burst_usec 0
+@@F memory.current
+4276224
+@@F memory.max
+67108864
+@@F memory.stat
+anon 3649536
+file 0
+kernel 626688
+kernel_stack 131072
+pagetables 131072
+sec_pagetables 0
+percpu 1424
+sock 0
+vmalloc 16384
+shmem 0
+zswap 0
+zswapped 0
+file_mapped 0
+file_dirty 0
+file_writeback 0
+swapcached 0
+anon_thp 0
+file_thp 0
+shmem_thp 0
+inactive_anon 0
+active_anon 3649536
+inactive_file 0
+active_file 0
+unevictable 0
+slab_reclaimable 92992
+slab_unreclaimable 235584
+slab 328576
+workingset_refault_anon 0
+workingset_refault_file 0
+workingset_activate_anon 0
+workingset_activate_file 0
+workingset_restore_anon 0
+workingset_restore_file 0
+workingset_nodereclaim 0
+pgscan 0
+pgsteal 0
+pgscan_kswapd 0
+pgscan_direct 0
+pgscan_khugepaged 0
+pgsteal_kswapd 0
+pgsteal_direct 0
+pgsteal_khugepaged 0
+pgfault 6725
+pgmajfault 0
+pgrefill 0
+pgactivate 0
+pgdeactivate 0
+pglazyfree 0
+pglazyfreed 0
+zswpin 0
+zswpout 0
+zswpwb 0
+thp_fault_alloc 0
+thp_collapse_alloc 0
+thp_swpout 0
+thp_swpout_fallback 0
+@@F memory.events
+low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+@@F io.stat
+@@F pids.current
+8
+@@F cpu.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=1160398
+full avg10=0.00 avg60=0.00 avg300=0.00 total=649659
+@@F memory.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+@@F io.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+@@MEMBER fa72248799a7fbe6dd1f7dbba9668c6effaaa68a414ff89b6ec7410dfe314cdc
+@@F cpu.stat
+usage_usec 1508114710
+user_usec 1070889247
+system_usec 437225463
+core_sched.force_idle_usec 0
+nr_periods 0
+nr_throttled 0
+throttled_usec 0
+nr_bursts 0
+burst_usec 0
+@@F memory.current
+114110464
+@@F memory.max
+402653184
+@@F memory.stat
+anon 14671872
+file 90447872
+kernel 8990720
+kernel_stack 212992
+pagetables 1839104
+sec_pagetables 0
+percpu 2192
+sock 0
+vmalloc 16384
+shmem 22458368
+zswap 0
+zswapped 0
+file_mapped 20602880
+file_dirty 8192
+file_writeback 0
+swapcached 0
+anon_thp 0
+file_thp 0
+shmem_thp 0
+inactive_anon 0
+active_anon 37130240
+inactive_file 67989504
+active_file 0
+unevictable 0
+slab_reclaimable 5730184
+slab_unreclaimable 1067280
+slab 6797464
+workingset_refault_anon 0
+workingset_refault_file 0
+workingset_activate_anon 0
+workingset_activate_file 0
+workingset_restore_anon 0
+workingset_restore_file 0
+workingset_nodereclaim 0
+pgscan 0
+pgsteal 0
+pgscan_kswapd 0
+pgscan_direct 0
+pgscan_khugepaged 0
+pgsteal_kswapd 0
+pgsteal_direct 0
+pgsteal_khugepaged 0
+pgfault 47169392
+pgmajfault 0
+pgrefill 0
+pgactivate 0
+pgdeactivate 0
+pglazyfree 0
+pglazyfreed 0
+zswpin 0
+zswpout 0
+zswpwb 0
+thp_fault_alloc 0
+thp_collapse_alloc 0
+thp_swpout 0
+thp_swpout_fallback 0
+@@F memory.events
+low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+@@F io.stat
+8:0 rbytes=8192 wbytes=80211968 rios=2 wios=3640 dbytes=0 dios=0
+@@F pids.current
+13
+@@F cpu.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=94131115
+full avg10=0.00 avg60=0.00 avg300=0.00 total=57711987
+@@F memory.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+@@F io.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=76107
+full avg10=0.00 avg60=0.00 avg300=0.00 total=75561
+@@MEMBER 41a654d73be2dcfea3cd60207c04b841b18835a531b1260f93a308864ceee590
+@@F cpu.stat
+usage_usec 1438082082
+user_usec 1063487559
+system_usec 374594523
+core_sched.force_idle_usec 0
+nr_periods 0
+nr_throttled 0
+throttled_usec 0
+nr_bursts 0
+burst_usec 0
+@@F memory.current
+5320704
+@@F memory.max
+100663296
+@@F memory.stat
+anon 4644864
+file 0
+kernel 675840
+kernel_stack 98304
+pagetables 155648
+sec_pagetables 0
+percpu 1424
+sock 0
+vmalloc 16384
+shmem 0
+zswap 0
+zswapped 0
+file_mapped 0
+file_dirty 0
+file_writeback 0
+swapcached 0
+anon_thp 0
+file_thp 0
+shmem_thp 0
+inactive_anon 0
+active_anon 4644864
+inactive_file 0
+active_file 0
+unevictable 0
+slab_reclaimable 144656
+slab_unreclaimable 238184
+slab 382840
+workingset_refault_anon 0
+workingset_refault_file 0
+workingset_activate_anon 0
+workingset_activate_file 0
+workingset_restore_anon 0
+workingset_restore_file 0
+workingset_nodereclaim 0
+pgscan 0
+pgsteal 0
+pgscan_kswapd 0
+pgscan_direct 0
+pgscan_khugepaged 0
+pgsteal_kswapd 0
+pgsteal_direct 0
+pgsteal_khugepaged 0
+pgfault 31033015
+pgmajfault 0
+pgrefill 0
+pgactivate 0
+pgdeactivate 0
+pglazyfree 0
+pglazyfreed 0
+zswpin 0
+zswpout 0
+zswpwb 0
+thp_fault_alloc 0
+thp_collapse_alloc 0
+thp_swpout 0
+thp_swpout_fallback 0
+@@F memory.events
+low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+@@F io.stat
+@@F pids.current
+6
+@@F cpu.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=113732973
+full avg10=0.00 avg60=0.00 avg300=0.00 total=61729916
+@@F memory.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=8
+full avg10=0.00 avg60=0.00 avg300=0.00 total=8
+@@F io.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=1576
+full avg10=0.00 avg60=0.00 avg300=0.00 total=1537
+@@C 3
+@@F cpu.stat
+usage_usec 1438082082
+user_usec 1063487559
+system_usec 374594523
+core_sched.force_idle_usec 0
+nr_periods 0
+nr_throttled 0
+throttled_usec 0
+nr_bursts 0
+burst_usec 0
+@@F memory.current
+5320704
+@@F memory.max
+100663296
+@@F memory.stat
+anon 4644864
+file 0
+kernel 675840
+kernel_stack 98304
+pagetables 155648
+sec_pagetables 0
+percpu 1424
+sock 0
+vmalloc 16384
+shmem 0
+zswap 0
+zswapped 0
+file_mapped 0
+file_dirty 0
+file_writeback 0
+swapcached 0
+anon_thp 0
+file_thp 0
+shmem_thp 0
+inactive_anon 0
+active_anon 4644864
+inactive_file 0
+active_file 0
+unevictable 0
+slab_reclaimable 144656
+slab_unreclaimable 238184
+slab 382840
+workingset_refault_anon 0
+workingset_refault_file 0
+workingset_activate_anon 0
+workingset_activate_file 0
+workingset_restore_anon 0
+workingset_restore_file 0
+workingset_nodereclaim 0
+pgscan 0
+pgsteal 0
+pgscan_kswapd 0
+pgscan_direct 0
+pgscan_khugepaged 0
+pgsteal_kswapd 0
+pgsteal_direct 0
+pgsteal_khugepaged 0
+pgfault 31033015
+pgmajfault 0
+pgrefill 0
+pgactivate 0
+pgdeactivate 0
+pglazyfree 0
+pglazyfreed 0
+zswpin 0
+zswpout 0
+zswpwb 0
+thp_fault_alloc 0
+thp_collapse_alloc 0
+thp_swpout 0
+thp_swpout_fallback 0
+@@F memory.events
+low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+@@F io.stat
+@@F pids.current
+6
+@@F cpu.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=113732973
+full avg10=0.00 avg60=0.00 avg300=0.00 total=61729916
+@@F memory.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=8
+full avg10=0.00 avg60=0.00 avg300=0.00 total=8
+@@F io.pressure
+some avg10=0.00 avg60=0.00 avg300=0.00 total=1576
+full avg10=0.00 avg60=0.00 avg300=0.00 total=1537
+@@C 4
+@@P 1249311
+@@P 1249312
+@@P 1249313
+@@P 19477
+19477 (sshd) S 1 19477 19477 0 -1 4194560 226836 7959230 0 16 143 798 257412 10489 20 0 1 0 121618 12312576 2048 18446744073709551615 96323232149504 96323232743857 140727637274240 0 0 0 0 4096 81925 1 0 0 17 1 0 0 0 0 0 96323233007952 96323233023440 96324250357760 140727637282321 140727637282339 140727637282339 140727637282793 0
+VmRSS:	    8380 kB
+@@P 1248893
+1248893 (sshd) S 19477 1248893 1248893 0 -1 4194560 886 4995 0 0 6 12 6 18 20 0 1 0 9811584 15360000 2624 18446744073709551615 107194702614528 107194703208881 140721508038768 0 0 0 0 4096 81926 1 0 0 17 1 0 0 0 0 0 107194703472976 107194703488464 107195743264768 140721508040206 140721508040227 140721508040227 140721508040681 0
+VmRSS:	   10700 kB
+@@P 1249005
+1249005 (bash) S 1248893 1249005 1249005 0 -1 4194560 523 14907 0 0 0 1 19 64 20 0 1 0 9811721 7516160 896 18446744073709551615 104991842983936 104991843959597 140735826852512 0 0 0 65536 4 65538 1 0 0 17 0 0 0 0 0 0 104991844182448 104991844231088 104991912611840 140735826857285 140735826857565 140735826857565 140735826857966 0
+VmRSS:	    3728 kB
+@@P 1249185
+1249185 (sh) S 1249005 1249005 1249005 0 -1 4194304 204 12214 0 0 0 0 5 12 20 0 1 0 9812321 2867200 480 18446744073709551615 102616865239040 102616865323037 140730071409840 0 0 0 0 0 65538 1 0 0 17 1 0 0 0 0 0 102616865349072 102616865354272 102617867075584 140730071414132 140730071416379 140730071416379 140730071416812 0
+VmRSS:	    1944 kB
+@@P 1249310
+@@C 5
+@@P 19468
+19468 (haveged) S 1 19468 19468 0 -1 4194560 1702 0 0 0 97 177 0 0 20 0 1 0 121612 8839168 1248 18446744073709551615 103775739338752 103775739350733 140733104995856 0 0 0 0 4096 16387 1 0 0 17 1 0 0 0 0 0 103775739362064 103775739364000 103776421269504 140733105004157 140733105004200 140733105004200 140733105004518 0
+VmRSS:	    5084 kB
+@@C 6
+@@GONE
+@@C 7
+@@NOTMEASURED
+@@END

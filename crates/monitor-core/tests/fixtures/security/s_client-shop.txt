@@ -1,0 +1,45 @@
+Connecting to 127.0.0.1
+depth=0 CN=shop.example.test
+verify error:num=18:self-signed certificate
+verify return:1
+depth=0 CN=shop.example.test
+verify return:1
+CONNECTED(00000003)
+---
+Certificate chain
+ 0 s:CN=shop.example.test
+   i:CN=shop.example.test
+   a:PKEY: ED25519, 256 (bit); sigalg: ED25519
+   v:NotBefore: Dec  1 00:00:00 2026 GMT; NotAfter: Jun 15 12:00:00 2030 GMT
+---
+Server certificate
+-----BEGIN CERTIFICATE-----
+MIIBazCCAR2gAwIBAgIUS0B3+EakMbPcAFYbdLp81795Y54wBQYDK2VwMBwxGjAY
+BgNVBAMMEXNob3AuZXhhbXBsZS50ZXN0MB4XDTI2MTIwMTAwMDAwMFoXDTMwMDYx
+NTEyMDAwMFowHDEaMBgGA1UEAwwRc2hvcC5leGFtcGxlLnRlc3QwKjAFBgMrZXAD
+IQBe/ji1FtaR+l3pRNqMOCjgFN5d0qCWJEB0O0rXQlOCNaNxMG8wHQYDVR0OBBYE
+FJfYJa3GiG4VHNGu2B19ypvcSWJ9MB8GA1UdIwQYMBaAFJfYJa3GiG4VHNGu2B19
+ypvcSWJ9MA8GA1UdEwEB/wQFMAMBAf8wHAYDVR0RBBUwE4IRc2hvcC5leGFtcGxl
+LnRlc3QwBQYDK2VwA0EABfumYBCjnSHXvqzLUuvfbK0hPmABp8xcNDOaAp/+4hM5
+KSxxyE/uoOnE1xrbJPRZLHKu7mfrbpe4AYvoXB86Ag==
+-----END CERTIFICATE-----
+subject=CN=shop.example.test
+issuer=CN=shop.example.test
+---
+No client certificate CA names sent
+Peer signature type: ed25519
+Negotiated TLS1.3 group: X25519MLKEM768
+---
+SSL handshake has read 1819 bytes and written 1637 bytes
+Verification error: self-signed certificate
+---
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Protocol: TLSv1.3
+Server public key is 256 bit
+This TLS version forbids renegotiation.
+Compression: NONE
+Expansion: NONE
+No ALPN negotiated
+Early data was not sent
+Verify return code: 18 (self-signed certificate)
+@@SV-CERT exit:0

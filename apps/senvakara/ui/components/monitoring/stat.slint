@@ -1,0 +1,96 @@
+// A stat tile (MON-IMPL-16): the latest value of one series as a big number with its unit, how
+// it moved over the time range, and a sparkline Rust draws (`src/monitoring/chart/stat.rs`).
+
+import { Theme } from "../../theme.slint";
+
+export struct StatView {
+    label: string,
+    value: string,
+    unit: string,
+    // "+1.2 GiB", "-3 %", "no change", or "" when there is nothing to compare.
+    delta: string,
+    // Whether that move is welcome: "" (neither), "good" or "bad". Rust decides; the sign is in
+    // the text either way.
+    tone: string,
+    spark: image,
+    // Why there is no number ("" when there is one).
+    empty: string,
+}
+
+export component StatTile inherits Rectangle {
+    in property <StatView> view;
+
+    min-width: Theme.stat-width;
+    height: Theme.stat-height;
+    border-radius: Theme.radius-card;
+    background: Theme.surface;
+    accessible-role: text;
+    accessible-label: root.view.empty != "" ? root.view.label + ". " + root.view.empty : root.view.label + ": " + root.view.value + " " + root.view.unit + (root.view.delta == "" ? "" : ", " + root.view.delta + " over the time range");
+
+    VerticalLayout {
+        padding: Theme.space-4;
+        spacing: Theme.space-1;
+
+        Text {
+            text: root.view.label;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+
+        if root.view.empty != "": Text {
+            vertical-stretch: 1;
+            text: root.view.empty;
+            color: Theme.text-faint;
+            font-size: Theme.text-small;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+
+        if root.view.empty == "": HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.space-3;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: Theme.space-1;
+
+                    Text {
+                        text: root.view.value;
+                        color: Theme.text;
+                        font-size: Theme.text-display;
+                        font-weight: Theme.weight-strong;
+                    }
+
+                    Text {
+                        text: root.view.unit;
+                        color: Theme.text-muted;
+                        font-size: Theme.text-body;
+                        vertical-alignment: bottom;
+                    }
+                }
+
+                Text {
+                    text: root.view.delta;
+                    color: root.view.tone == "good" ? Theme.success : root.view.tone == "bad" ? Theme.danger : Theme.text-faint;
+                    font-size: Theme.text-small;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    width: Theme.spark-width;
+                    height: Theme.spark-height;
+                    source: root.view.spark;
+                    image-fit: fill;
+                }
+            }
+        }
+    }
+}

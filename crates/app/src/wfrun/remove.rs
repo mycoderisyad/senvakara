@@ -52,7 +52,7 @@ pub(super) async fn remove_node(
     if node.needs_root {
         check_sudo(ctx, host).await?;
     }
-    let module_dir = upload_module_files(host, node, module).await?;
+    let module_dir = upload_module_files(host, node, module, false).await?;
     // The bundled remove.sh of a deploy needs no source, so a source node that
     // is not set up does not block a Remove; an edited remove.sh may use it.
     let source = super::source::source_head(&ctx.graph, node).unwrap_or_default();

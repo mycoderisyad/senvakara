@@ -106,6 +106,20 @@ pub enum Pending {
     // node actions
     /// Run this action on this node of the open workflow (ADR-038).
     NodeAction(String, senvakara_app::workflow::NodeAction),
+    /// Id of an app of Monitoring: delete it and its components.
+    DeleteMonitoringApp(String),
+    /// Id of a component of Monitoring: take it out of its app.
+    RemoveMonitoringComponent(String),
+    /// Id of a provider connection of Monitoring: delete its token and the connection.
+    RemoveMonitoringConnection(String),
+    /// Id of an alert rule of Monitoring.
+    RemoveMonitoringRule(String),
+    /// Id of a host: run the remove of its monitoring agent.
+    RemoveMonitoringAgent(String),
+    /// Id of a host: forget its monitoring agent and the secret saved for it.
+    ForgetMonitoringAgent(String),
+    /// A question of the monitoring hub: which one, and about what, is in the value.
+    MonitoringHub(crate::monitoring::HubAsk),
 }
 
 impl App {
@@ -265,6 +279,15 @@ impl App {
             Pending::GithubSignOut => self.workflows_account_sign_out(),
             // node actions
             Pending::NodeAction(node, action) => self.workflows_action_confirmed(node, action),
+            Pending::DeleteMonitoringApp(id) => self.monitoring_delete_app_confirmed(id),
+            Pending::RemoveMonitoringComponent(id) => {
+                self.monitoring_remove_component_confirmed(id);
+            }
+            Pending::RemoveMonitoringConnection(id) => self.monitoring_conn_remove_confirmed(id),
+            Pending::RemoveMonitoringRule(id) => self.monitoring_rule_remove_confirmed(id),
+            Pending::RemoveMonitoringAgent(id) => self.monitoring_agent_remove_confirmed(id),
+            Pending::ForgetMonitoringAgent(id) => self.monitoring_agent_forget_confirmed(id),
+            Pending::MonitoringHub(ask) => self.monitoring_hub_confirmed(ask),
         }
     }
 }

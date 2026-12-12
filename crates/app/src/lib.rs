@@ -17,6 +17,7 @@
 //!   internal lock is held, and they must not call back into `App`
 //!   synchronously.
 
+pub mod agentbin;
 pub mod android;
 pub mod android_tools;
 mod api;
@@ -34,6 +35,7 @@ pub mod keychain;
 pub mod logging;
 pub mod mirror;
 pub mod monitor;
+pub mod monitoring;
 pub mod paths;
 pub mod posture;
 pub mod rdp;
@@ -94,7 +96,7 @@ pub use senvakara_adapters_ssh::keys::is_encrypted_private_key;
 pub use senvakara_adapters_ssh::sftp::{Listing, RemoteEntry};
 pub use senvakara_adapters_ssh::{Secret, SshConnection};
 pub use senvakara_core::{CoreError, ErrorCode};
-pub use senvakara_metrics::Metrics;
+pub use senvakara_monitor_core::procfs::Metrics;
 pub use senvakara_storage::{
     DeviceRouteRecord, HostUpsert, KeyKind, PanelRecord, Protocol, RdpSecurity, RecipePermissions,
     RecipeRecord, RecipeSave, RecipeStep, RunRecord, SshAuth, StepRecord, VpnEndpoint,

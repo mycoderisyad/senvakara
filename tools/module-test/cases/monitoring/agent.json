@@ -1,0 +1,66 @@
+{
+  "module": "monitoring.agent",
+  "params": {
+    "agent_sha256": "@sha256:senvakara-agent",
+    "agent_version": "@version:senvakara-agent",
+    "secret_sha256": "5f0c7a1e2d3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5",
+    "sample_interval_secs": "15",
+    "store_cap_mb": 64
+  },
+  "secrets": {},
+  "skip": null,
+  "skip_on": [],
+  "expect_health": "running",
+  "needs": [
+    "docker"
+  ],
+  "uploads": {
+    "senvakara-agent": "env:MODULE_TEST_AGENT_BIN"
+  },
+  "runs": [
+    {
+      "name": "wrong_hash",
+      "when": "before",
+      "params": {
+        "agent_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "expect_check": 2,
+      "expect_apply": 2,
+      "unchanged": true
+    },
+    {
+      "name": "update",
+      "when": "after_health",
+      "replace": {
+        "/usr/local/bin/senvakara-agent": "fixture:agent-old.sh"
+      },
+      "expect_check": 10,
+      "expect_apply": 0,
+      "expect_recheck": 0
+    },
+    {
+      "name": "downgrade_refused",
+      "when": "after_health",
+      "replace": {
+        "/usr/local/bin/senvakara-agent": "fixture:agent-newer.sh"
+      },
+      "expect_check": 2,
+      "expect_apply": 2,
+      "unchanged": true
+    },
+    {
+      "name": "downgrade_allowed",
+      "when": "after_health",
+      "params": {
+        "force_downgrade": true
+      },
+      "expect_check": 10,
+      "expect_apply": 0,
+      "expect_recheck": 0
+    }
+  ],
+  "remove_keeps": [
+    "/var/lib/senvakara-agent"
+  ],
+  "notes": "The agent built for x86_64 in the same workflow run (MODULE_TEST_AGENT_BIN; skipped without it), with Docker so the read-only gate is installed: a wrong SHA-256 refuses check and apply and changes nothing, then install, health as the signed-in user, update over an older agent, a refused and an allowed downgrade, and remove keeping the data folder."
+}

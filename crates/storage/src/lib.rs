@@ -4,13 +4,19 @@
 //! Migrations are versioned with `PRAGMA user_version` and applied in a
 //! transaction (docs/DATABASE.md §5).
 
+mod agents;
+mod alerts;
+mod apps;
+mod connections;
 mod devices;
 mod facts;
 mod github;
 mod graphs;
 mod history;
 mod hosts;
+mod hub;
 mod keychain;
+mod named_files;
 mod outputs;
 mod posture;
 mod recipes;
@@ -19,6 +25,19 @@ mod runs;
 mod workflows;
 mod workspaces;
 
+pub use agents::{AgentRecord, MAX_AGENT_VERSION_LEN};
+pub use alerts::{
+    AlertSettingsRow, InboxRow, InboxSave, RuleRow, RuleSave, RuleSeed, RuleStateRow,
+    DEFAULT_BACKGROUND_SECS, MAX_INBOX_EVENTS, MAX_RULE_JSON_LEN, MIN_BACKGROUND_SECS,
+};
+pub use apps::{
+    AppRecord, ComponentRecord, ComponentSave, COMPONENT_KINDS, COMPONENT_SOURCES,
+    MAX_APP_NAME_LEN, MAX_COMPONENT_NAME_LEN, MAX_LOCATOR_LEN,
+};
+pub use connections::{
+    new_connection_id, ConnectionRecord, ConnectionSave, CONNECTION_OUTCOMES, CONNECTION_PROVIDERS,
+    MAX_CONNECTION_NAME_LEN, MAX_CONNECTION_NOTE_LEN, MAX_CONNECTION_SCOPE_LEN,
+};
 pub use devices::DeviceRouteRecord;
 pub use facts::{HostFactsRecord, MAX_FACTS_JSON_LEN};
 pub use github::{GithubAccountRecord, GithubAccountSave, GithubTokenRefs, MAX_GITHUB_LOGIN_LEN};
@@ -29,7 +48,11 @@ pub use hosts::{
     SshEndpoint, VpnEndpoint, MAX_GROUP_LEN, MAX_SNIPPET_LEN, MAX_TAGS, MAX_TAG_LEN,
     MAX_VPN_ENDPOINTS,
 };
+pub use hub::{
+    is_check_id, HubCheckLink, HubRecord, MAX_CHECK_ID_LEN, MAX_HUB_OPTIONS_LEN, MAX_HUB_URL_LEN,
+};
 pub use keychain::{KeyKind, KeyRecord, KeyUpsert, MAX_KEY_LABEL_LEN};
+pub use named_files::{NamedFileRecord, MAX_NAMED_FILES, MAX_NAMED_PATH_LEN, NAMED_FILE_KINDS};
 pub use outputs::{StepOutput, MAX_OUTPUT_KEY_LEN, MAX_OUTPUT_VALUE_LEN};
 pub use posture::{PostureRecord, MAX_POSTURE_JSON_LEN};
 pub use recipes::{RecipePermissions, RecipeRecord, RecipeSave, RecipeStep};
@@ -51,6 +74,13 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0008_github_accounts.sql"),
     include_str!("../migrations/0009_workflow_runs_v2.sql"),
     include_str!("../migrations/0010_rdp_trust.sql"),
+    include_str!("../migrations/0011_monitoring_apps.sql"),
+    include_str!("../migrations/0012_provider_connections.sql"),
+    include_str!("../migrations/0013_alert_rules.sql"),
+    include_str!("../migrations/0014_alert_inbox.sql"),
+    include_str!("../migrations/0015_monitor_agents.sql"),
+    include_str!("../migrations/0016_monitor_named_files.sql"),
+    include_str!("../migrations/0017_monitor_hub.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -131,9 +161,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("svk-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.db");
-        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 10);
+        let latest = MIGRATIONS.len() as u32;
+        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), latest);
         // Re-opening must not re-run migrations.
-        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), 10);
+        assert_eq!(Db::open(&path).unwrap().schema_version().unwrap(), latest);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -205,7 +236,7 @@ mod tests {
         .unwrap();
 
         let mut db = Db::init(conn).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 10);
+        assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len() as u32);
         assert_eq!(db.get_host("h1").unwrap().display_name, "VPS");
         assert!(db.list_github_accounts().unwrap().is_empty());
         let (account, _) = db
@@ -240,7 +271,7 @@ mod tests {
         .unwrap();
 
         let db = Db::init(conn).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 10);
+        assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len() as u32);
         let rdp = db.get_host("h1").unwrap().rdp.unwrap();
         assert_eq!(rdp.address, "192.0.2.30");
         assert_eq!(rdp.credential_target.as_deref(), Some("TERMSRV/192.0.2.30"));
@@ -253,6 +284,37 @@ mod tests {
             [],
         );
         assert!(refused.is_err());
+    }
+
+    #[test]
+    fn upgrading_from_v10_adds_empty_monitoring_apps_and_keeps_hosts() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        for sql in &MIGRATIONS[..10] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 10).unwrap();
+        conn.execute_batch(
+            "INSERT INTO hosts(id, display_name, os_family, trust_state) VALUES('h1','VPS','linux','trusted');",
+        )
+        .unwrap();
+
+        let mut db = Db::init(conn).unwrap();
+        assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len() as u32);
+        assert_eq!(db.get_host("h1").unwrap().display_name, "VPS");
+        assert!(db.list_apps().unwrap().is_empty());
+        let app = db.create_app("Shop").unwrap();
+        let added = db
+            .add_components(&[ComponentSave {
+                app_id: app.id.clone(),
+                name: "nginx".into(),
+                kind: "service.systemd".into(),
+                host_id: Some("h1".into()),
+                locator: "nginx.service".into(),
+                sources: vec!["agentless".into()],
+            }])
+            .unwrap();
+        assert_eq!(db.list_host_components().unwrap(), added);
     }
 
     #[test]

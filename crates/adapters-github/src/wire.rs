@@ -12,8 +12,9 @@ pub(crate) const MAX_BODY_BYTES: usize = 1024 * 1024;
 /// Items asked for per page of a list (GitHub's maximum).
 pub(crate) const PER_PAGE: usize = 100;
 /// The response headers the client looks at; the rest are dropped.
-pub(crate) const WANTED_HEADERS: [&str; 4] = [
+pub(crate) const WANTED_HEADERS: [&str; 5] = [
     "etag",
+    "link",
     "retry-after",
     "x-ratelimit-remaining",
     "x-ratelimit-reset",
@@ -66,7 +67,7 @@ pub(crate) fn get(path: String) -> Request {
     }
 }
 
-fn repo_path(repo: &RepoName) -> String {
+pub(crate) fn repo_path(repo: &RepoName) -> String {
     // Encoding is a no-op for a parsed RepoName; it stays as a second guard.
     format!("/repos/{}/{}", encode(repo.owner()), encode(repo.name()))
 }
@@ -165,6 +166,25 @@ fn message(response: &Response) -> String {
     } else {
         text
     }
+}
+
+/// `body` with every copy of `secret` replaced by `[redacted]`.
+pub(crate) fn blank(body: &[u8], secret: &[u8]) -> Vec<u8> {
+    if secret.is_empty() {
+        return body.to_vec();
+    }
+    let mut out = Vec::with_capacity(body.len());
+    let mut rest = body;
+    while !rest.is_empty() {
+        if rest.starts_with(secret) {
+            out.extend_from_slice(b"[redacted]");
+            rest = &rest[secret.len()..];
+        } else {
+            out.push(rest[0]);
+            rest = &rest[1..];
+        }
+    }
+    out
 }
 
 /// The error for a body over `limit` bytes.

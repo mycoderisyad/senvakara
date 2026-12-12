@@ -331,9 +331,11 @@ impl Module {
     }
 
     /// A monitoring node (WF-IMPL-10): it installs nothing and only reports, through
-    /// `health.sh`, on something already on the host.
+    /// `health.sh`, on something already on the host. The one monitoring module that
+    /// installs (`monitoring.agent`, MON-IMPL-39) has `apply.sh` and runs like any
+    /// installing module.
     pub fn is_monitor(&self) -> bool {
-        self.manifest.category == Category::Monitoring
+        self.manifest.category == Category::Monitoring && !self.files.contains_key("apply.sh")
     }
 }
 
@@ -426,10 +428,14 @@ pub(crate) fn check_manifest(m: &Manifest, files: &BTreeMap<String, String>) -> 
             m.id
         ));
     }
-    if m.category == Category::Monitoring {
-        return check_monitor(m, files);
-    }
     let has_apply = files.contains_key("apply.sh");
+    if m.category == Category::Monitoring {
+        return if has_apply {
+            check_monitor_installer(m, files)
+        } else {
+            check_monitor(m, files)
+        };
+    }
     match m.executor {
         Executor::SshScript if !m.user_scripts && !has_apply => Err(format!(
             "module {}: an ssh_script module needs apply.sh",
@@ -460,15 +466,36 @@ fn check_monitor(m: &Manifest, files: &BTreeMap<String, String>) -> Result<(), S
             m.id
         ));
     }
-    if !m.needs.is_empty() || m.root_switch.is_some() {
+    if !m.needs.is_empty() || m.root_switch.is_some() || m.service.is_some() {
         return Err(format!(
-            "module {}: a monitoring module needs no permissions",
+            "module {}: a monitoring module needs no permissions and has no [service]",
             m.id
         ));
     }
     if m.params.iter().any(|p| p.kind == ParamKind::Secret) {
         return Err(format!(
             "module {}: a monitoring module takes no secrets",
+            m.id
+        ));
+    }
+    Ok(())
+}
+
+/// A monitoring module that installs something (the host agent, MON-IMPL-39): a
+/// bundled module with the whole contract (check, apply, health, remove), run as
+/// root, with the systemd service it leaves running named in `[service]`.
+fn check_monitor_installer(m: &Manifest, files: &BTreeMap<String, String>) -> Result<(), String> {
+    let all = ["check.sh", "apply.sh", "health.sh", "remove.sh"];
+    let complete = all.iter().all(|f| files.contains_key(*f));
+    let plain = m.executor == Executor::SshScript && !m.user_scripts && m.guard.is_none();
+    let service = m
+        .service
+        .as_ref()
+        .is_some_and(|s| s.kind == service::ServiceKind::Systemd);
+    if !complete || !plain || !m.needs.contains(&Permission::Root) || !service {
+        return Err(format!(
+            "module {}: a monitoring module with apply.sh is a bundled ssh_script module \
+             with check, apply, health and remove scripts, run as root, with a systemd [service]",
             m.id
         ));
     }

@@ -1,0 +1,273 @@
+// The dialog that adds or changes a check of the hub: one form per kind of check. Rust fills,
+// checks and saves it (`src/monitoring/uptime/edit.rs`).
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { DialogFrame } from "../../components/dialogs.slint";
+import { CheckBox, Hint, Notice, Select, TextField } from "../../components/widgets.slint";
+import { Monitoring } from "model.slint";
+import { MonHub } from "hub-model.slint";
+import { DialogButtons, Explained } from "hub-dialogs.slint";
+
+export component MonCheckDialog inherits DialogFrame {
+    title: MonHub.chk-title;
+    panel-width: Theme.monitoring-scan-width;
+    dismissed => {
+        Monitoring.dialog-close();
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        Select {
+            width: Theme.monitoring-list-width;
+            label: "Kind of check";
+            model: MonHub.chk-kinds;
+            index: MonHub.chk-kind;
+            enabled: !MonHub.chk-saving;
+            picked(index) => {
+                MonHub.chk-kind = index;
+            }
+        }
+
+        TextField {
+            horizontal-stretch: 1;
+            label: "Check name";
+            placeholder: "Website";
+            text <=> MonHub.chk-name;
+        }
+    }
+
+    ScrollView {
+        height: Theme.monitoring-scan-list;
+
+        VerticalLayout {
+            alignment: start;
+            padding-right: Theme.space-3;
+            spacing: Theme.space-3;
+
+            if MonHub.chk-kind == 0: VerticalLayout {
+                spacing: Theme.space-3;
+
+                Explained {
+                    help: "An http:// or https:// address without a user or password.";
+
+                    TextField {
+                        label: "Address";
+                        placeholder: "https://app.example.com/health";
+                        mono: true;
+                        text <=> MonHub.chk-url;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: Theme.space-2;
+
+                    Select {
+                        width: Theme.alert-mute-width;
+                        label: "Method";
+                        model: ["GET", "HEAD"];
+                        index: MonHub.chk-method;
+                        picked(index) => {
+                            MonHub.chk-method = index;
+                        }
+                    }
+
+                    TextField {
+                        horizontal-stretch: 1;
+                        label: "Accepted status codes";
+                        placeholder: "200-299";
+                        mono: true;
+                        text <=> MonHub.chk-accepted;
+                    }
+                }
+
+                Hint {
+                    text: "Status codes that count as up: single codes or ranges, separated by commas.";
+                    ink: Theme.text-faint;
+                }
+
+                HorizontalLayout {
+                    spacing: Theme.space-2;
+
+                    Select {
+                        width: Theme.monitoring-list-width;
+                        label: "The body must";
+                        model: ["Not be checked", "Contain a text", "Match a regular expression", "Have a JSON path"];
+                        index: MonHub.chk-body-kind;
+                        picked(index) => {
+                            MonHub.chk-body-kind = index;
+                        }
+                    }
+
+                    if MonHub.chk-body-kind != 0: TextField {
+                        horizontal-stretch: 1;
+                        label: MonHub.chk-body-kind == 1 ? "Text" : MonHub.chk-body-kind == 2 ? "Regular expression" : "JSON path";
+                        placeholder: MonHub.chk-body-kind == 3 ? "$.status" : "";
+                        mono: true;
+                        text <=> MonHub.chk-body;
+                    }
+                }
+
+                if MonHub.chk-body-kind == 3: Explained {
+                    help: "Leave empty to ask only that the path exists and is not null or false. Otherwise a JSON value: \"ok\", 200, true.";
+
+                    TextField {
+                        label: "Equals (optional)";
+                        mono: true;
+                        text <=> MonHub.chk-equals;
+                    }
+                }
+
+                Explained {
+                    help: "Follows up to 3 redirects to the same host. Off, a redirect is judged by its own status code.";
+
+                    CheckBox {
+                        text: "Follow redirects";
+                        checked: MonHub.chk-follow;
+                        toggled(on) => {
+                            MonHub.chk-follow = on;
+                        }
+                    }
+                }
+            }
+
+            if MonHub.chk-kind >= 1 && MonHub.chk-kind <= 4: HorizontalLayout {
+                spacing: Theme.space-2;
+
+                TextField {
+                    horizontal-stretch: 1;
+                    label: MonHub.chk-kind == 2 ? "Name to resolve" : "Host";
+                    placeholder: "app.example.com";
+                    mono: true;
+                    text <=> MonHub.chk-host;
+                }
+
+                if MonHub.chk-kind == 1 || MonHub.chk-kind == 3: TextField {
+                    width: Theme.alert-mute-width;
+                    label: "Port";
+                    placeholder: MonHub.chk-kind == 3 ? "443" : "5432";
+                    text <=> MonHub.chk-port;
+                }
+            }
+
+            if MonHub.chk-kind == 2: Explained {
+                help: "Leave empty when any answer is fine; otherwise the one address the name must resolve to.";
+
+                TextField {
+                    label: "Expected address (optional)";
+                    mono: true;
+                    text <=> MonHub.chk-expect;
+                }
+            }
+
+            if MonHub.chk-kind == 3: Explained {
+                help: "The check is down when the certificate has fewer days left than this, 0 to 365 (default 14).";
+
+                TextField {
+                    label: "Warn this many days ahead";
+                    placeholder: "14";
+                    text <=> MonHub.chk-warn-days;
+                }
+            }
+
+            if MonHub.chk-kind == 5: VerticalLayout {
+                spacing: Theme.space-3;
+
+                Hint {
+                    text: "A heartbeat is a URL your cron job or backup calls after each run. Silence beyond the period and the grace is down. The URL with its token is shown once after the check is saved.";
+                }
+
+                HorizontalLayout {
+                    spacing: Theme.space-2;
+
+                    TextField {
+                        label: "Expected every (seconds)";
+                        placeholder: "86400";
+                        text <=> MonHub.chk-period;
+                    }
+
+                    TextField {
+                        label: "Grace (seconds)";
+                        placeholder: "600";
+                        text <=> MonHub.chk-grace;
+                    }
+                }
+            }
+
+            if MonHub.chk-kind != 5: HorizontalLayout {
+                spacing: Theme.space-2;
+
+                TextField {
+                    label: "Every (seconds)";
+                    placeholder: "60";
+                    text <=> MonHub.chk-interval;
+                }
+
+                TextField {
+                    label: "Timeout (seconds)";
+                    placeholder: "10";
+                    text <=> MonHub.chk-timeout;
+                }
+            }
+
+            if MonHub.chk-kind != 5: Explained {
+                help: "Down when this many of the last checks failed, so one lost packet opens no incident (default 3 of 5).";
+
+                HorizontalLayout {
+                    spacing: Theme.space-2;
+
+                    TextField {
+                        label: "Failures";
+                        placeholder: "3";
+                        text <=> MonHub.chk-failures;
+                    }
+
+                    TextField {
+                        label: "Of the last checks";
+                        placeholder: "5";
+                        text <=> MonHub.chk-window;
+                    }
+                }
+            }
+
+            if MonHub.chk-kind != 5: Explained {
+                help: "Lets this check reach loopback, private and link-local addresses and the hub itself. Leave off for anything public.";
+
+                CheckBox {
+                    text: "Allow private addresses";
+                    checked: MonHub.chk-private;
+                    toggled(on) => {
+                        MonHub.chk-private = on;
+                    }
+                }
+            }
+
+            Explained {
+                help: "The web endpoint of an app this check stands for: its state then shows in the app and feeds the app's alert rules.";
+
+                Select {
+                    label: "Stands for";
+                    model: MonHub.chk-endpoints;
+                    index: MonHub.chk-endpoint;
+                    picked(index) => {
+                        MonHub.chk-endpoint = index;
+                    }
+                }
+            }
+        }
+    }
+
+    if MonHub.chk-problem != "": Notice {
+        kind: "danger";
+        text: MonHub.chk-problem;
+    }
+
+    DialogButtons {
+        action: "Save check";
+        busy: MonHub.chk-saving;
+        apply => {
+            MonHub.chk-save();
+        }
+    }
+}

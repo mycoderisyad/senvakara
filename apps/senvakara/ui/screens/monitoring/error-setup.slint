@@ -1,0 +1,270 @@
+// The setup of one error project (MON-IMPL-49, MON-IMPL-50): its keys with their DSNs, the
+// snippet that adds the SDK to an application, what the project stores, and its source maps
+// per release with the upload token for a bundler plugin. A DSN holds a public key and may be
+// copied freely; the upload token is a secret and is shown once, in its own dialog.
+
+import { Theme } from "../../theme.slint";
+import { Button, GroupTitle, Hint, Notice, Select } from "../../components/widgets.slint";
+import { MonErrors } from "errors-model.slint";
+
+component Mono inherits Rectangle {
+    in property <string> text;
+    in property <string> name;
+
+    height: line.preferred-height + 2 * Theme.space-2;
+    border-radius: Theme.radius;
+    background: Theme.ground;
+
+    line := Text {
+        x: Theme.space-3;
+        y: Theme.space-2;
+        width: parent.width - 2 * Theme.space-3;
+        text: root.text;
+        color: Theme.text;
+        font-family: Theme.mono;
+        font-size: Theme.text-small;
+        wrap: word-wrap;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.name;
+        accessible-description: root.text;
+    }
+}
+
+export component ErrorSetup inherits VerticalLayout {
+    private property <bool> writable: MonErrors.write-reason == "" && !MonErrors.acting;
+    private property <string> reason: MonErrors.acting ? "The hub is being asked." : MonErrors.write-reason;
+
+    spacing: Theme.space-3;
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        GroupTitle {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: MonErrors.project-title;
+            overflow: elide;
+        }
+
+        Button {
+            text: "Attach to an app";
+            accessible-label: "Attach this project to an app";
+            enabled: root.writable;
+            reason: root.reason;
+            clicked => {
+                MonErrors.project-attach();
+            }
+        }
+
+        Button {
+            text: "Delete project";
+            kind: "danger";
+            enabled: root.writable;
+            reason: root.reason;
+            clicked => {
+                MonErrors.project-delete();
+            }
+        }
+    }
+
+    if MonErrors.project-note != "": Hint {
+        text: MonErrors.project-note;
+    }
+
+    if MonErrors.copied != "": Hint {
+        text: MonErrors.copied;
+        ink: Theme.success;
+    }
+
+    GroupTitle {
+        text: "Keys and DSNs";
+    }
+
+    Hint {
+        text: "An application sends its errors with a DSN. The key in it is public: it lets an application send events and nothing else.";
+    }
+
+    VerticalLayout {
+        spacing: Theme.space-2;
+        accessible-role: list;
+        accessible-label: "Keys of the project";
+
+        for item[index] in MonErrors.keys: HorizontalLayout {
+            spacing: Theme.space-2;
+            accessible-role: list-item;
+            accessible-label: "Key " + item.key;
+
+            Mono {
+                horizontal-stretch: 1;
+                name: "DSN of key " + item.key;
+                text: item.dsn != "" ? item.dsn : "Key " + item.key + ". Save the hub's public address on the Hub page to get its DSN.";
+            }
+
+            VerticalLayout {
+                alignment: start;
+
+                Button {
+                    text: "Copy DSN";
+                    accessible-label: "Copy the DSN of key " + item.key;
+                    enabled: item.dsn != "";
+                    reason: "The hub's public address is not saved yet.";
+                    clicked => {
+                        MonErrors.dsn-copy(index);
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: start;
+
+                Button {
+                    text: "Revoke";
+                    kind: "danger";
+                    accessible-label: "Revoke key " + item.key;
+                    enabled: root.writable;
+                    reason: root.reason;
+                    clicked => {
+                        MonErrors.key-revoke(item.key);
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: start;
+
+        Button {
+            text: "Add key";
+            accessible-label: "Add a key to the project";
+            enabled: root.writable;
+            reason: root.reason;
+            clicked => {
+                MonErrors.key-add();
+            }
+        }
+    }
+
+    GroupTitle {
+        text: "Add the SDK to your application";
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        Select {
+            width: Theme.monitoring-list-width;
+            label: "Framework";
+            model: MonErrors.frameworks;
+            index: MonErrors.framework;
+            picked(index) => {
+                MonErrors.framework-picked(index);
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+
+            Hint {
+                text: "The hub speaks the protocol of the official Sentry SDKs; Senvakara ships no SDK. Adding it to your code is the one step that stays with you.";
+                ink: Theme.text-faint;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            Button {
+                text: "Copy snippet";
+                clicked => {
+                    MonErrors.snippet-copy();
+                }
+            }
+        }
+    }
+
+    Mono {
+        name: "Setup snippet";
+        text: MonErrors.snippet;
+    }
+
+    GroupTitle {
+        text: "Storage";
+    }
+
+    for line in MonErrors.quota: Hint {
+        text: line;
+    }
+
+    GroupTitle {
+        text: "Source maps";
+    }
+
+    Hint {
+        text: "Minified JavaScript traces become readable when your build uploads its source maps. Install the Sentry bundler plugin for your bundler, set its url to the hub's public address and its authToken to this project's upload token; the plugin then uploads on every build.";
+    }
+
+    HorizontalLayout {
+        alignment: start;
+
+        Button {
+            text: "New upload token";
+            accessible-label: "Make a new upload token for source maps";
+            enabled: root.writable;
+            reason: root.reason;
+            clicked => {
+                MonErrors.token-new();
+            }
+        }
+    }
+
+    if MonErrors.maps-note != "": Hint {
+        text: MonErrors.maps-note;
+    }
+
+    VerticalLayout {
+        spacing: Theme.space-2;
+        accessible-role: list;
+        accessible-label: "Source maps per release";
+
+        for item in MonErrors.releases: HorizontalLayout {
+            spacing: Theme.space-3;
+            accessible-role: list-item;
+            accessible-label: item.name + ", " + item.detail;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: 2px;
+
+                Text {
+                    text: item.name;
+                    color: Theme.text;
+                    font-family: Theme.mono;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: item.detail;
+                    color: Theme.text-muted;
+                    font-size: Theme.text-small;
+                    overflow: elide;
+                }
+            }
+
+            Button {
+                text: "Delete maps";
+                kind: "danger";
+                accessible-label: "Delete the source maps of " + item.name;
+                enabled: root.writable;
+                reason: root.reason;
+                clicked => {
+                    MonErrors.maps-delete(item.index);
+                }
+            }
+        }
+    }
+}

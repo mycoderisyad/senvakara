@@ -1,0 +1,562 @@
+// The view model of the Monitoring section (MON-IMPL-15 to MON-IMPL-21; MONITORING.md section 3).
+// Rust decides every word, number, order and state (`src/monitoring`); the views only draw these
+// and forward what the user did. Text that came from a host is plain text, cut in Rust.
+
+import { Meter } from "../../data.slint";
+import { MonBarList } from "../../components/monitoring/bar-list.slint";
+import { ChartView } from "../../components/monitoring/chart.slint";
+import { StatView } from "../../components/monitoring/stat.slint";
+import { TimeRangeView } from "../../components/monitoring/time-range.slint";
+import { MonConnection, MonDiscover, MonDeploy } from "provider-model.slint";
+import { MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost } from "alert-model.slint";
+import { MonAgent } from "agent-model.slint";
+
+export { MonAgent, MonConnection, MonDiscover, MonDeploy, MonAlert, MonAlertEvent, MonRule, MonRemovedRule, MonBackgroundApp, MonMarkedHost }
+
+// One app in the list on the left.
+export struct MonApp {
+    id: string,
+    name: string,
+    // "live" | "idle" | "attention", always with `status` as its word.
+    tone: string,
+    // "Fine" | "Problem" | "No data"
+    status: string,
+    // Open alerts; 0 until alerts exist, and then not drawn.
+    alerts: int,
+}
+
+// One column of the All apps table.
+export struct MonColumn {
+    id: string,
+    label: string,
+    // What the number is, for the header's tip and its accessible description.
+    tip: string,
+    // "" | "ascending" | "descending"
+    sort: string,
+}
+
+// One value of a row. A value that is missing says "Not available" and why.
+export struct MonCell {
+    text: string,
+    reason: string,
+    missing: bool,
+}
+
+export struct MonAppRow {
+    id: string,
+    name: string,
+    // Why the app has no or only part of its numbers ("" when it has them all).
+    note: string,
+    tone: string,
+    status: string,
+    // One per column after Name and Status, in the order of `Monitoring.columns`.
+    cells: [MonCell],
+}
+
+// One component of the open app.
+export struct MonComponent {
+    id: string,
+    name: string,
+    // "Docker container", "systemd service", ...
+    kind: string,
+    host: string,
+    tone: string,
+    // "Running" | "Gone" | "Not supported" | "No access" | "Not measured" | "Waiting"
+    status: string,
+    cpu: MonCell,
+    memory: MonCell,
+    pids: MonCell,
+    restarts: MonCell,
+    // A bare process: its numbers are a sum over a process tree.
+    approximate: bool,
+    // The sentence under the row: why a value is missing and what to do; "" when all is read.
+    note: string,
+}
+
+// A component as the Hosts view lists it under its app.
+export struct MonHostLine {
+    name: string,
+    kind: string,
+    // "CPU 12.0 %, memory 1.5 GiB", or why there is nothing.
+    detail: string,
+    tone: string,
+    status: string,
+}
+
+export struct MonHostApp {
+    id: string,
+    name: string,
+    lines: [MonHostLine],
+}
+
+export struct MonHost {
+    id: string,
+    name: string,
+    tone: string,
+    // "Read" | "Skipped" | "Failed" | "Waiting"
+    status: string,
+    // Why the host is skipped or failed and what to do; "" when it is read.
+    note: string,
+    meters: [Meter],
+    // "Load 0.42  ·  Up 3d 2h"
+    facts: string,
+    apps: [MonHostApp],
+    agent: MonAgent,
+}
+
+// One proposal of a scan.
+export struct MonProposal {
+    // Its place in the scan, handed back when it is ticked.
+    index: int,
+    name: string,
+    // Why the scan proposes it, and what to know before adding it.
+    detail: string,
+    // "Already in Shop, Blog" or "".
+    already: string,
+    ticked: bool,
+    // False for one the open app already has.
+    enabled: bool,
+}
+
+export struct MonProposalGroup {
+    title: string,
+    items: [MonProposal],
+}
+
+// One log source of the open app: what it is doing and, when it cannot be read, why.
+export struct MonLogSource {
+    // "journal nginx.service", "docker web", "file /var/log/app.log"
+    label: string,
+    component: string,
+    host: string,
+    tone: string,
+    // "Ready" | "Read" | "Cut" | "Following" | "Re-attaching" | "Stopped" | "Not readable"
+    status: string,
+    // The reason or the counts, as sentences; "" when there is nothing to say.
+    note: string,
+}
+
+// One log line. Text from a host: plain, on one row, cut in Rust.
+export struct MonLogLine {
+    time: string,
+    // "ERROR", "WARN", ... or "-" for a line without a level.
+    level: string,
+    // How the row is tinted beside that word: "" | "warn" | "error" | "faint".
+    tone: string,
+    source: string,
+    text: string,
+}
+
+// A log file the user named for a component.
+export struct MonLogFile {
+    component: string,
+    path: string,
+}
+
+// One finding of the Security tab: an event, a listening port, a package, a control.
+export struct MonSecRow {
+    // The shape beside the word: "live" | "attention" | "idle"
+    tone: string,
+    // "Login failed", "Open", "Fails", "Not read"
+    mark: string,
+    // What it says. Text from a host is plain and cut in Rust.
+    text: string,
+    // When, how many, or the evidence; "" when there is none.
+    detail: string,
+    // The text is addresses, names or a command: drawn in the monospace face.
+    mono: bool,
+}
+
+// One list of a host under its title.
+export struct MonSecSection {
+    title: string,
+    // What the list leaves out or why it is empty; "" when there is nothing to say.
+    note: string,
+    rows: [MonSecRow],
+}
+
+// One host of the Security tab.
+export struct MonSecHost {
+    name: string,
+    // "live" (read whole) | "attention" (a part is missing) | "idle" (skipped)
+    tone: string,
+    // When it was read, or why it was not.
+    status: string,
+    // A tile per number; a part that could not be read says why instead.
+    facts: [StatView],
+    sections: [MonSecSection],
+}
+
+export global Monitoring {
+    // The list on the left.
+    in property <[MonApp]> apps;
+    // What the right-hand side shows: "all" | "hosts" | "connections" | "hub" | "app".
+    in property <string> page: "all";
+    // The open app's id ("" on the other pages).
+    in property <string> current;
+    // The row the keyboard is on: 0 All apps, 1 Hosts, 2 Connections, 3 Hub, then the apps.
+    in property <int> cursor;
+    // "3 apps on 2 hosts  ·  read every 5 s"
+    in property <string> summary;
+    // A failure of the last action, as a sentence; "" when there is none.
+    in property <string> error;
+
+    callback open-all();
+    callback open-hosts();
+    callback open-connections();
+    // The hub: its setup, every uptime check and every error project (`hub-model.slint`).
+    callback open-hub();
+    // Open an app at its Alerts tab (a click on the count of its open alerts).
+    callback open-alerts(id: string);
+    // Alerts nobody has looked at yet, over every app; the badge of the section.
+    in property <int> unread-total;
+    callback open-app(id: string);
+    // Up (-1) and Down (1) in the list, then Enter.
+    callback list-step(delta: int);
+    callback list-activate();
+
+    // All apps.
+    in property <[MonColumn]> columns;
+    in property <[MonAppRow]> rows;
+    callback sort-by(column: string);
+
+    // Hosts.
+    in property <[MonHost]> hosts;
+
+    // The open app.
+    in property <string> app-name;
+    in property <string> app-tone;
+    in property <string> app-status;
+    // The tabs this app has, in order; a tab is listed only when its feature is built and the
+    // app has a source for it.
+    in property <[{id: string, label: string}]> tabs;
+    in property <string> tab: "overview";
+    callback pick-tab(id: string);
+    callback add-app();
+    callback rename-app();
+    callback delete-app();
+
+    // Overview.
+    in property <[StatView]> totals;
+    // Why the totals are partial ("1 of 2 components measured"); "" when they are whole.
+    in property <string> totals-note;
+    in property <[MonComponent]> components;
+    callback add-components();
+    callback remove-component(id: string);
+
+    // Metrics.
+    in property <[ChartView]> charts;
+    in property <TimeRangeView> range;
+    // What the charts hold and what they do not ("The last 60 minutes ... History needs the
+    // agent.").
+    in property <string> metrics-note;
+    // The components that have charts; the charts on screen are those of one of them.
+    in property <[string]> metric-components;
+    in property <int> metric-component;
+    callback metric-pick(index: int);
+    callback chart-resized(id: int, width: length, height: length);
+    callback chart-hovered(id: int, x: length);
+    callback chart-hover-ended(id: int);
+    callback chart-zoomed(id: int, from-x: length, to-x: length);
+    callback chart-series-toggled(id: int, index: int);
+    callback chart-panned(direction: int);
+    callback chart-zoom-stepped(direction: int);
+    callback range-preset(seconds: int);
+    callback range-absolute(from: string, to: string);
+    callback range-live();
+    callback range-stepped(direction: int);
+    callback range-refresh-toggled(on: bool);
+    callback range-refresh-picked(index: int);
+
+    // Logs (MON-IMPL-17, MON-IMPL-18).
+    // "All components", then the components of the app that can have logs.
+    in property <[string]> log-scopes;
+    in property <int> log-scope;
+    callback log-scope-picked(index: int);
+    in-out property <string> log-query;
+    // Why the query does not parse, with its column; "" when it does.
+    in property <string> log-query-problem;
+    callback log-query-edited(text: string);
+    in property <TimeRangeView> log-range;
+    // The count of matches over time, one chart.
+    in property <[ChartView]> log-charts;
+    // "idle" | "searching" | "tailing"
+    in property <string> log-mode: "idle";
+    // Stop was asked; the run's last event is still to come.
+    in property <bool> log-stopping;
+    callback log-search();
+    callback log-stop();
+    callback log-tail-toggled(on: bool);
+    // What the search or the tail found or is doing, as a sentence.
+    in property <string> log-status;
+    // What a search left unread ("" when nothing), and whether "Read on" can continue it.
+    in property <string> log-cut;
+    in property <bool> log-can-continue;
+    callback log-continue();
+    // Lines a tail lost ("" when none).
+    in property <string> log-dropped;
+    // The sources that cannot be read, each with its reason ("" when all can).
+    in property <string> log-unreadable;
+    in property <[MonLogLine]> log-lines;
+    // Bumped when lines arrive at the end: the list follows them while `log-follow` is on.
+    in property <int> log-revision;
+    in-out property <bool> log-follow: true;
+    // The line whose detail is shown, or -1.
+    in property <int> log-cursor: -1;
+    in property <string> log-detail-title;
+    in property <string> log-detail;
+    callback log-line-picked(index: int);
+    // Up (-1) and Down (1) in the list; a page is ten lines.
+    callback log-line-step(delta: int);
+    in property <[MonLogSource]> log-sources;
+    in property <string> log-sources-note;
+    // That note is the failure of the last check.
+    in property <bool> log-sources-failed;
+    callback log-sources-check();
+    // The components a file can be named for: `log-scopes` without its first entry.
+    in property <[string]> log-file-components;
+    in property <[MonLogFile]> log-files;
+    in property <string> log-files-note;
+    in-out property <string> log-file-path;
+    in property <string> log-file-problem;
+    // `component` counts from the first component (the list without "All components").
+    callback log-file-add(component: int, path: string);
+    callback log-file-remove(index: int);
+
+    // The Access tab (MON-IMPL-19): what the app's web server sites answered over a time
+    // range of its own, counted from their access logs.
+    in property <TimeRangeView> access-range;
+    // Requests by status class, then the response time.
+    in property <[ChartView]> access-charts;
+    in property <[StatView]> access-totals;
+    // The status classes, the codes, the busiest paths, the clients.
+    in property <[MonBarList]> access-lists;
+    // What was read of each access log, and why one could not be read.
+    in property <[MonLogSource]> access-logs;
+    // Sentences under the tiles: the response times, what a read left out.
+    in property <[string]> access-notes;
+    // How to log response times, when the log format has none; "" otherwise.
+    in property <string> access-hint;
+    // What the read covers, that it is under way, or why it failed.
+    in property <string> access-status;
+    in property <bool> access-failed;
+    in property <bool> access-reading;
+    callback access-read();
+
+    // The Security tab (MON-IMPL-20): every host of the app's components, read when the tab
+    // opens and on "Read again".
+    in property <[MonSecHost]> sec-hosts;
+    // The certificates of the app's web endpoints; without rows when it has none.
+    in property <MonSecSection> sec-certs;
+    // What a read without the agent cannot see.
+    in property <string> sec-note;
+    // How many hosts were read, that a read is under way, or why it failed.
+    in property <string> sec-status;
+    in property <bool> sec-failed;
+    in property <bool> sec-reading;
+    callback sec-read();
+
+    // Connections (MON-IMPL-23). A token is typed into `conn-token` only; Rust takes it out of
+    // this model with the check and never hands it back.
+    in property <[MonConnection]> connections;
+    // Why the list could not be read; "" when it was.
+    in property <string> conn-status;
+    callback conn-add();
+    callback conn-recheck(id: string);
+    callback conn-reconnect(id: string);
+    callback conn-remove(id: string);
+    in property <string> conn-title;
+    // The dialog replaces the token of a connection: its provider, name and scope are fixed.
+    in property <bool> conn-reconnecting;
+    in property <[string]> conn-providers;
+    in property <int> conn-provider;
+    callback conn-provider-picked(index: int);
+    // Where the token is made, what to tick there, what the scope takes, a limit to know.
+    in property <string> conn-where;
+    in property <[string]> conn-ticks;
+    in property <string> conn-scope-label;
+    in property <string> conn-scope-hint;
+    in property <string> conn-note;
+    in-out property <string> conn-name;
+    in-out property <string> conn-scope;
+    in-out property <string> conn-token;
+    // What is wrong with the form or the save; "" when nothing is.
+    in property <string> conn-problem;
+    // What the provider said about the token, and how: "" | "ok" | "warning" | "refused".
+    in property <string> conn-check;
+    in property <string> conn-check-tone;
+    // "edit" | "checking" | "checked" | "saving"
+    in property <string> conn-phase: "edit";
+    callback conn-check-token(scope: string, token: string);
+    // The scope or the token changed: an earlier check no longer counts.
+    callback conn-edited();
+    callback conn-save(name: string);
+
+    // The provider path of "Add components" (MON-IMPL-27).
+    // "host" | "provider": which of the two dialogs to show.
+    callback add-source-picked(id: string);
+    // "GitHub account", then every connection.
+    in property <[string]> prov-sources;
+    in property <int> prov-source;
+    callback prov-source-picked(index: int);
+    // "pick" | "busy" | "done"
+    in property <string> prov-state: "pick";
+    in property <string> prov-error;
+    // Why the source lists nothing ("Not available: ..."); "" when it listed.
+    in property <string> prov-gap;
+    in property <[MonDiscover]> prov-items;
+    in property <int> prov-picked;
+    in property <bool> prov-adding;
+    callback prov-find();
+    callback prov-toggle(index: int, ticked: bool);
+    callback prov-confirm();
+
+    // The Deploys tab (MON-IMPL-27): read when the tab opens and on "Read again".
+    in property <[MonDeploy]> deploys;
+    // The components whose deployments could not be read, each with its reason.
+    in property <MonSecSection> deploy-gaps;
+    in property <string> deploy-status;
+    in property <bool> deploy-failed;
+    in property <bool> deploy-reading;
+    callback deploy-read();
+    callback deploy-log(index: int);
+    // The provider components of the app; the details below are those of one of them.
+    in property <[string]> deploy-components;
+    in property <int> deploy-component;
+    callback deploy-component-picked(index: int);
+    // Health, domains and security alerts of that component; a part that is missing says why.
+    in property <[MonSecSection]> deploy-sections;
+    // Its requests over the last 24 hours, where the provider counts them.
+    in property <[ChartView]> deploy-charts;
+    in property <string> deploy-traffic-note;
+    in property <string> deploy-detail-status;
+    in property <bool> deploy-detail-reading;
+    // The build log of one deployment, in the dialog "build-log".
+    in property <string> build-log-title;
+    in property <string> build-log-status;
+    in property <[MonLogLine]> build-log-lines;
+
+    // The Alerts tab (MON-IMPL-29, MON-IMPL-30).
+    // "inbox" | "rules" | "settings"
+    in property <string> alert-view: "inbox";
+    callback alert-view-picked(id: string);
+    // The provider rules are being checked ("Check now").
+    in property <bool> alert-checking;
+    callback alert-check();
+    in property <[MonAlert]> alerts;
+    // Why the inbox or the rules could not be read; "" when they were.
+    in property <string> alert-status;
+    // What the last action could not do ("needs the errors hub"); "" when it worked.
+    in property <string> alert-notice;
+    // The entry whose actions and history are shown, or "".
+    in property <string> alert-open;
+    callback alert-toggle(id: string);
+    in property <[MonAlertEvent]> alert-events;
+    in property <string> alert-events-note;
+    // "1 hour", "8 hours", ...: how long a mute lasts.
+    in property <[string]> mute-choices;
+    callback alert-acknowledge(id: string);
+    callback alert-mute(id: string, choice: int);
+    callback alert-unmute(id: string);
+    // The subjects of the open entry, by name: each can be muted on its own.
+    in property <[string]> alert-subjects;
+    callback alert-subject-mute(id: string, subject: int, choice: int);
+    callback alert-subject-unmute(id: string, subject: int);
+    callback alert-jump(id: string);
+    in property <[MonRule]> rules;
+    // The rule whose editor is shown, or "".
+    in property <string> rule-open;
+    callback rule-toggle(id: string);
+    in-out property <string> rule-threshold;
+    in-out property <string> rule-hold;
+    // Why the edit cannot be saved; "" when it can.
+    in property <string> rule-problem;
+    callback rule-enable(id: string, on: bool);
+    callback rule-save(id: string, threshold: string, hold: string);
+    callback rule-mute(id: string, choice: int);
+    callback rule-unmute(id: string);
+    callback rule-remove(id: string);
+    callback rule-reset(id: string);
+    in property <[MonRemovedRule]> removed-rules;
+    callback rule-restore(id: string);
+
+    // The settings of alerts, for every app (MON-IMPL-31 to MON-IMPL-33): the tray, the text of
+    // notifications and background reading. Rust reads them when the view opens.
+    in property <bool> alert-keep-in-tray;
+    in property <bool> alert-generic-text;
+    // The time between two background reads, as typed: "60s", "5m".
+    in-out property <string> alert-interval;
+    // Why the interval cannot be saved; "" when it can.
+    in property <string> alert-interval-problem;
+    // What the background mode does now, in one sentence.
+    in property <string> alert-background-state;
+    in property <[MonBackgroundApp]> alert-background-apps;
+    in property <[MonMarkedHost]> alert-marked-hosts;
+    // Why the settings could not be read or stored; "" when they were.
+    in property <string> alert-settings-status;
+    callback alert-keep-toggled(on: bool);
+    callback alert-generic-toggled(on: bool);
+    callback alert-interval-save(text: string);
+    callback alert-app-background(id: string, on: bool);
+
+    // The host agent (MON-IMPL-40): the actions of a host card, by host id.
+    callback agent-setup(host: string);
+    callback agent-check(host: string);
+    callback agent-remove(host: string);
+    callback agent-forget(host: string);
+    callback agent-cancel(host: string);
+    // The dialog "agent": what is installed, the options with a sentence each, and the button.
+    in property <string> agent-title;
+    in property <string> agent-action;
+    in property <string> agent-what;
+    in property <string> agent-root;
+    in property <[string]> agent-intervals;
+    in-out property <int> agent-interval;
+    in property <string> agent-interval-help;
+    in-out property <string> agent-cap;
+    in property <string> agent-cap-help;
+    in-out property <bool> agent-docker-gate;
+    in property <string> agent-docker-help;
+    in-out property <bool> agent-session-user;
+    in property <string> agent-session-help;
+    in-out property <bool> agent-downgrade;
+    in property <string> agent-downgrade-help;
+    // Why the options cannot be used or the password was not taken; "" when they can.
+    in property <string> agent-problem;
+    callback agent-apply();
+    // The dialog "agent-sudo": the sudo password of one run.
+    in property <string> agent-sudo-host;
+    in property <string> agent-sudo-note;
+    callback agent-sudo-submit(text: string);
+
+    // The dialog over the page: "" | "name" | "scan" | "provider" | "connection" | "build-log"
+    // | "agent" | "agent-sudo" | "hub-setup" | "hub-check" | "hub-secret" | "hub-endpoint"
+    // | "hub-project".
+    in property <string> dialog;
+    callback dialog-close();
+
+    // Add or rename an app.
+    in property <string> name-title;
+    in property <string> name-action;
+    in-out property <string> name-text;
+    in property <string> name-problem;
+    callback name-apply(text: string);
+
+    // The scan flow of "Add components".
+    in property <[string]> scan-hosts;
+    in property <int> scan-host: -1;
+    // "pick" | "busy" | "done"
+    in property <string> scan-state: "pick";
+    in property <string> scan-error;
+    // Sentences above the proposals: cgroup v1, a cut scan.
+    in property <[string]> scan-notices;
+    in property <[MonProposalGroup]> scan-groups;
+    // What the scan could not see, as sentences.
+    in property <[string]> scan-unseen;
+    in property <int> scan-picked;
+    in property <bool> scan-adding;
+    callback scan-pick-host(index: int);
+    callback scan-run();
+    callback scan-toggle(index: int, ticked: bool);
+    callback scan-confirm();
+}

@@ -204,6 +204,18 @@ fn the_token_is_blanked_out_of_errors_that_echo_it() {
 }
 
 #[test]
+fn a_token_echoed_where_the_message_is_cut_leaves_no_part_behind() {
+    let echo = format!(r#"{{"message":"{} {TOKEN}"}}"#, "x".repeat(190));
+    let (client, _) = client(vec![reply(422, &[], &echo)]);
+    let error = client.repo(TOKEN, &repo()).unwrap_err();
+    let text = format!("{error} {error:?}");
+    assert!(
+        !text.contains("test-to"),
+        "a part of the token leaked: {text}"
+    );
+}
+
+#[test]
 fn the_latest_run_is_read_or_absent() {
     let runs = r#"{"total_count":1,"workflow_runs":[{"name":"CI","status":"in_progress","conclusion":null,"html_url":"https://github.com/octo-org/site/actions/runs/9"}]}"#;
     let (client, canned) = client(vec![

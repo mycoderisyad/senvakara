@@ -5,13 +5,15 @@
 //!   SSH connection, this PC via `sysinfo`.
 //! - A light heartbeat checks live SSH connections every 15 s and tears down
 //!   everything bound to a host that stopped answering (REC-01 groundwork).
+//!   It keeps connections honest and reads no metrics: the timers of the
+//!   Monitoring section are all in [`crate::monitoring`]'s scheduler.
 
 use crate::events::AppEvent;
 use crate::logging;
 use crate::state::{db_err, to_core, CmdResult};
 use crate::App;
 // sysinfo is pinned to 0.38 because 0.39+ requires rustc 1.95 (toolchain here: 1.94).
-use senvakara_metrics::{derive, parse_linux, Metrics, Snapshot, LINUX_COMMAND};
+use senvakara_monitor_core::procfs::{derive, parse_linux, Metrics, Snapshot, LINUX_COMMAND};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,6 +30,8 @@ struct LocalSampler {
 pub struct Monitor {
     remote_prev: Mutex<HashMap<String, (Snapshot, Instant)>>,
     local: Mutex<Option<LocalSampler>>,
+    /// The Monitoring section and its scheduler (MON-IMPL-14).
+    pub(crate) service: crate::monitoring::Service,
 }
 
 fn local_metrics(monitor: &Monitor) -> CmdResult<Metrics> {

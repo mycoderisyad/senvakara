@@ -1,0 +1,17 @@
+cpu  19400 450 17813 3173118 4596 8279 5932 0 0 0
+cpu0 9000 200 9000 1500000 2000 4000 3000 0 0 0
+MemTotal:        7557408 kB
+MemAvailable:    6024200 kB
+SwapTotal:       7557116 kB
+SwapFree:        7557116 kB
+16158.24 31731.18
+1.03 0.49 0.18 2/767 8500
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo: 47228835   21532    0    0    0     0          0         0 47228835   21532    0    0    0     0       0          0
+  wlp2s0: 1000 10 0 0 0 0 0 0 2000 20 0 0 0 0 0 0
+@@DF
+Filesystem     1-blocks        Used    Available Capacity Mounted on
+/dev/sda3      237279117312 69628162048 164496904192      30% /
+@@NPROC
+2

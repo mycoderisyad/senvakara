@@ -3,6 +3,9 @@
 # fresh systemd container per case and system, goes through
 #   check (10) -> apply -> check (0) -> [rollback] -> apply again (no change)
 #   -> health (as the unprivileged user) -> remove -> check/health again,
+# plus, where a case asks for them, files uploaded with the module, further
+# runs with other settings before the first check or after health, and paths
+# remove must keep (examples/module_case/runs.rs),
 # started the way the app starts it over SSH: password sudo on stdin, the
 # secret block after it, the app's own launcher text, and the SV_HOST_* lines
 # the app adds from the host's facts. See README.md.
@@ -52,7 +55,7 @@ while [ $# -gt 0 ]; do
     --out) out=$2; shift 2 ;;
     --keep) keep=1; shift ;;
     --no-build) build=0; shift ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -100,6 +103,9 @@ if [ ${#modules[@]} -eq 0 ]; then
 fi
 
 # --- Helpers ---------------------------------------------------------------
+# Uploads, further runs and their filled-in settings (examples/module_case/runs.rs).
+# shellcheck source=tools/module-test/runs.sh
+. "$here/runs.sh"
 # Single-quoted word, as senvakara_workflow::shell_quote and the SSH adapter
 # build the command line from argv.
 sq() { local s=${1//\'/\'\\\'\'}; printf "'%s'" "$s"; }
@@ -136,7 +142,7 @@ run_script() { # label local-file [root:1|0]
   stem="$NODE_ID-$SCRIPT_N-$(basename "$src" .sh)"
   path="$RUN_DIR/$stem.sh"
   pidfile="$RUN_DIR/$stem.pgid"
-  put_file "$src" "$path" 700 || { STEP_CODE=96; log "upload of $path failed"; return; }
+  put_file "$(filled "$src")" "$path" 700 || { STEP_CODE=96; log "upload of $path failed"; return; }
   stdin=$WORK/stdin
   : >"$stdin"
   [ "$root" = 1 ] && { argv+=("${SUDO[@]}"); printf '%s\n' "$PW" >"$stdin"; }
@@ -223,7 +229,7 @@ health() { # stdin-file wait-secs
   local raw=$WORK/health.out limit section
   limit=$(( (20 + $2 + 3) + 10 ))
   timeout -k 5 "$limit" "$DOCKER" exec -i -u "$TEST_USER" -w "/home/$TEST_USER" \
-    -e HOME="/home/$TEST_USER" "$CTR" bash -c "$(argv_line bash -s)" <"$1" >"$raw" 2>>"$LOG"
+    -e HOME="/home/$TEST_USER" "$CTR" bash -c "$(argv_line bash -s)" <"$(filled "$1")" >"$raw" 2>>"$LOG"
   sed 's/^/  | /' "$raw" >>"$LOG"
   section=$(awk '/^SV_NODE /{cur=$2; next} /^SV_DONE$/{cur=""; next} cur=="0"{print}' "$raw")
   HEALTH_LINES=$(printf '%s\n' "$section" | grep -c '^[[:space:]]*SV_HEALTH ')
@@ -307,6 +313,14 @@ apply_need() { # module-id
     if [ -n "$MODULE_DIR" ]; then
       as_user /dev/null "$(argv_line mkdir -p -m 0700 "$MODULE_DIR")"
       for f in $EXTRA_FILES; do put_file "$CASE_DIR/files/$f" "$MODULE_DIR/$f" 600; done
+      # The need's own uploads come from this case, which declares them too, so its
+      # settings (@sha256:...) are filled in from the same files.
+      for u in $UPLOADS; do
+        if [ ! -f "$WORK/upload-${u%%=*}" ]; then
+          log "need $1 uploads ${u%%=*}, which this case does not declare"; exit 1
+        fi
+        put_file "$WORK/upload-${u%%=*}" "$MODULE_DIR/${u%%=*}" 600
+      done
     fi
     run_script "need $1 check" "$CASE_DIR/$SYS_SLUG/run1/check.sh"
     [ "$STEP_CODE" = 0 ] && exit 0
@@ -341,6 +355,11 @@ run_case() { # system module
   mkdir -p "$(dirname "$LOG")"
   : >"$LOG"
   WORK=$(mktemp -d)
+  if ! prepare_uploads; then
+    rm -rf "$WORK"
+    row "$system" "$module" skip "${SKIP_WHY:-an upload could not be read}" 0
+    return
+  fi
   CTR=svmt-${system/[:.]/-}-${module//[._]/-}
   CTR=${CTR//./-}
   image=senvakara-module-test:${system/:/-}
@@ -373,6 +392,9 @@ run_case() { # system module
     if [ -n "$MODULE_DIR" ] && [ -z "$FAIL" ]; then
       as_user /dev/null "$(argv_line mkdir -p -m 0700 "$MODULE_DIR")"
       for f in $EXTRA_FILES; do put_file "$CASE_DIR/files/$f" "$MODULE_DIR/$f" 600 || fail setup "upload $f"; done
+      for u in $UPLOADS; do
+        put_file "$WORK/upload-${u%%=*}" "$MODULE_DIR/${u%%=*}" 600 || fail setup "upload ${u%%=*}"
+      done
     fi
     for need in $NEEDS; do
       [ -z "$FAIL" ] || break
@@ -429,6 +451,8 @@ steps() {
     [ "$(grep -c '^SV_DEPLOY_KEY ssh-ed25519 ' "$STEP_OUT")" = 1 ] \
       || { fail key "key.sh did not print exactly one SV_DEPLOY_KEY line"; return; }
   fi
+
+  extra_runs before || return
 
   if has_script check && ! skipping check; then
     run_script check "$SYS_DIR/run1/check.sh"
@@ -505,9 +529,16 @@ steps() {
     health_is "$EXPECT_HEALTH" || { fail health "expected $EXPECT_HEALTH, got: $HEALTH"; return; }
   fi
 
+  extra_runs after_health || return
+
   if has_script remove && ! skipping remove; then
     run_script remove "$SYS_DIR/remove.sh"
     [ "$STEP_CODE" = 0 ] || { fail remove "remove.sh exited $STEP_CODE"; return; }
+    local keep
+    for keep in $REMOVE_KEEPS; do
+      as_root "test -e $(sq "$keep")" || { fail remove "remove.sh deleted $keep"; return; }
+      grep -qF "$keep" "$STEP_OUT" || { fail remove "remove.sh did not say it left $keep"; return; }
+    done
     if ! skipping after_remove; then
       if has_script check; then
         run_script after-remove-check "$SYS_DIR/run1/check.sh"

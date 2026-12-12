@@ -1,0 +1,738 @@
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 BEGIN ports -
+udp UNCONN 0      0         127.0.0.54:53   0.0.0.0:*
+udp UNCONN 0      0      127.0.0.53%lo:53   0.0.0.0:*
+tcp LISTEN 0      4096       127.0.0.1:8081 0.0.0.0:*
+tcp LISTEN 0      511          0.0.0.0:80   0.0.0.0:*
+tcp LISTEN 0      4096         0.0.0.0:22   0.0.0.0:*
+tcp LISTEN 0      4096   127.0.0.53%lo:53   0.0.0.0:*
+tcp LISTEN 0      4096      127.0.0.54:53   0.0.0.0:*
+tcp LISTEN 0      511             [::]:80      [::]:*
+tcp LISTEN 0      4096            [::]:22      [::]:*
+
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 END ports exit:0
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 BEGIN passwd -
+root:x:0:0:root:/root:/bin/bash
+daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin
+bin:x:2:2:bin:/bin:/usr/sbin/nologin
+sys:x:3:3:sys:/dev:/usr/sbin/nologin
+sync:x:4:65534:sync:/bin:/bin/sync
+games:x:5:60:games:/usr/games:/usr/sbin/nologin
+man:x:6:12:man:/var/cache/man:/usr/sbin/nologin
+lp:x:7:7:lp:/var/spool/lpd:/usr/sbin/nologin
+mail:x:8:8:mail:/var/mail:/usr/sbin/nologin
+news:x:9:9:news:/var/spool/news:/usr/sbin/nologin
+uucp:x:10:10:uucp:/var/spool/uucp:/usr/sbin/nologin
+proxy:x:13:13:proxy:/bin:/usr/sbin/nologin
+www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin
+backup:x:34:34:backup:/var/backups:/usr/sbin/nologin
+list:x:38:38:Mailing List Manager:/var/list:/usr/sbin/nologin
+irc:x:39:39:ircd:/run/ircd:/usr/sbin/nologin
+_apt:x:42:65534::/nonexistent:/usr/sbin/nologin
+nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin
+systemd-network:x:998:998:systemd Network Management:/:/usr/sbin/nologin
+systemd-timesync:x:996:996:systemd Time Synchronization:/:/usr/sbin/nologin
+dhcpcd:x:100:65534:DHCP Client Daemon,,,:/usr/lib/dhcpcd:/bin/false
+messagebus:x:101:101::/nonexistent:/usr/sbin/nologin
+syslog:x:102:102::/nonexistent:/usr/sbin/nologin
+systemd-resolve:x:991:991:systemd Resolver:/:/usr/sbin/nologin
+usbmux:x:103:46:usbmux daemon,,,:/var/lib/usbmux:/usr/sbin/nologin
+tss:x:104:103:TPM software stack,,,:/var/lib/tpm:/bin/false
+uuidd:x:105:105::/run/uuidd:/usr/sbin/nologin
+sshd:x:106:65534::/run/sshd:/usr/sbin/nologin
+pollinate:x:107:1::/var/cache/pollinate:/bin/false
+tcpdump:x:108:108::/nonexistent:/usr/sbin/nologin
+landscape:x:109:109::/var/lib/landscape:/usr/sbin/nologin
+fwupd-refresh:x:990:990:Firmware update daemon:/var/lib/fwupd:/usr/sbin/nologin
+polkitd:x:989:989:User for polkitd:/:/usr/sbin/nologin
+senvakara-spike:x:997:986::/home/senvakara-spike:/usr/sbin/nologin
+
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 END passwd exit:0
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 BEGIN group -
+root:x:0:
+daemon:x:1:
+bin:x:2:
+sys:x:3:
+adm:x:4:syslog
+tty:x:5:
+disk:x:6:
+lp:x:7:
+mail:x:8:
+news:x:9:
+uucp:x:10:
+man:x:12:
+proxy:x:13:
+kmem:x:15:
+dialout:x:20:
+fax:x:21:
+voice:x:22:
+cdrom:x:24:
+floppy:x:25:
+tape:x:26:
+sudo:x:27:
+audio:x:29:
+dip:x:30:
+www-data:x:33:
+backup:x:34:
+operator:x:37:
+list:x:38:
+irc:x:39:
+src:x:40:
+shadow:x:42:
+utmp:x:43:
+video:x:44:
+sasl:x:45:
+plugdev:x:46:
+staff:x:50:
+games:x:60:
+users:x:100:
+nogroup:x:65534:
+systemd-journal:x:999:senvakara-spike
+systemd-network:x:998:
+crontab:x:997:
+systemd-timesync:x:996:
+input:x:995:
+sgx:x:994:
+kvm:x:993:
+render:x:992:
+messagebus:x:101:
+syslog:x:102:
+systemd-resolve:x:991:
+tss:x:103:
+lxd:x:104:
+uuidd:x:105:
+_ssh:x:106:
+rdma:x:107:
+tcpdump:x:108:
+landscape:x:109:
+fwupd-refresh:x:990:
+polkitd:x:989:
+docker:x:988:
+senvakara-spike:x:986:
+
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 END group exit:0
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 BEGIN keys -
+
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 END keys notfound
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 BEGIN updates apt
+NOTE: This is only a simulation!
+      apt-get needs root privileges for real execution.
+      Keep also in mind that locking is deactivated,
+      so don't depend on the relevance to the real current situation!
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following NEW packages will be installed:
+  linux-headers-6.8.0-155 linux-headers-6.8.0-155-generic
+  linux-image-6.8.0-155-generic linux-modules-6.8.0-155-generic
+  linux-modules-extra-6.8.0-155-generic linux-tools-6.8.0-155
+  linux-tools-6.8.0-155-generic
+The following upgrades have been deferred due to phasing:
+  dirmngr gnupg gnupg-l10n gnupg-utils gpg gpg-agent gpg-wks-client gpgconf
+  gpgsm gpgv keyboxd landscape-common
+The following packages will be upgraded:
+  bsdextrautils bsdutils cloud-init dbus dbus-bin dbus-daemon
+  dbus-session-bus-common dbus-system-bus-common dbus-user-session eject fdisk
+  git git-man jq krb5-locales libblkid1 libc-bin libc-dev-bin libc-devtools
+  libc6 libc6-dev libdbus-1-3 libdw1t64 libelf1t64 libevent-core-2.1-7t64
+  libexpat1 libfdisk1 libgpgme11t64 libgssapi-krb5-2 libgstreamer1.0-0
+  libheif-plugin-aomdec libheif-plugin-aomenc libheif1 libicu74 libjq1
+  libk5crypto3 libkrb5-3 libkrb5support0 libmount1 libnftables1 libnghttp2-14
+  libnss-systemd libopeniscsiusr libpam-systemd libparted2t64 libpcap0.8t64
+  libpopt0 libpython3.12-minimal libpython3.12-stdlib libpython3.12t64
+  libsasl2-2 libsasl2-modules libsasl2-modules-db libslang2 libsmartcols1
+  libsqlite3-0 libssh-4 libssl3t64 libsystemd-shared libsystemd0 libtiff6
+  libudev1 libuuid1 libzstd1 linux-firmware-amd-graphics linux-generic
+  linux-headers-generic linux-image-generic linux-libc-dev linux-tools-common
+  locales mount needrestart nftables open-iscsi openssl parted patch
+  python3-jwt python3-oauthlib python3.12 python3.12-minimal rsync rsyslog
+  sosreport systemd systemd-dev systemd-resolved systemd-sysv
+  systemd-timesyncd tar tmux tzdata udev util-linux uuid-runtime zstd
+97 upgraded, 7 newly installed, 0 to remove and 12 not upgraded.
+Inst bsdutils [1:2.39.3-9ubuntu6.6] (1:2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf bsdutils (1:2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst tar [1.35+dfsg-3ubuntu0.4] (1.35+dfsg-3ubuntu0.5 Ubuntu:24.04/noble-security [amd64])
+Conf tar (1.35+dfsg-3ubuntu0.5 Ubuntu:24.04/noble-security [amd64])
+Inst util-linux [2.39.3-9ubuntu6.6] (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf util-linux (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libc-devtools [2.39-0ubuntu8.9] (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libc6-dev [2.39-0ubuntu8.9] (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libc-dev-bin [2.39-0ubuntu8.9] (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst linux-libc-dev [6.8.0-149.149] (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libc6 [2.39-0ubuntu8.9] (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libc6 (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libc-bin [2.39-0ubuntu8.9] (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libc-bin (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst mount [2.39.3-9ubuntu6.6] (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libexpat1 [2.6.1-2ubuntu0.6] (2.6.1-2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libpython3.12t64 [3.12.3-1ubuntu0.17] (3.12.3-1ubuntu0.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libssl3t64 [3.0.13-0ubuntu3.16] (3.0.13-0ubuntu3.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Conf libssl3t64 (3.0.13-0ubuntu3.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst python3.12 [3.12.3-1ubuntu0.17] (3.12.3-1ubuntu0.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libpython3.12-stdlib [3.12.3-1ubuntu0.17] (3.12.3-1ubuntu0.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst python3.12-minimal [3.12.3-1ubuntu0.17] (3.12.3-1ubuntu0.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libpython3.12-minimal [3.12.3-1ubuntu0.17] (3.12.3-1ubuntu0.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst tzdata [2026e-0ubuntu192.0.2.1] (2026f-0ubuntu192.0.2.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst libsqlite3-0 [3.45.1-1ubuntu2.9] (3.45.1-1ubuntu2.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libnss-systemd [255.4-1ubuntu8.18] (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64]) []
+Inst systemd-dev [255.4-1ubuntu8.18] (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [all]) []
+Inst libblkid1 [2.39.3-9ubuntu6.6] (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Conf libblkid1 (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst systemd-timesyncd [255.4-1ubuntu8.18] (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64]) []
+Inst systemd-resolved [255.4-1ubuntu8.18] (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64]) []
+Inst libsystemd-shared [255.4-1ubuntu8.18] (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64]) [systemd:amd64 ]
+Inst libsystemd0 [255.4-1ubuntu8.18] (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64]) [systemd:amd64 ]
+Conf libsystemd0 (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64]) [systemd:amd64 ]
+Inst systemd-sysv [255.4-1ubuntu8.18] (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64]) [systemd:amd64 ]
+Inst libpam-systemd [255.4-1ubuntu8.18] (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64]) [systemd:amd64 ]
+Inst systemd [255.4-1ubuntu8.18] (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64])
+Inst udev [255.4-1ubuntu8.18] (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64]) []
+Inst libudev1 [255.4-1ubuntu8.18] (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64])
+Conf libudev1 (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64])
+Inst libmount1 [2.39.3-9ubuntu6.6] (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libmount1 (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libzstd1 [1.5.5+dfsg2-2build1.1] (1.5.5+dfsg2-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libzstd1 (1.5.5+dfsg2-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst dbus-session-bus-common [1.14.10-4ubuntu4.1] (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst dbus-user-session [1.14.10-4ubuntu4.1] (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst dbus-daemon [1.14.10-4ubuntu4.1] (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) [dbus:amd64 ]
+Inst dbus-bin [1.14.10-4ubuntu4.1] (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) [dbus:amd64 ]
+Inst dbus-system-bus-common [1.14.10-4ubuntu4.1] (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all]) [dbus:amd64 ]
+Inst dbus [1.14.10-4ubuntu4.1] (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libdbus-1-3 [1.14.10-4ubuntu4.1] (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libuuid1 [2.39.3-9ubuntu6.6] (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libuuid1 (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libfdisk1 [2.39.3-9ubuntu6.6] (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libpopt0 [1.19+dfsg-1build1] (1.19+dfsg-1ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst rsync [3.2.7-1ubuntu1.5] (3.2.8-0ubuntu192.0.2.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libsmartcols1 [2.39.3-9ubuntu6.6] (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libsmartcols1 (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst uuid-runtime [2.39.3-9ubuntu6.6] (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libopeniscsiusr [2.1.9-3ubuntu5.5] (2.1.9-3ubuntu5.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst open-iscsi [2.1.9-3ubuntu5.5] (2.1.9-3ubuntu5.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst eject [2.39.3-9ubuntu6.6] (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst krb5-locales [1.20.1-6ubuntu2.10] (1.20.1-6ubuntu2.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst libdw1t64 [0.190-1.1ubuntu0.1] (0.190-1.1ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libelf1t64 [0.190-1.1ubuntu0.1] (0.190-1.1ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libk5crypto3 [1.20.1-6ubuntu2.10] (1.20.1-6ubuntu2.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libgssapi-krb5-2 [1.20.1-6ubuntu2.10] (1.20.1-6ubuntu2.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libkrb5support0 [1.20.1-6ubuntu2.10] (1.20.1-6ubuntu2.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) [libkrb5-3:amd64 ]
+Inst libkrb5-3 [1.20.1-6ubuntu2.10] (1.20.1-6ubuntu2.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libicu74 [74.2-1ubuntu3.1] (74.2-1ubuntu3.3 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libslang2 [2.3.3-3build2] (2.3.3-3ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst locales [2.39-0ubuntu8.9] (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst openssl [3.0.13-0ubuntu3.16] (3.0.13-0ubuntu3.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst rsyslog [8.2312.0-3ubuntu9.4] (8.2312.0-3ubuntu9.7 Ubuntu:24.04/noble-security [amd64])
+Inst bsdextrautils [2.39.3-9ubuntu6.6] (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst nftables [1.0.9-1ubuntu0.1] (1.0.9-1ubuntu0.2 Ubuntu:24.04/noble-updates [amd64]) []
+Inst libnftables1 [1.0.9-1ubuntu0.1] (1.0.9-1ubuntu0.2 Ubuntu:24.04/noble-updates [amd64])
+Inst libnghttp2-14 [1.59.0-1ubuntu0.4] (1.59.0-1ubuntu0.5 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst parted [3.6-4build1] (3.6-4ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libparted2t64 [3.6-4build1] (3.6-4ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libpcap0.8t64 [1.10.4-4.1ubuntu3.1] (1.10.4-4.1ubuntu3.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst fdisk [2.39.3-9ubuntu6.6] (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst git-man [1:2.43.0-1ubuntu7.4] (1:2.43.0-1ubuntu7.5 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst git [1:2.43.0-1ubuntu7.4] (1:2.43.0-1ubuntu7.5 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst jq [1.7.1-3ubuntu192.0.2.2] (1.7.1-3ubuntu192.0.2.3 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst libjq1 [1.7.1-3ubuntu192.0.2.2] (1.7.1-3ubuntu192.0.2.3 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libevent-core-2.1-7t64 [2.1.12-stable-9ubuntu2.2] (2.1.12-stable-9ubuntu2.3 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libgpgme11t64 [1.18.0-4.1ubuntu4] (1.18.0-4.1ubuntu4.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libgstreamer1.0-0 [1.24.2-1ubuntu0.1] (1.24.2-1ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libheif-plugin-aomenc [1.17.6-1ubuntu4.9] (1.17.6-1ubuntu4.11 Ubuntu:24.04/noble-security [amd64]) []
+Inst libheif-plugin-aomdec [1.17.6-1ubuntu4.9] (1.17.6-1ubuntu4.11 Ubuntu:24.04/noble-security [amd64]) [libheif1:amd64 ]
+Inst libheif1 [1.17.6-1ubuntu4.9] (1.17.6-1ubuntu4.11 Ubuntu:24.04/noble-security [amd64])
+Inst libsasl2-modules-db [2.1.28+dfsg1-5ubuntu3.1] (2.1.28+dfsg1-5ubuntu3.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libsasl2-2 [2.1.28+dfsg1-5ubuntu3.1] (2.1.28+dfsg1-5ubuntu3.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libsasl2-modules [2.1.28+dfsg1-5ubuntu3.1] (2.1.28+dfsg1-5ubuntu3.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libssh-4 [0.10.6-2ubuntu0.5] (0.10.6-2ubuntu0.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libtiff6 [4.5.1+git230720-4ubuntu2.5] (4.5.1+git230720-4ubuntu2.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst linux-firmware-amd-graphics [20240318.git3b128b60-0ubuntu3.4] (20240318.git3b128b60-0ubuntu3.5 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst linux-modules-6.8.0-155-generic (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst linux-image-6.8.0-155-generic (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst linux-modules-extra-6.8.0-155-generic (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst linux-generic [6.8.0-149.149] (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst linux-image-generic [6.8.0-149.149] (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst linux-headers-6.8.0-155 (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all]) []
+Inst linux-headers-6.8.0-155-generic (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) []
+Inst linux-headers-generic [6.8.0-149.149] (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst linux-tools-common [6.8.0-149.149] (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst linux-tools-6.8.0-155 (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst linux-tools-6.8.0-155-generic (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst needrestart [3.6-7ubuntu4.5] (3.6-7ubuntu4.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst patch [2.7.6-7build3] (2.7.6-7ubuntu192.0.2.1 Ubuntu:24.04/noble-security [amd64])
+Inst python3-jwt [2.7.0-1ubuntu0.4] (2.7.0-1ubuntu0.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst python3-oauthlib [3.2.2-1] (3.2.2-1ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Inst sosreport [4.11.2-0ubuntu0~24.04.1] (4.11.2-0ubuntu0~24.04.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst tmux [3.4-1ubuntu0.2] (3.4-1ubuntu0.3 Ubuntu:24.04/noble-updates [amd64])
+Inst zstd [1.5.5+dfsg2-2build1.1] (1.5.5+dfsg2-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst cloud-init [26.2-0ubuntu1~24.04.2] (26.2-0ubuntu1~24.04.3 Ubuntu:24.04/noble-security [all])
+Conf libc-devtools (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libc6-dev (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libc-dev-bin (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-libc-dev (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf mount (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libexpat1 (2.6.1-2ubuntu0.9 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libpython3.12t64 (3.12.3-1ubuntu0.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf python3.12 (3.12.3-1ubuntu0.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libpython3.12-stdlib (3.12.3-1ubuntu0.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf python3.12-minimal (3.12.3-1ubuntu0.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libpython3.12-minimal (3.12.3-1ubuntu0.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf tzdata (2026f-0ubuntu192.0.2.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf libsqlite3-0 (3.45.1-1ubuntu2.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libnss-systemd (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64])
+Conf systemd-dev (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [all])
+Conf systemd-timesyncd (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64])
+Conf systemd-resolved (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64])
+Conf libsystemd-shared (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64])
+Conf systemd-sysv (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64])
+Conf libpam-systemd (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64])
+Conf systemd (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64])
+Conf udev (255.4-1ubuntu8.19 Ubuntu:24.04/noble-updates [amd64])
+Conf dbus-session-bus-common (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf dbus-user-session (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf dbus-daemon (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf dbus-bin (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf dbus-system-bus-common (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf dbus (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libdbus-1-3 (1.14.10-4ubuntu4.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libfdisk1 (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libpopt0 (1.19+dfsg-1ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf rsync (3.2.8-0ubuntu192.0.2.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf uuid-runtime (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libopeniscsiusr (2.1.9-3ubuntu5.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf open-iscsi (2.1.9-3ubuntu5.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf eject (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf krb5-locales (1.20.1-6ubuntu2.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf libdw1t64 (0.190-1.1ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libelf1t64 (0.190-1.1ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libk5crypto3 (1.20.1-6ubuntu2.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libgssapi-krb5-2 (1.20.1-6ubuntu2.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libkrb5support0 (1.20.1-6ubuntu2.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libkrb5-3 (1.20.1-6ubuntu2.12 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libicu74 (74.2-1ubuntu3.3 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libslang2 (2.3.3-3ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf locales (2.39-0ubuntu8.13 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf openssl (3.0.13-0ubuntu3.18 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf rsyslog (8.2312.0-3ubuntu9.7 Ubuntu:24.04/noble-security [amd64])
+Conf bsdextrautils (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf nftables (1.0.9-1ubuntu0.2 Ubuntu:24.04/noble-updates [amd64])
+Conf libnftables1 (1.0.9-1ubuntu0.2 Ubuntu:24.04/noble-updates [amd64])
+Conf libnghttp2-14 (1.59.0-1ubuntu0.5 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf parted (3.6-4ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libparted2t64 (3.6-4ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libpcap0.8t64 (1.10.4-4.1ubuntu3.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf fdisk (2.39.3-9ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf git-man (1:2.43.0-1ubuntu7.5 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf git (1:2.43.0-1ubuntu7.5 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf jq (1.7.1-3ubuntu192.0.2.3 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libjq1 (1.7.1-3ubuntu192.0.2.3 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libevent-core-2.1-7t64 (2.1.12-stable-9ubuntu2.3 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libgpgme11t64 (1.18.0-4.1ubuntu4.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libgstreamer1.0-0 (1.24.2-1ubuntu0.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libheif-plugin-aomenc (1.17.6-1ubuntu4.11 Ubuntu:24.04/noble-security [amd64])
+Conf libheif-plugin-aomdec (1.17.6-1ubuntu4.11 Ubuntu:24.04/noble-security [amd64])
+Conf libheif1 (1.17.6-1ubuntu4.11 Ubuntu:24.04/noble-security [amd64])
+Conf libsasl2-modules-db (2.1.28+dfsg1-5ubuntu3.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libsasl2-2 (2.1.28+dfsg1-5ubuntu3.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libsasl2-modules (2.1.28+dfsg1-5ubuntu3.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libssh-4 (0.10.6-2ubuntu0.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf libtiff6 (4.5.1+git230720-4ubuntu2.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-firmware-amd-graphics (20240318.git3b128b60-0ubuntu3.5 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf linux-modules-6.8.0-155-generic (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-image-6.8.0-155-generic (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-modules-extra-6.8.0-155-generic (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-generic (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-image-generic (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-headers-6.8.0-155 (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf linux-headers-6.8.0-155-generic (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-headers-generic (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-tools-common (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf linux-tools-6.8.0-155 (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf linux-tools-6.8.0-155-generic (6.8.0-155.155 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf needrestart (3.6-7ubuntu4.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf patch (2.7.6-7ubuntu192.0.2.1 Ubuntu:24.04/noble-security [amd64])
+Conf python3-jwt (2.7.0-1ubuntu0.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf python3-oauthlib (3.2.2-1ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [all])
+Conf sosreport (4.11.2-0ubuntu0~24.04.2 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf tmux (3.4-1ubuntu0.3 Ubuntu:24.04/noble-updates [amd64])
+Conf zstd (1.5.5+dfsg2-2ubuntu0.1 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Conf cloud-init (26.2-0ubuntu1~24.04.3 Ubuntu:24.04/noble-security [all])
+
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 END updates exit:0
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 BEGIN journal -
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__REALTIME_TIMESTAMP":"1796977910590075","SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=5e1;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=6638748;t=662578607aa7b;x=984b7a60837974bb","__MONOTONIC_TIMESTAMP":"107185992","_SYSTEMD_UNIT":"ssh.service","PRIORITY":"6","__SEQNUM":"1505","MESSAGE":"Server listening on 0.0.0.0 port 22.","_HOSTNAME":"localhost"}
+{"_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__REALTIME_TIMESTAMP":"1796977910591195","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=5e2;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=6638ba7;t=662578607aedb;x=9fd8e399020cbf02","PRIORITY":"6","__SEQNUM":"1506","__MONOTONIC_TIMESTAMP":"107187111","_SYSTEMD_UNIT":"ssh.service","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"Server listening on :: port 22."}
+{"SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=5e4;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=664278c;t=6625786084ac0;x=8e001157fb50be62","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Connection closed by 192.0.2.4 port 2736","__REALTIME_TIMESTAMP":"1796977910631104","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__MONOTONIC_TIMESTAMP":"107227020","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","__SEQNUM":"1508"}
+{"_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=5e5;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=665a789;t=662578609cabc;x=22dbee5b125a0a5","_SYSTEMD_UNIT":"ssh.service","__SEQNUM":"1509","__MONOTONIC_TIMESTAMP":"107325321","PRIORITY":"6","MESSAGE":"Connection closed by 192.0.2.4 port 2745 [preauth]","__REALTIME_TIMESTAMP":"1796977910729404","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"108829484","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"Connection closed by 192.0.2.4 port 19098","__REALTIME_TIMESTAMP":"1796977912233567","SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=5e6;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=67c9b2c;t=662578620be5f;x=ee49910288b1d12a","__SEQNUM":"1510","PRIORITY":"6","_SYSTEMD_UNIT":"ssh.service"}
+{"__REALTIME_TIMESTAMP":"1796977912334885","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=5e7;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=67e26f1;t=6625786224a25;x=cb7c3f4b4809b60e","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"Connection closed by 192.0.2.4 port 19099 [preauth]","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"1511","__MONOTONIC_TIMESTAMP":"108930801","_HOSTNAME":"localhost","PRIORITY":"6"}
+{"SYSLOG_IDENTIFIER":"sshd","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"108982892","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__REALTIME_TIMESTAMP":"1796977912386975","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=5e8;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=67ef26c;t=662578623159f;x=b93f22db292b3278","__SEQNUM":"1512","_HOSTNAME":"localhost","MESSAGE":"Connection closed by 192.0.2.4 port 19100"}
+{"_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd","__MONOTONIC_TIMESTAMP":"109305855","PRIORITY":"6","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=5e9;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=683dfff;t=6625786280332;x=e58db7ea69336337","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"1513","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Accepted publickey for root from 192.0.2.4 port 19101 ssh2: ED25519 SHA256:TestFingerprint00AAAAAAAAAAAAAAAAAAAAAAAAAA","__REALTIME_TIMESTAMP":"1796977912709938"}
+{"_HOSTNAME":"localhost","MESSAGE":"pam_unix(sshd:session): session opened for user root(uid=0) by root(uid=0)","__SEQNUM":"1514","SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=5ea;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=683fade;t=6625786281e11;x=f6ddb268108aa3fb","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"109312734","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_SYSTEMD_UNIT":"ssh.service","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__REALTIME_TIMESTAMP":"1796977912716817"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"117107393","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=607;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=6faeac1;t=66257869f0df5;x=5c0215d805bf7e35","PRIORITY":"6","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"session-1.scope","MESSAGE":"Received disconnect from 192.0.2.4 port 19101:11:","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","__SEQNUM":"1543","__REALTIME_TIMESTAMP":"1796977920511477"}
+{"__REALTIME_TIMESTAMP":"1796977920512211","PRIORITY":"6","MESSAGE":"Disconnected from user root 192.0.2.4 port 19101","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__SEQNUM":"1544","__MONOTONIC_TIMESTAMP":"117108128","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=608;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=6faeda0;t=66257869f10d3;x=1e899752b922ce9b","SYSLOG_IDENTIFIER":"sshd","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"session-1.scope","_HOSTNAME":"localhost"}
+{"__SEQNUM":"1545","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"pam_unix(sshd:session): session closed for user root","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"session-1.scope","__REALTIME_TIMESTAMP":"1796977920512248","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"117108164","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=609;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=6faedc4;t=66257869f10f8;x=a6d59657afdef8fc","PRIORITY":"6"}
+{"_HOSTNAME":"localhost","__SEQNUM":"1585","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__REALTIME_TIMESTAMP":"1796978179203676","__MONOTONIC_TIMESTAMP":"375799592","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=631;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=16663f28;t=66257960a625c;x=3d8a538478efa1ec","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","PRIORITY":"6","MESSAGE":"Accepted publickey for root from 192.0.2.4 port 2750 ssh2: ED25519 SHA256:TestFingerprint00AAAAAAAAAAAAAAAAAAAAAAAAAA"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=632;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=16664ad3;t=66257960a6e06;x=2f52cfc6eac398b","_HOSTNAME":"localhost","__SEQNUM":"1586","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"375802579","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796978179206662","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","MESSAGE":"pam_unix(sshd:session): session opened for user root(uid=0) by root(uid=0)"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=64f;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=167059bb;t=6625796147cee;x=2ebb424b7e3adf70","PRIORITY":"5","__REALTIME_TIMESTAMP":"1796978179865838","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","SYSLOG_IDENTIFIER":"sudo","__SEQNUM":"1615","MESSAGE":"    root : PWD=/root ; USER=root ; COMMAND=/usr/bin/true","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"session-4.scope","__MONOTONIC_TIMESTAMP":"376461755"}
+{"_HOSTNAME":"localhost","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=650;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=16705d92;t=66257961480c6;x=52c156557119ee66","__SEQNUM":"1616","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","_SYSTEMD_UNIT":"session-4.scope","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__REALTIME_TIMESTAMP":"1796978179866822","__MONOTONIC_TIMESTAMP":"376462738","SYSLOG_IDENTIFIER":"sudo","MESSAGE":"pam_unix(sudo:session): session opened for user root(uid=0) by root(uid=0)"}
+{"__REALTIME_TIMESTAMP":"1796978179868179","SYSLOG_IDENTIFIER":"sudo","_HOSTNAME":"localhost","MESSAGE":"pam_unix(sudo:session): session closed for user root","PRIORITY":"6","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"1617","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=651;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=167062df;t=6625796148613;x=b81ac314f09b6140","__MONOTONIC_TIMESTAMP":"376464095","_SYSTEMD_UNIT":"session-4.scope"}
+{"__MONOTONIC_TIMESTAMP":"376509194","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=652;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=1671130a;t=662579615363d;x=9cc4027dd5c1a114","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","MESSAGE":"Received disconnect from 192.0.2.4 port 2750:11: disconnected by user","__SEQNUM":"1618","_SYSTEMD_UNIT":"ssh.service","PRIORITY":"6","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__REALTIME_TIMESTAMP":"1796978179913277"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=653;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=16711409;t=662579615373c;x=86342ea8809405a4","__SEQNUM":"1619","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796978179913532","MESSAGE":"Disconnected from user root 192.0.2.4 port 2750","_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"376509449","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service"}
+{"MESSAGE":"pam_unix(sshd:session): session closed for user root","__MONOTONIC_TIMESTAMP":"376509593","__SEQNUM":"1620","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=654;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=16711499;t=66257961537cc;x=ab902db7201544f0","_SYSTEMD_UNIT":"ssh.service","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__REALTIME_TIMESTAMP":"1796978179913676"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=675;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=1a25a373;t=6625799c9c6a6;x=7c80e277d5521b1b","_SYSTEMD_UNIT":"ssh.service","PRIORITY":"6","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Connection closed by 192.0.2.5 port 27822","__MONOTONIC_TIMESTAMP":"438674291","__SEQNUM":"1653","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__REALTIME_TIMESTAMP":"1796978242078374","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","_HOSTNAME":"localhost","PRIORITY":"5","__REALTIME_TIMESTAMP":"1796978271280546","MESSAGE":"pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5  user=root","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=676;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=1be33a6f;t=662579b875da2;x=e4a318bc397da7bf","__MONOTONIC_TIMESTAMP":"467876463","SYSLOG_IDENTIFIER":"sshd","__SEQNUM":"1654"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=677;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=1c082f41;t=662579bac5274;x=d6c16f661fd38838","__SEQNUM":"1655","_SYSTEMD_UNIT":"ssh.service","__REALTIME_TIMESTAMP":"1796978273702516","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"470298433","MESSAGE":"Failed password for root from 192.0.2.5 port 44884 ssh2","_HOSTNAME":"localhost"}
+{"__REALTIME_TIMESTAMP":"1796978274407922","_SYSTEMD_UNIT":"ssh.service","__SEQNUM":"1656","PRIORITY":"6","MESSAGE":"Connection closed by authenticating user root 192.0.2.5 port 44884 [preauth]","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=678;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=1c12f2be;t=662579bb715f2;x=9f93ca262d0637f4","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd","__MONOTONIC_TIMESTAMP":"471003838","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"1660","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=67c;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=23ee9d4b;t=66257a392c07f;x=a8226cfddb7b2d3c","__REALTIME_TIMESTAMP":"1796978406244479","PRIORITY":"6","MESSAGE":"Invalid user alaya from 192.0.2.5 port 60468","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"602840395"}
+{"_HOSTNAME":"localhost","MESSAGE":"pam_unix(sshd:auth): check pass; user unknown","__MONOTONIC_TIMESTAMP":"603736707","PRIORITY":"5","__SEQNUM":"1661","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=67d;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=23fc4a83;t=66257a3a06db6;x=e9acdb4fb21e5198","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__REALTIME_TIMESTAMP":"1796978407140790"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"603737219","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=67e;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=23fc4c83;t=66257a3a06fb6;x=d3dc39b716e7e4a4","__REALTIME_TIMESTAMP":"1796978407141302","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"5","SYSLOG_IDENTIFIER":"sshd","__SEQNUM":"1662","_SYSTEMD_UNIT":"ssh.service","_HOSTNAME":"localhost","MESSAGE":"pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=67f;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=24193f04;t=66257a3bd6237;x=3bd8579f55ce772c","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"605634308","MESSAGE":"Failed password for invalid user alaya from 192.0.2.5 port 60468 ssh2","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796978409038391","_SYSTEMD_UNIT":"ssh.service","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"1663"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=680;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=2440e641;t=66257a3e50975;x=65c979f1fa04afc1","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__MONOTONIC_TIMESTAMP":"608233025","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796978411637109","__SEQNUM":"1664","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Connection closed by invalid user alaya 192.0.2.5 port 60468 [preauth]"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=681;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=247d513a;t=66257a421746d;x=a47c72bcb54d8147","PRIORITY":"5","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796978415596653","__SEQNUM":"1665","MESSAGE":"pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5  user=root","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"612192570","_HOSTNAME":"localhost"}
+{"_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"613854445","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Failed password for root from 192.0.2.5 port 60506 ssh2","_SYSTEMD_UNIT":"ssh.service","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796978417258528","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=682;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=2496aced;t=66257a43ad020;x=c76f54e19068058f","__SEQNUM":"1666"}
+{"__MONOTONIC_TIMESTAMP":"615440662","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"ssh.service","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796978418844745","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Connection closed by authenticating user root 192.0.2.5 port 60506 [preauth]","__SEQNUM":"1667","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=683;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=24aee116;t=66257a4530449;x=1c84a0dd29501e94"}
+{"_SYSTEMD_UNIT":"ssh.service","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=684;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=24f9bf59;t=66257a49de28d;x=f760b2414768c5e9","__SEQNUM":"1668","__REALTIME_TIMESTAMP":"1796978423751309","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","MESSAGE":"pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5  user=root","PRIORITY":"5","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"620347225"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"Failed password for root from 192.0.2.5 port 14660 ssh2","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796978425513327","_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=685;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=2514a23c;t=66257a4b8c56f;x=aff5dfaffd207eae","__SEQNUM":"1669","__MONOTONIC_TIMESTAMP":"622109244","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=686;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=252cd37e;t=66257a4d0f6b1;x=2fd9661c02b2e744","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"623694718","__REALTIME_TIMESTAMP":"1796978427098801","__SEQNUM":"1670","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_HOSTNAME":"localhost","MESSAGE":"Connection closed by authenticating user root 192.0.2.5 port 14660 [preauth]","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"SYSLOG_IDENTIFIER":"sshd","__MONOTONIC_TIMESTAMP":"633108781","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=687;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=25bc792d;t=66257a5609c60;x=b549533f912b1dfb","_SYSTEMD_UNIT":"ssh.service","__SEQNUM":"1671","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796978436512864","MESSAGE":"Invalid user deploy from 192.0.2.5 port 13018","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a"}
+{"_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=688;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=25c960e6;t=66257a56d8419;x=e85680f3ea036826","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"pam_unix(sshd:auth): check pass; user unknown","PRIORITY":"5","__SEQNUM":"1672","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"633954534","__REALTIME_TIMESTAMP":"1796978437358617"}
+{"PRIORITY":"5","__MONOTONIC_TIMESTAMP":"633954708","MESSAGE":"pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"ssh.service","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__SEQNUM":"1673","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796978437358791","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=689;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=25c96194;t=66257a56d84c7;x=388d5e6f70075371"}
+{"_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Failed password for invalid user deploy from 192.0.2.5 port 13018 ssh2","__REALTIME_TIMESTAMP":"1796978439707965","SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=68a;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=25ed3a09;t=66257a5915d3d;x=2434bce2a46d5d3d","PRIORITY":"6","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"1674","__MONOTONIC_TIMESTAMP":"636303881"}
+{"PRIORITY":"6","__REALTIME_TIMESTAMP":"1796978441619853","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=68b;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=260a665a;t=66257a5ae898d;x=ab510f717f0e22be","_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"638215770","MESSAGE":"Connection closed by invalid user deploy 192.0.2.5 port 13018 [preauth]","__SEQNUM":"1675","SYSLOG_IDENTIFIER":"sshd"}
+{"PRIORITY":"6","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__REALTIME_TIMESTAMP":"1796978444592262","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Invalid user jay from 192.0.2.5 port 13058","SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=68c;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=2637c153;t=66257a5dbe486;x=8ef926461440044e","_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"641188179","__SEQNUM":"1676"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","PRIORITY":"6","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6ad;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=264c1027;t=66257a5f0335a;x=d4ab085a67c7fafa","__MONOTONIC_TIMESTAMP":"642519079","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","__REALTIME_TIMESTAMP":"1796978445923162","__SEQNUM":"1709","MESSAGE":"Received disconnect from 192.0.2.4 port 2710:11: disconnected by user"}
+{"MESSAGE":"Failed password for invalid user jay from 192.0.2.5 port 13058 ssh2","__SEQNUM":"1715","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"643586214","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796978446990298","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6b3;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=265c58a6;t=66257a6007bda;x=d002ec88914f6a07","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"_SYSTEMD_UNIT":"ssh.service","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"644305981","PRIORITY":"6","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6b4;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=2667543d;t=66257a60b7770;x=3fca59eb7dfd1347","MESSAGE":"Connection closed by invalid user jay 192.0.2.5 port 13058 [preauth]","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796978447710064","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_HOSTNAME":"localhost","__SEQNUM":"1716"}
+{"MESSAGE":"Received disconnect from 192.0.2.4 port 2711:11: disconnected by user","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796978449141929","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6b9;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=267d2d76;t=66257a62150a9;x=6af63fef6aed8760","__SEQNUM":"1721","__MONOTONIC_TIMESTAMP":"645737846","_SYSTEMD_UNIT":"ssh.service"}
+{"__SEQNUM":"1728","_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6c0;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=26ba3f2d;t=66257a65e6260;x=8b56574b5b6aa5c8","__MONOTONIC_TIMESTAMP":"649740077","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796978453144160","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","MESSAGE":"Failed password for root from 192.0.2.5 port 58208 ssh2","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","__SEQNUM":"1730","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"651582417","__REALTIME_TIMESTAMP":"1796978454986500","_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6c2;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=26d65bd1;t=66257a67a7f04;x=a5639a8eb6a883f8","MESSAGE":"Connection closed by authenticating user root 192.0.2.5 port 58208 [preauth]","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost"}
+{"__SEQNUM":"1735","_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796978456406293","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Failed password for root from 192.0.2.5 port 30398 ssh2","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6c7;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=26ec05e2;t=66257a6902915;x=7c7c86f415ef0b37","__MONOTONIC_TIMESTAMP":"653002210","SYSLOG_IDENTIFIER":"sshd","PRIORITY":"6"}
+{"_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"1736","__MONOTONIC_TIMESTAMP":"653186522","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6c8;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=26eed5da;t=66257a692f90d;x=50604a3cec997b93","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Received disconnect from 192.0.2.4 port 2718:11: disconnected by user","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","_SYSTEMD_UNIT":"ssh.service","__REALTIME_TIMESTAMP":"1796978456590605"}
+{"_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"653967967","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6cf;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=26fac25f;t=66257a69ee592;x=1152e6dc90f7d726","MESSAGE":"Connection closed by authenticating user root 192.0.2.5 port 30398 [preauth]","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796978457372050","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__SEQNUM":"1743","_HOSTNAME":"localhost"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6d0;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=271c973c;t=66257a6c0ba6f;x=2d4f94caada02d3b","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796978459589231","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"656185148","_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__SEQNUM":"1744","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","MESSAGE":"Failed password for root from 192.0.2.5 port 14852 ssh2","SYSLOG_IDENTIFIER":"sshd"}
+{"MESSAGE":"Invalid user user from 192.0.2.5 port 14864","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__REALTIME_TIMESTAMP":"1796978461938124","__MONOTONIC_TIMESTAMP":"658534041","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"ssh.service","__SEQNUM":"1745","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6d1;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=27406e99;t=66257a6e491cc;x=a8f3794501b8185","SYSLOG_IDENTIFIER":"sshd"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"659463489","MESSAGE":"Connection closed by authenticating user root 192.0.2.5 port 14852 [preauth]","__SEQNUM":"1748","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6d4;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=274e9d41;t=66257a6f2c075;x=3bb24c135904fe11","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796978462867573","_SYSTEMD_UNIT":"ssh.service"}
+{"_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"660992366","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__REALTIME_TIMESTAMP":"1796978464396450","__SEQNUM":"1749","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","PRIORITY":"6","MESSAGE":"Failed password for invalid user user from 192.0.2.5 port 14864 ssh2","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6d5;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=2765f16e;t=66257a70a14a2;x=b2d647b9615e6fe9"}
+{"_HOSTNAME":"localhost","PRIORITY":"6","__SEQNUM":"1750","_SYSTEMD_UNIT":"ssh.service","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796978466047703","__MONOTONIC_TIMESTAMP":"662643620","MESSAGE":"Connection closed by invalid user user 192.0.2.5 port 14864 [preauth]","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6d6;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=277f23a4;t=66257a72346d7;x=30f31552ccf27204","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a"}
+{"PRIORITY":"6","__MONOTONIC_TIMESTAMP":"667078850","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Failed password for root from 192.0.2.5 port 46674 ssh2","__REALTIME_TIMESTAMP":"1796978470482934","SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6f5;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=27c2d0c2;t=66257a766f3f6;x=220526512965fd02","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__SEQNUM":"1781"}
+{"_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Connection closed by authenticating user root 192.0.2.5 port 46674 [preauth]","__SEQNUM":"1782","SYSLOG_IDENTIFIER":"sshd","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6f6;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=27f95653;t=66257a79d7986;x=50edc614d61a46b2","__MONOTONIC_TIMESTAMP":"670651987","__REALTIME_TIMESTAMP":"1796978474056070","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","PRIORITY":"6"}
+{"SYSLOG_IDENTIFIER":"sshd","__SEQNUM":"1784","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Failed password for root from 192.0.2.5 port 46708 ssh2","__MONOTONIC_TIMESTAMP":"672627116","_HOSTNAME":"localhost","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6f8;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=281779ac;t=66257a7bb9cdf;x=f2123a5e2d5b8c15","__REALTIME_TIMESTAMP":"1796978476031199","PRIORITY":"6"}
+{"PRIORITY":"6","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6f9;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=282b8cbd;t=66257a7cfaff0;x=a21f80a51b9a6791","__SEQNUM":"1785","__MONOTONIC_TIMESTAMP":"673942717","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__REALTIME_TIMESTAMP":"1796978477346800","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Connection closed by authenticating user root 192.0.2.5 port 46708 [preauth]","SYSLOG_IDENTIFIER":"sshd"}
+{"MESSAGE":"Failed password for root from 192.0.2.5 port 16904 ssh2","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=6fb;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=2866a012;t=66257a80ac345;x=d0d1038f1d385a7b","__REALTIME_TIMESTAMP":"1796978481218373","_SYSTEMD_UNIT":"ssh.service","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__MONOTONIC_TIMESTAMP":"677814290","_HOSTNAME":"localhost","__SEQNUM":"1787","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=70d;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=287881de;t=66257a81ca511;x=11b7039665d3239b","__MONOTONIC_TIMESTAMP":"678986206","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","__REALTIME_TIMESTAMP":"1796978482390289","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"1805","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","MESSAGE":"Connection closed by authenticating user root 192.0.2.5 port 16904 [preauth]"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","SYSLOG_IDENTIFIER":"sshd","__MONOTONIC_TIMESTAMP":"680026469","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=71f;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=28886165;t=66257a82c8498;x=f3b1929b262aac9d","_SYSTEMD_UNIT":"ssh.service","__SEQNUM":"1823","__REALTIME_TIMESTAMP":"1796978483430552","_HOSTNAME":"localhost","PRIORITY":"6","MESSAGE":"Invalid user shiv_test from 192.0.2.5 port 16952"}
+{"_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","PRIORITY":"6","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Failed password for invalid user shiv_test from 192.0.2.5 port 16952 ssh2","_HOSTNAME":"localhost","__SEQNUM":"1828","__MONOTONIC_TIMESTAMP":"682587027","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=724;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=28af7393;t=66257a85396c6;x=82f32c6ce3e71796","__REALTIME_TIMESTAMP":"1796978485991110"}
+{"__REALTIME_TIMESTAMP":"1796978486847182","_SYSTEMD_UNIT":"ssh.service","PRIORITY":"6","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"Connection closed by invalid user shiv_test 192.0.2.5 port 16952 [preauth]","__MONOTONIC_TIMESTAMP":"683443099","__SEQNUM":"1829","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=725;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=28bc839b;t=66257a860a6ce;x=d4297fe317164e4a","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd"}
+{"__MONOTONIC_TIMESTAMP":"685807421","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=728;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=28e0973d;t=66257a884ba71;x=1e4a1e5ebd3a04d1","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"Invalid user ftpuser from 192.0.2.5 port 20706","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","PRIORITY":"6","__SEQNUM":"1832","__REALTIME_TIMESTAMP":"1796978489211505"}
+{"PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","__MONOTONIC_TIMESTAMP":"688142126","_HOSTNAME":"localhost","__SEQNUM":"1849","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","MESSAGE":"Failed password for invalid user ftpuser from 192.0.2.5 port 20706 ssh2","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=739;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=2904372e;t=66257a8a85a62;x=7194f884bd95f0dd","_SYSTEMD_UNIT":"ssh.service","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__REALTIME_TIMESTAMP":"1796978491546210"}
+{"MESSAGE":"Connection closed by invalid user ftpuser 192.0.2.5 port 20706 [preauth]","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=73a;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=290e7bb1;t=66257a8b29ee4;x=70bf9244b2900222","_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796978492219108","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"688815025","__SEQNUM":"1850","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service"}
+{"_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Invalid user devops from 192.0.2.5 port 21890","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=73b;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=29305f8a;t=66257a8d482be;x=cd9b3cdaed22fbbe","_HOSTNAME":"localhost","__SEQNUM":"1851","__REALTIME_TIMESTAMP":"1796978494440126","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","SYSLOG_IDENTIFIER":"sshd","__MONOTONIC_TIMESTAMP":"691036042"}
+{"MESSAGE":"Failed password for invalid user devops from 192.0.2.5 port 21890 ssh2","__MONOTONIC_TIMESTAMP":"693655110","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=73e;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=29585646;t=66257a8fc7979;x=6be09697783ab674","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__REALTIME_TIMESTAMP":"1796978497059193","_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_SYSTEMD_UNIT":"ssh.service","__SEQNUM":"1854","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd"}
+{"SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796978497785111","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_SYSTEMD_UNIT":"ssh.service","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","MESSAGE":"Connection closed by invalid user devops 192.0.2.5 port 21890 [preauth]","_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"694381028","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=73f;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=296369e4;t=66257a9078d17;x=1d0499c27c8d14d3","__SEQNUM":"1855"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=740;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=298bd085;t=66257a92ff3b9;x=bf8c1c7743f4b480","__MONOTONIC_TIMESTAMP":"697028741","MESSAGE":"Invalid user bhagwan from 192.0.2.5 port 21926","PRIORITY":"6","__SEQNUM":"1856","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","SYSLOG_IDENTIFIER":"sshd","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"ssh.service","__REALTIME_TIMESTAMP":"1796978500432825"}
+{"__SEQNUM":"1859","MESSAGE":"Failed password for invalid user bhagwan from 192.0.2.5 port 21926 ssh2","SYSLOG_IDENTIFIER":"sshd","PRIORITY":"6","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"ssh.service","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=743;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=29b55304;t=66257a9597638;x=a45d1c8a038a8241","__MONOTONIC_TIMESTAMP":"699749124","__REALTIME_TIMESTAMP":"1796978503153208"}
+{"__REALTIME_TIMESTAMP":"1796978504797115","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Connection closed by invalid user bhagwan 192.0.2.5 port 21926 [preauth]","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=744;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=29ce6887;t=66257a9728bbb;x=bad119586aac47c0","_SYSTEMD_UNIT":"ssh.service","__SEQNUM":"1860","__MONOTONIC_TIMESTAMP":"701393031"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=745;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=29d3e2fb;t=66257a978062e;x=8695a9f9f5d1e8d8","SYSLOG_IDENTIFIER":"sshd","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","PRIORITY":"6","MESSAGE":"Invalid user admin from 192.0.2.5 port 16142","__MONOTONIC_TIMESTAMP":"701752059","__SEQNUM":"1861","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","__REALTIME_TIMESTAMP":"1796978505156142"}
+{"PRIORITY":"6","_HOSTNAME":"localhost","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=750;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=29f25449;t=66257a996777d;x=4773c7e68f71f786","SYSLOG_IDENTIFIER":"sshd","__SEQNUM":"1872","__MONOTONIC_TIMESTAMP":"703747145","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Failed password for invalid user admin from 192.0.2.5 port 16142 ssh2","__REALTIME_TIMESTAMP":"1796978507151229"}
+{"__REALTIME_TIMESTAMP":"1796978509373306","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"Connection closed by invalid user admin 192.0.2.5 port 16142 [preauth]","PRIORITY":"6","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=751;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=2a143c46;t=66257a9b85f7a;x=908580fb34e9bc12","__SEQNUM":"1873","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd","__MONOTONIC_TIMESTAMP":"705969222"}
+{"_SYSTEMD_UNIT":"ssh.service","__REALTIME_TIMESTAMP":"1796978510435112","SYSLOG_IDENTIFIER":"sshd","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=752;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=2a246ff5;t=66257a9c89328;x=53aa3062f518c8b","__SEQNUM":"1874","PRIORITY":"6","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__MONOTONIC_TIMESTAMP":"707031029","MESSAGE":"Invalid user bot from 192.0.2.5 port 16162","_HOSTNAME":"localhost"}
+{"__REALTIME_TIMESTAMP":"1796978513040357","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=75e;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=2a4c30b1;t=66257a9f053e5;x=5ba39ff55bf2f776","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","MESSAGE":"Failed password for invalid user bot from 192.0.2.5 port 16162 ssh2","SYSLOG_IDENTIFIER":"sshd","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"709636273","__SEQNUM":"1886","_SYSTEMD_UNIT":"ssh.service","PRIORITY":"6","_HOSTNAME":"localhost"}
+{"_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","MESSAGE":"Received disconnect from 192.0.2.4 port 2731:11: disconnected by user","_SYSTEMD_UNIT":"session-10.scope","__MONOTONIC_TIMESTAMP":"744278098","SYSLOG_IDENTIFIER":"sshd","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__SEQNUM":"2148","__REALTIME_TIMESTAMP":"1796978547682182","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=864;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=2c5cc852;t=66257ac00eb86;x=cb4ebd04f1f9af9a","_HOSTNAME":"localhost","PRIORITY":"6"}
+{"__MONOTONIC_TIMESTAMP":"753155875","MESSAGE":"Received disconnect from 192.0.2.4 port 2709:11: disconnected by user","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796978556559958","__SEQNUM":"2162","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=872;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=2ce43f23;t=66257ac886256;x=7c758ade942c1d35"}
+{"MESSAGE":"Connection closed by authenticating user root 192.0.2.4 port 2723 [preauth]","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=896;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=30eb7bf7;t=66257b08f9f2a;x=7c627a673999ae62","_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796978624143146","SYSLOG_IDENTIFIER":"sshd","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"820739063","__SEQNUM":"2198","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_SYSTEMD_UNIT":"ssh.service"}
+{"_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sudo","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=8b5;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=3105cd8b;t=66257b0a9f0be;x=cc1cb6d58a87ad21","__MONOTONIC_TIMESTAMP":"822463883","PRIORITY":"5","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__SEQNUM":"2229","MESSAGE":"    root : PWD=/root ; USER=nobody ; COMMAND=/usr/bin/true","__REALTIME_TIMESTAMP":"1796978625867966","_SYSTEMD_UNIT":"session-13.scope"}
+{"PRIORITY":"6","__REALTIME_TIMESTAMP":"1796978625869542","_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"822465459","__SEQNUM":"2230","_SYSTEMD_UNIT":"session-13.scope","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sudo","MESSAGE":"pam_unix(sudo:session): session opened for user nobody(uid=65534) by root(uid=0)","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=8b6;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=3105d3b3;t=66257b0a9f6e6;x=235a4f5cea68997d"}
+{"MESSAGE":"pam_unix(sudo:session): session closed for user nobody","__SEQNUM":"2231","__MONOTONIC_TIMESTAMP":"822467438","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=8b7;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=3105db6e;t=66257b0a9fea2;x=80400e289d423ffe","_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796978625871522","_SYSTEMD_UNIT":"session-13.scope","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sudo","PRIORITY":"6"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__REALTIME_TIMESTAMP":"1796978626309357","PRIORITY":"6","MESSAGE":"Received disconnect from 192.0.2.4 port 2724:11: disconnected by user","__SEQNUM":"2260","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=8d4;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=310c89b9;t=66257b0b0aced;x=7bc7b11d065c5a83","_SYSTEMD_UNIT":"session-13.scope","__MONOTONIC_TIMESTAMP":"822905273"}
+{"__SEQNUM":"2271","_HOSTNAME":"localhost","MESSAGE":"Received disconnect from 192.0.2.4 port 19091:11: disconnected by user","_SYSTEMD_UNIT":"session-15.scope","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796978649930639","__MONOTONIC_TIMESTAMP":"846526556","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=8df;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=3274f85c;t=66257b2191b8f;x=1a9d303949242682","PRIORITY":"6","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"_SYSTEMD_UNIT":"ssh.service","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=922;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=33648847;t=66257b308ab7a;x=aace2ffeb9a296ab","MESSAGE":"Received disconnect from 192.0.2.4 port 10256:11: disconnected by user","__REALTIME_TIMESTAMP":"1796978665630586","SYSLOG_IDENTIFIER":"sshd","__SEQNUM":"2338","_HOSTNAME":"localhost","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"862226503"}
+{"PRIORITY":"6","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Received disconnect from 192.0.2.4 port 10271:11: disconnected by user","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=963;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=342c367f;t=66257b3d059b3;x=431429d37d90c03c","__REALTIME_TIMESTAMP":"1796978678716851","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","__SEQNUM":"2403","__MONOTONIC_TIMESTAMP":"875312767"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","__SEQNUM":"2474","_SYSTEMD_UNIT":"session-21.scope","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=9aa;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=3cbe77a0;t=66257bc629ad3;x=58789f313a0fe2e5","__MONOTONIC_TIMESTAMP":"1019115424","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","MESSAGE":"Received disconnect from 192.0.2.4 port 2715:11: disconnected by user","__REALTIME_TIMESTAMP":"1796978822519507","_HOSTNAME":"localhost"}
+{"__REALTIME_TIMESTAMP":"1796978942567665","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"1139163581","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=9f5;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=43e641bd;t=66257c38a64f1;x=40798547031c0d24","__SEQNUM":"2549","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"session-23.scope","MESSAGE":"Received disconnect from 192.0.2.4 port 2750:11: disconnected by user","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"SYSLOG_IDENTIFIER":"sshd","PRIORITY":"6","MESSAGE":"Received disconnect from 192.0.2.4 port 2751:11: disconnected by user","_SYSTEMD_UNIT":"session-25.scope","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=a1d;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=443706da;t=66257c3db2a0d;x=ec3e64bdb90b10bf","__REALTIME_TIMESTAMP":"1796978947861005","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"1144456922","__SEQNUM":"2589","_HOSTNAME":"localhost"}
+{"PRIORITY":"6","__MONOTONIC_TIMESTAMP":"1179507277","__REALTIME_TIMESTAMP":"1796978982911361","__SEQNUM":"2641","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Received disconnect from 192.0.2.4 port 2694:11: disconnected by user","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=a51;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=464dda4d;t=66257c5f1fd81;x=279ed53dd9a1bec0","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a"}
+{"_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"2670","__MONOTONIC_TIMESTAMP":"1193933957","SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=a6e;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=4729fc85;t=66257c6ce1fb8;x=d46b15496ed739fe","MESSAGE":"Received disconnect from 192.0.2.4 port 2739:11: disconnected by user","_SYSTEMD_UNIT":"session-26.scope","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796978997338040","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"__SEQNUM":"2684","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796978998706798","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=a7c;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=473edf3b;t=66257c6e3026e;x=297b570d7400af9d","MESSAGE":"Received disconnect from 192.0.2.4 port 2706:11: disconnected by user","_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"1195302715","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"__REALTIME_TIMESTAMP":"1796979000545247","__SEQNUM":"2694","PRIORITY":"6","_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Received disconnect from 192.0.2.4 port 2707:11: disconnected by user","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__MONOTONIC_TIMESTAMP":"1197141163","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=a86;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=475aecab;t=66257c6ff0fdf;x=b110c04a1875a451","_SYSTEMD_UNIT":"session-29.scope"}
+{"MESSAGE":"Received disconnect from 192.0.2.4 port 2714:11: disconnected by user","PRIORITY":"6","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"1197762242","SYSLOG_IDENTIFIER":"sshd","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=a93;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=476466c2;t=66257c70889f5;x=af7367c906c3db87","__REALTIME_TIMESTAMP":"1796979001166325","__SEQNUM":"2707"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=aa4;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=4795f164;t=66257c73a1497;x=ed1aa5ed43192235","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","MESSAGE":"Received disconnect from 192.0.2.4 port 2715:11: disconnected by user","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796979004413079","__SEQNUM":"2724","__MONOTONIC_TIMESTAMP":"1201008996","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"session-31.scope"}
+{"__REALTIME_TIMESTAMP":"1796979016803976","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","__SEQNUM":"2790","__MONOTONIC_TIMESTAMP":"1213399892","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_HOSTNAME":"localhost","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=ae6;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=48530354;t=66257c7f72688;x=ea8e22ceeb234804","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Received disconnect from 192.0.2.4 port 2719:11: disconnected by user","_SYSTEMD_UNIT":"ssh.service"}
+{"_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796979025144206","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"Received disconnect from 192.0.2.4 port 2722:11: disconnected by user","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=af0;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=48d2465a;t=66257c876698e;x=740baa97cc002a1f","__MONOTONIC_TIMESTAMP":"1221740122","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sshd","PRIORITY":"6","_SYSTEMD_UNIT":"ssh.service","__SEQNUM":"2800"}
+{"SYSLOG_IDENTIFIER":"sudo","PRIORITY":"5","MESSAGE":"    root : PWD=/root ; USER=root ; COMMAND=/usr/bin/true","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__SEQNUM":"2810","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=afa;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=48e00cb9;t=66257c8842fec;x=46fc19437e9563dc","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"session-35.scope","__MONOTONIC_TIMESTAMP":"1222642873","_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796979026046956"}
+{"PRIORITY":"6","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__MONOTONIC_TIMESTAMP":"1222644032","SYSLOG_IDENTIFIER":"sudo","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=afb;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=48e01140;t=66257c8843473;x=804f08ddcd1b0b50","__REALTIME_TIMESTAMP":"1796979026048115","_SYSTEMD_UNIT":"session-35.scope","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","MESSAGE":"pam_unix(sudo:session): session opened for user root(uid=0) by root(uid=0)","__SEQNUM":"2811"}
+{"_SYSTEMD_UNIT":"session-35.scope","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=afc;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=48e01b64;t=66257c8843e97;x=9c0a9b04e222fcb2","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"pam_unix(sudo:session): session closed for user root","__REALTIME_TIMESTAMP":"1796979026050711","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sudo","__SEQNUM":"2812","__MONOTONIC_TIMESTAMP":"1222646628","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6"}
+{"SYSLOG_IDENTIFIER":"sshd","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"1222701295","__REALTIME_TIMESTAMP":"1796979026105379","__SEQNUM":"2815","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=aff;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=48e0f0ef;t=66257c8851423;x=922fbe92402a40a9","MESSAGE":"Received disconnect from 192.0.2.4 port 2723:11: disconnected by user","_SYSTEMD_UNIT":"ssh.service","PRIORITY":"6","_HOSTNAME":"localhost"}
+{"SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=b42;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=49eb6d53;t=66257c98f9086;x=52bfde04203cfa3e","__SEQNUM":"2882","__REALTIME_TIMESTAMP":"1796979043569798","MESSAGE":"Received disconnect from 192.0.2.4 port 2736:11: disconnected by user","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"1240165715"}
+{"__MONOTONIC_TIMESTAMP":"1306486396","MESSAGE":"Received disconnect from 192.0.2.4 port 2722:11: disconnected by user","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","__SEQNUM":"2947","__REALTIME_TIMESTAMP":"1796979109890479","_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=b83;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=4ddf667c;t=66257cd8389af;x=a127c835c03d8ac3","_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a"}
+{"_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__REALTIME_TIMESTAMP":"1796979116408559","SYSLOG_IDENTIFIER":"sshd","PRIORITY":"6","__SEQNUM":"2954","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Failed password for root from 192.0.2.5 port 17626 ssh2","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=b8a;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=4e42dbbb;t=66257cde6feef;x=4b32779db3689c2","__MONOTONIC_TIMESTAMP":"1313004475"}
+{"__REALTIME_TIMESTAMP":"1796979119803376","__SEQNUM":"2967","__MONOTONIC_TIMESTAMP":"1316399293","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=b97;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=4e76a8bd;t=66257ce1acbf0;x=408176df045bd0f9","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","PRIORITY":"6","MESSAGE":"Received disconnect from 192.0.2.4 port 2730:11: disconnected by user"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=bac;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=4ef6542c;t=66257ce9a775f;x=aae5765d5475da7b","__MONOTONIC_TIMESTAMP":"1324766252","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"ssh.service","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796979128170335","MESSAGE":"Received disconnect from 192.0.2.4 port 2739:11: disconnected by user","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"2988"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=bb7;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=4f0af6eb;t=66257ceaf1a1e;x=cb7ed799c695b879","__REALTIME_TIMESTAMP":"1796979129522718","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Received disconnect from 192.0.2.4 port 2740:11: disconnected by user","__MONOTONIC_TIMESTAMP":"1326118635","_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"2999","_SYSTEMD_UNIT":"session-42.scope","PRIORITY":"6"}
+{"_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=bc1;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=4f1bca34;t=66257cebfed67;x=cac7753d1b3e8dc1","MESSAGE":"Received disconnect from 192.0.2.4 port 2742:11: disconnected by user","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","SYSLOG_IDENTIFIER":"sshd","__SEQNUM":"3009","__REALTIME_TIMESTAMP":"1796979130625383","PRIORITY":"6","_SYSTEMD_UNIT":"ssh.service","_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"1327221300"}
+{"MESSAGE":"Received disconnect from 192.0.2.4 port 2744:11: disconnected by user","PRIORITY":"6","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__REALTIME_TIMESTAMP":"1796979133572643","__MONOTONIC_TIMESTAMP":"1330168560","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=bcb;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=4f48c2f0;t=66257ceece623;x=b15c0b5d56cc2552","_SYSTEMD_UNIT":"ssh.service","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__SEQNUM":"3019","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd"}
+{"PRIORITY":"6","MESSAGE":"Received disconnect from 192.0.2.4 port 2737:11: disconnected by user","__SEQNUM":"3117","_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796979233987408","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"1430583325","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=c2d;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=5544f81d;t=66257d4e91b50;x=fbd0398eb1f0da77","SYSLOG_IDENTIFIER":"sshd","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a"}
+{"__SEQNUM":"3185","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=c71;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=559d51c3;t=66257d54174f7;x=20d3b0dcb34aa514","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Received disconnect from 192.0.2.4 port 2745:11: disconnected by user","_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796979239777527","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"1436373443"}
+{"__SEQNUM":"3219","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=c93;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=57b0d912;t=66257d754fc46;x=ec11216b44769df4","MESSAGE":"Received disconnect from 192.0.2.4 port 2727:11: disconnected by user","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"1471207698","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796979274611782"}
+{"_SYSTEMD_UNIT":"ssh.service","__SEQNUM":"3233","__REALTIME_TIMESTAMP":"1796979285010806","__MONOTONIC_TIMESTAMP":"1481606723","_HOSTNAME":"localhost","PRIORITY":"6","MESSAGE":"Received disconnect from 192.0.2.4 port 2734:11: disconnected by user","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=ca1;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=584f8643;t=66257d7f3a976;x=ab456d947b016417","SYSLOG_IDENTIFIER":"sshd"}
+{"MESSAGE":"Received disconnect from 192.0.2.4 port 2748:11: disconnected by user","PRIORITY":"6","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=cc2;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=5be5b31a;t=66257db89d64d;x=47c59ace8fe79902","__REALTIME_TIMESTAMP":"1796979345184333","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"1541780250","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"3266","_HOSTNAME":"localhost"}
+{"_SYSTEMD_UNIT":"ssh.service","__SEQNUM":"3276","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=ccc;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=5bef7080;t=66257db9393b4;x=b4a0f6d753a9540","__MONOTONIC_TIMESTAMP":"1542418560","__REALTIME_TIMESTAMP":"1796979345822644","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","PRIORITY":"6","MESSAGE":"Received disconnect from 192.0.2.4 port 2694:11: disconnected by user","SYSLOG_IDENTIFIER":"sshd"}
+{"MESSAGE":"Received disconnect from 192.0.2.4 port 2695:11: disconnected by user","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=cd6;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=5c0cf11a;t=66257dbb1144d;x=362cbdc4aa44b4ef","__MONOTONIC_TIMESTAMP":"1544352026","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"session-64.scope","__REALTIME_TIMESTAMP":"1796979347756109","PRIORITY":"6","__SEQNUM":"3286"}
+{"__MONOTONIC_TIMESTAMP":"1546002212","_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=ce0;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=5c261f24;t=66257dbca4257;x=5c2fb5e8f474f15","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__SEQNUM":"3296","SYSLOG_IDENTIFIER":"sshd","PRIORITY":"6","_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796979349406295","MESSAGE":"Received disconnect from 192.0.2.4 port 2697:11: disconnected by user"}
+{"_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"1547700501","MESSAGE":"Received disconnect from 192.0.2.4 port 2698:11: disconnected by user","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","__SEQNUM":"3306","__REALTIME_TIMESTAMP":"1796979351104585","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=cea;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=5c400915;t=66257dbe42c49;x=f4282a771e9562b1","_SYSTEMD_UNIT":"session-66.scope","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"__MONOTONIC_TIMESTAMP":"1549376667","__SEQNUM":"3316","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=cf4;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=5c599c9b;t=66257dbfdbfcf;x=b861213c122f3620","PRIORITY":"6","MESSAGE":"Received disconnect from 192.0.2.4 port 2706:11: disconnected by user","__REALTIME_TIMESTAMP":"1796979352780751","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_SYSTEMD_UNIT":"ssh.service","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost"}
+{"__SEQNUM":"3326","MESSAGE":"Received disconnect from 192.0.2.4 port 2707:11: disconnected by user","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"session-68.scope","__MONOTONIC_TIMESTAMP":"1551596225","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796979355000308","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=cfe;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=5c7b7ac1;t=66257dc1f9df4;x=a7ae5104e8ba30a9"}
+{"__MONOTONIC_TIMESTAMP":"1597648697","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=d0d;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=5f3a2f39;t=66257dede526c;x=52544a8653eed905","MESSAGE":"Received disconnect from 192.0.2.4 port 2713:11: disconnected by user","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","__SEQNUM":"3341","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","SYSLOG_IDENTIFIER":"sshd","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796979401052780"}
+{"_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"1599871599","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"3400","__REALTIME_TIMESTAMP":"1796979403275683","_HOSTNAME":"localhost","MESSAGE":"Received disconnect from 192.0.2.4 port 2716:11: disconnected by user","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=d48;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=5f5c1a6f;t=66257df003da3;x=1be74d52996e9ffd","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"__REALTIME_TIMESTAMP":"1796979404774240","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Received disconnect from 192.0.2.4 port 2718:11: disconnected by user","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=d60;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=5f72f82d;t=66257df171b60;x=87bcc8074dabcdbe","_SYSTEMD_UNIT":"ssh.service","_HOSTNAME":"localhost","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"1601370157","__SEQNUM":"3424"}
+{"__SEQNUM":"3447","_HOSTNAME":"localhost","MESSAGE":"Received disconnect from 192.0.2.4 port 2724:11: disconnected by user","PRIORITY":"6","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","__REALTIME_TIMESTAMP":"1796979406421157","__MONOTONIC_TIMESTAMP":"1603017074","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=d77;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=5f8c1972;t=66257df303ca5;x=2bee28b35d004c36","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a"}
+{"__REALTIME_TIMESTAMP":"1796979414359342","PRIORITY":"6","__SEQNUM":"3496","MESSAGE":"Received disconnect from 192.0.2.4 port 2733:11: disconnected by user","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"1610955259","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","SYSLOG_IDENTIFIER":"sshd","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=da8;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=600539fb;t=66257dfa95d2e;x=5f80f705583c6656","_HOSTNAME":"localhost"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"1628703581","__SEQNUM":"3584","_HOSTNAME":"localhost","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=e00;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=61140b5d;t=66257e0b82e91;x=c07df2fc4790c303","__REALTIME_TIMESTAMP":"1796979432107665","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Received disconnect from 192.0.2.4 port 2750:11: disconnected by user","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796979434478468","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"3642","PRIORITY":"6","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=e3a;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=61383850;t=66257e0dc5b84;x=24ebdfe254feb50a","__MONOTONIC_TIMESTAMP":"1631074384","MESSAGE":"Received disconnect from 192.0.2.4 port 2696:11: disconnected by user","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=e52;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=614e6992;t=66257e0f28cc6;x=f706d0422beb8403","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Received disconnect from 192.0.2.4 port 2707:11: disconnected by user","__MONOTONIC_TIMESTAMP":"1632528786","__REALTIME_TIMESTAMP":"1796979435932870","__SEQNUM":"3666"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=e6a;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=61642e6b;t=66257e108519e;x=25af8a806336a766","__REALTIME_TIMESTAMP":"1796979437359518","__SEQNUM":"3690","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"Received disconnect from 192.0.2.4 port 2710:11: disconnected by user","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"1633955435","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","PRIORITY":"6"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"1635288211","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"3714","__REALTIME_TIMESTAMP":"1796979438692295","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=e82;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=61788493;t=66257e11ca7c7;x=60de531ee017c187","PRIORITY":"6","MESSAGE":"Received disconnect from 192.0.2.4 port 2714:11: disconnected by user"}
+{"_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=e94;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=618b36b4;t=66257e12f59e8;x=4eb23567697aa43b","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"Received disconnect from 192.0.2.4 port 2718:11: disconnected by user","__MONOTONIC_TIMESTAMP":"1636513460","__SEQNUM":"3732","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796979439917544","PRIORITY":"6"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost","PRIORITY":"6","MESSAGE":"Received disconnect from 192.0.2.4 port 2721:11: disconnected by user","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"3742","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=e9e;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=620e9084;t=66257e1b2b3b7;x=461b46f7a22942df","__MONOTONIC_TIMESTAMP":"1645121668","_SYSTEMD_UNIT":"ssh.service","__REALTIME_TIMESTAMP":"1796979448525751","SYSLOG_IDENTIFIER":"sshd"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=eca;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=6296ac92;t=66257e23acfc6;x=3d2bea41a92d39d2","_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796979457445830","__SEQNUM":"3786","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"1654041746","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Received disconnect from 192.0.2.4 port 2723:11: disconnected by user"}
+{"_HOSTNAME":"localhost","__REALTIME_TIMESTAMP":"1796979458023338","MESSAGE":"Received disconnect from 192.0.2.4 port 2724:11: disconnected by user","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=ed4;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=629f7c77;t=66257e2439faa;x=236cec947a09be65","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"3796","SYSLOG_IDENTIFIER":"sshd","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"1654619255","_SYSTEMD_UNIT":"ssh.service"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=f01;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=62b6b9b2;t=66257e25adce6;x=c29e65f483b25e82","_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"1656142258","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796979459546342","MESSAGE":"Received disconnect from 192.0.2.4 port 2726:11: disconnected by user","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","__SEQNUM":"3841","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=f14;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=62cbfbf4;t=66257e2701f27;x=e4f87bb9e64e1513","SYSLOG_IDENTIFIER":"sshd","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__SEQNUM":"3860","__REALTIME_TIMESTAMP":"1796979460939559","_HOSTNAME":"localhost","PRIORITY":"6","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Received disconnect from 192.0.2.4 port 2734:11: disconnected by user","__MONOTONIC_TIMESTAMP":"1657535476"}
+{"__MONOTONIC_TIMESTAMP":"1658871979","_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=f26;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=62e060ab;t=66257e28483df;x=7e68fc2b83f33b88","__REALTIME_TIMESTAMP":"1796979462276063","PRIORITY":"6","__SEQNUM":"3878","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Received disconnect from 192.0.2.4 port 2740:11: disconnected by user"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"1660032291","__SEQNUM":"3897","__REALTIME_TIMESTAMP":"1796979463436374","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Received disconnect from 192.0.2.4 port 2744:11: disconnected by user","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=f39;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=62f21523;t=66257e2963856;x=f19808d7187e9ef"}
+{"MESSAGE":"Received disconnect from 192.0.2.4 port 2746:11: disconnected by user","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=f4b;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=63039300;t=66257e2a7b634;x=a68ae4b0cf6b17ff","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"1661178624","_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__SEQNUM":"3915","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","__REALTIME_TIMESTAMP":"1796979464582708"}
+{"PRIORITY":"6","__SEQNUM":"3933","__MONOTONIC_TIMESTAMP":"1662708446","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=f5d;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=631aeade;t=66257e2bf0e11;x=3231b010394fa453","__REALTIME_TIMESTAMP":"1796979466112529","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","_HOSTNAME":"localhost","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","MESSAGE":"Received disconnect from 192.0.2.4 port 2748:11: disconnected by user"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=f89;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=6cca0bde;t=66257ec6e2f11;x=902627e39e861354","__REALTIME_TIMESTAMP":"1796979628584721","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"1825180638","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Received disconnect from 192.0.2.4 port 2725:11: disconnected by user","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"3977"}
+{"SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Invalid user professor from 192.0.2.5 port 36922","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__SEQNUM":"3999","_HOSTNAME":"localhost","PRIORITY":"6","__REALTIME_TIMESTAMP":"1796979723652181","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__MONOTONIC_TIMESTAMP":"1920248098","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=f9f;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=7274a922;t=66257f218cc55;x=b27b29309232fa05"}
+{"MESSAGE":"Failed password for invalid user professor from 192.0.2.5 port 36922 ssh2","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fa2;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=729f45b6;t=66257f24368e9;x=3dccc8af1b902c12","SYSLOG_IDENTIFIER":"sshd","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","PRIORITY":"6","__SEQNUM":"4002","__REALTIME_TIMESTAMP":"1796979726444777","__MONOTONIC_TIMESTAMP":"1923040694","_HOSTNAME":"localhost"}
+{"__SEQNUM":"4003","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Connection closed by invalid user professor 192.0.2.5 port 36922 [preauth]","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fa3;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=72b3dc15;t=66257f257ff48;x=8b95b5606fc9e580","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"1924389909","__REALTIME_TIMESTAMP":"1796979727793992","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796979729075884","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"ssh.service","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"1925671801","MESSAGE":"Invalid user ubuntu from 192.0.2.5 port 26166","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fa4;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=72c76b79;t=66257f26b8eac;x=fa2d09d5b445bd23","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM":"4004","PRIORITY":"6"}
+{"SYSLOG_IDENTIFIER":"sshd","PRIORITY":"6","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Failed password for invalid user ubuntu from 192.0.2.5 port 26166 ssh2","__SEQNUM":"4007","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__REALTIME_TIMESTAMP":"1796979731837617","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__MONOTONIC_TIMESTAMP":"1928433534","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fa7;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=72f18f7e;t=66257f295b2b1;x=92252d956a0adbbd","_HOSTNAME":"localhost"}
+{"_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796979733993846","MESSAGE":"Connection closed by invalid user ubuntu 192.0.2.5 port 26166 [preauth]","__MONOTONIC_TIMESTAMP":"1930589763","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fa8;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=73127643;t=66257f2b69976;x=2ddc20e8cb000951","PRIORITY":"6","__SEQNUM":"4008","_SYSTEMD_UNIT":"ssh.service","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"Invalid user h from 192.0.2.5 port 26188","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"ssh.service","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fa9;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=731ec536;t=66257f2c2e869;x=371fe5ec9059da6d","__REALTIME_TIMESTAMP":"1796979734800489","__SEQNUM":"4009","__MONOTONIC_TIMESTAMP":"1931396406"}
+{"__SEQNUM":"4012","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796979737077992","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fac;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=734185b5;t=66257f2e5a8e8;x=e8ee1659992efb10","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"Failed password for invalid user h from 192.0.2.5 port 26188 ssh2","_SYSTEMD_UNIT":"ssh.service","_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"1933673909","PRIORITY":"6"}
+{"MESSAGE":"Connection closed by 192.0.2.4 port 2721 [preauth]","__SEQNUM":"4017","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fb1;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=742f8a30;t=66257f3d3ad63;x=354043f4c8b41a55","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"1949272624","__REALTIME_TIMESTAMP":"1796979752676707","PRIORITY":"6","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sshd","_HOSTNAME":"localhost"}
+{"MESSAGE":"Received disconnect from 192.0.2.4 port 2717:11: disconnected by user","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fb2;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=74b0468c;t=66257f45469bf;x=57ba86686f02422b","_SYSTEMD_UNIT":"session-115.scope","PRIORITY":"6","__MONOTONIC_TIMESTAMP":"1957709452","__REALTIME_TIMESTAMP":"1796979761113535","__SEQNUM":"4018","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","SYSLOG_IDENTIFIER":"sshd"}
+{"SYSLOG_IDENTIFIER":"sshd","MESSAGE":"Received disconnect from 192.0.2.4 port 19113:11: disconnected by user","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","PRIORITY":"6","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fc0;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=76a71bb6;t=66257f64b3ee9;x=d365a9cadc04fa9a","_SYSTEMD_UNIT":"ssh.service","__REALTIME_TIMESTAMP":"1796979794067177","__SEQNUM":"4032","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_HOSTNAME":"localhost","__MONOTONIC_TIMESTAMP":"1990663094"}
+{"__REALTIME_TIMESTAMP":"1796979794632788","_HOSTNAME":"localhost","__SEQNUM":"4042","PRIORITY":"6","MESSAGE":"Received disconnect from 192.0.2.4 port 19118:11: disconnected by user","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fca;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=76afbd21;t=66257f653e054;x=96b7b5252f948b0a","__MONOTONIC_TIMESTAMP":"1991228705"}
+{"_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","_HOSTNAME":"localhost","_SYSTEMD_UNIT":"ssh.service","__MONOTONIC_TIMESTAMP":"1992015369","__SEQNUM":"4052","__REALTIME_TIMESTAMP":"1796979795419452","SYSLOG_IDENTIFIER":"sshd","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fd4;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=76bbbe09;t=66257f65fe13c;x=600a26b881d49792","PRIORITY":"6","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","MESSAGE":"Received disconnect from 192.0.2.4 port 19135:11: disconnected by user"}
+{"__REALTIME_TIMESTAMP":"1796979795953633","__SEQNUM":"4062","PRIORITY":"6","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sshd","_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fde;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=76c3e4ae;t=66257f66807e1;x=b4388fa33ad739d3","MESSAGE":"Received disconnect from 192.0.2.4 port 19098:11: disconnected by user","__MONOTONIC_TIMESTAMP":"1992549550","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","_HOSTNAME":"localhost"}
+{"PRIORITY":"6","__SEQNUM":"4072","SYSLOG_IDENTIFIER":"sshd","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__MONOTONIC_TIMESTAMP":"1993119338","_HOSTNAME":"localhost","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=fe8;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=76cc966a;t=66257f670b99e;x=5b86a85461a07e5","_SYSTEMD_UNIT":"ssh.service","__REALTIME_TIMESTAMP":"1796979796523422","MESSAGE":"Received disconnect from 192.0.2.4 port 19129:11: disconnected by user","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb"}
+{"PRIORITY":"6","MESSAGE":"Received disconnect from 192.0.2.4 port 19089:11: disconnected by user","__REALTIME_TIMESTAMP":"1796979797118109","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"1993714025","_SYSTEMD_UNIT":"ssh.service","__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=ff2;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=76d5a969;t=66257f679cc9d;x=8c6afeb41db9d181","_HOSTNAME":"localhost","SYSLOG_IDENTIFIER":"sshd","__SEQNUM":"4082"}
+{"__CURSOR":"s=4f6b0187c8dd495287cfc7bbd96df1eb;i=ffc;b=0b8fcf1b14a7420eaf6e8e9b860e039a;m=76df19db;t=66257f6833d0e;x=a6d327fe4fdcfd9c","__SEQNUM_ID":"4f6b0187c8dd495287cfc7bbd96df1eb","__MONOTONIC_TIMESTAMP":"1994332635","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Received disconnect from 192.0.2.4 port 2690:11: disconnected by user","__SEQNUM":"4092","PRIORITY":"6","_HOSTNAME":"localhost","_BOOT_ID":"0b8fcf1b14a7420eaf6e8e9b860e039a","SYSLOG_IDENTIFIER":"sshd","__REALTIME_TIMESTAMP":"1796979797736718"}
+
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 END journal exit:0
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 BEGIN authlog -
+2026-12-11T08:31:50.590269+00:00 localhost sshd[837]: Server listening on 0.0.0.0 port 22.
+2026-12-11T08:31:50.591207+00:00 localhost sshd[837]: Server listening on :: port 22.
+2026-12-11T08:31:50.631302+00:00 localhost sshd[838]: Connection closed by 192.0.2.4 port 2736
+2026-12-11T08:31:50.729636+00:00 localhost sshd[839]: Connection closed by 192.0.2.4 port 2745 [preauth]
+2026-12-11T08:31:52.233794+00:00 localhost sshd[841]: Connection closed by 192.0.2.4 port 19098
+2026-12-11T08:31:52.335363+00:00 localhost sshd[842]: Connection closed by 192.0.2.4 port 19099 [preauth]
+2026-12-11T08:31:52.387077+00:00 localhost sshd[844]: Connection closed by 192.0.2.4 port 19100
+2026-12-11T08:31:52.711290+00:00 localhost sshd[845]: Accepted publickey for root from 192.0.2.4 port 19101 ssh2: ED25519 SHA256:TestFingerprint00AAAAAAAAAAAAAAAAAAAAAAAAAA
+2026-12-11T08:31:52.716855+00:00 localhost sshd[845]: pam_unix(sshd:session): session opened for user root(uid=0) by root(uid=0)
+2026-12-11T08:32:00.511742+00:00 localhost sshd[845]: Received disconnect from 192.0.2.4 port 19101:11: 
+2026-12-11T08:32:00.512225+00:00 localhost sshd[845]: Disconnected from user root 192.0.2.4 port 19101
+2026-12-11T08:32:00.512253+00:00 localhost sshd[845]: pam_unix(sshd:session): session closed for user root
+2026-12-11T08:36:19.203921+00:00 localhost sshd[1377]: Accepted publickey for root from 192.0.2.4 port 2750 ssh2: ED25519 SHA256:TestFingerprint00AAAAAAAAAAAAAAAAAAAAAAAAAA
+2026-12-11T08:36:19.206675+00:00 localhost sshd[1377]: pam_unix(sshd:session): session opened for user root(uid=0) by root(uid=0)
+2026-12-11T08:36:19.866047+00:00 localhost sudo:     root : PWD=/root ; USER=root ; COMMAND=/usr/bin/true
+2026-12-11T08:36:19.866837+00:00 localhost sudo: pam_unix(sudo:session): session opened for user root(uid=0) by root(uid=0)
+2026-12-11T08:36:19.868194+00:00 localhost sudo: pam_unix(sudo:session): session closed for user root
+2026-12-11T08:36:19.913311+00:00 localhost sshd[1377]: Received disconnect from 192.0.2.4 port 2750:11: disconnected by user
+2026-12-11T08:36:19.913541+00:00 localhost sshd[1377]: Disconnected from user root 192.0.2.4 port 2750
+2026-12-11T08:36:19.913685+00:00 localhost sshd[1377]: pam_unix(sshd:session): session closed for user root
+2026-12-11T08:37:22.078611+00:00 localhost sshd[1481]: Connection closed by 192.0.2.5 port 27822
+2026-12-11T08:37:51.280754+00:00 localhost sshd[1482]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5  user=root
+2026-12-11T08:37:53.702773+00:00 localhost sshd[1482]: Failed password for root from 192.0.2.5 port 44884 ssh2
+2026-12-11T08:37:54.407968+00:00 localhost sshd[1482]: Connection closed by authenticating user root 192.0.2.5 port 44884 [preauth]
+2026-12-11T08:40:06.244697+00:00 localhost sshd[1486]: Invalid user alaya from 192.0.2.5 port 60468
+2026-12-11T08:40:07.140828+00:00 localhost sshd[1486]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-11T08:40:07.141331+00:00 localhost sshd[1486]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5 
+2026-12-11T08:40:09.038623+00:00 localhost sshd[1486]: Failed password for invalid user alaya from 192.0.2.5 port 60468 ssh2
+2026-12-11T08:40:11.637313+00:00 localhost sshd[1486]: Connection closed by invalid user alaya 192.0.2.5 port 60468 [preauth]
+2026-12-11T08:40:15.596881+00:00 localhost sshd[1488]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5  user=root
+2026-12-11T08:40:17.258758+00:00 localhost sshd[1488]: Failed password for root from 192.0.2.5 port 60506 ssh2
+2026-12-11T08:40:18.845030+00:00 localhost sshd[1488]: Connection closed by authenticating user root 192.0.2.5 port 60506 [preauth]
+2026-12-11T08:40:23.751591+00:00 localhost sshd[1490]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5  user=root
+2026-12-11T08:40:25.513621+00:00 localhost sshd[1490]: Failed password for root from 192.0.2.5 port 14660 ssh2
+2026-12-11T08:40:27.099069+00:00 localhost sshd[1490]: Connection closed by authenticating user root 192.0.2.5 port 14660 [preauth]
+2026-12-11T08:40:36.513137+00:00 localhost sshd[1494]: Invalid user deploy from 192.0.2.5 port 13018
+2026-12-11T08:40:37.358650+00:00 localhost sshd[1494]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-11T08:40:37.358799+00:00 localhost sshd[1494]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5 
+2026-12-11T08:40:39.708266+00:00 localhost sshd[1494]: Failed password for invalid user deploy from 192.0.2.5 port 13018 ssh2
+2026-12-11T08:40:41.620129+00:00 localhost sshd[1494]: Connection closed by invalid user deploy 192.0.2.5 port 13018 [preauth]
+2026-12-11T08:40:44.592493+00:00 localhost sshd[1497]: Invalid user jay from 192.0.2.5 port 13058
+2026-12-11T08:40:45.120400+00:00 localhost sshd[1499]: Accepted publickey for root from 192.0.2.4 port 2710 ssh2: ED25519 SHA256:TestFingerprint00AAAAAAAAAAAAAAAAAAAAAAAAAA
+2026-12-11T08:40:45.121642+00:00 localhost sshd[1499]: pam_unix(sshd:session): session opened for user root(uid=0) by root(uid=0)
+2026-12-11T08:40:45.207192+00:00 localhost sshd[1497]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-11T08:40:45.208274+00:00 localhost sshd[1497]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5 
+2026-12-11T08:40:45.923242+00:00 localhost sshd[1499]: Received disconnect from 192.0.2.4 port 2710:11: disconnected by user
+2026-12-11T08:40:45.923641+00:00 localhost sshd[1499]: Disconnected from user root 192.0.2.4 port 2710
+2026-12-11T08:40:45.924007+00:00 localhost sshd[1499]: pam_unix(sshd:session): session closed for user root
+2026-12-11T08:40:46.990832+00:00 localhost sshd[1497]: Failed password for invalid user jay from 192.0.2.5 port 13058 ssh2
+2026-12-11T08:40:47.710139+00:00 localhost sshd[1497]: Connection closed by invalid user jay 192.0.2.5 port 13058 [preauth]
+2026-12-11T08:40:48.963862+00:00 localhost sshd[1589]: Accepted publickey for root from 192.0.2.4 port 2711 ssh2: ED25519 SHA256:TestFingerprint00AAAAAAAAAAAAAAAAAAAAAAAAAA
+2026-12-11T08:40:48.965387+00:00 localhost sshd[1589]: pam_unix(sshd:session): session opened for user root(uid=0) by root(uid=0)
+2026-12-11T08:40:49.141981+00:00 localhost sshd[1589]: Received disconnect from 192.0.2.4 port 2711:11: disconnected by user
+2026-12-11T08:40:49.142117+00:00 localhost sshd[1589]: Disconnected from user root 192.0.2.4 port 2711
+2026-12-11T08:40:49.142156+00:00 localhost sshd[1589]: pam_unix(sshd:session): session closed for user root
+2026-12-11T08:40:51.873810+00:00 localhost sshd[1587]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5  user=root
+2026-12-11T08:40:53.144392+00:00 localhost sshd[1587]: Failed password for root from 192.0.2.5 port 58208 ssh2
+2026-12-11T08:40:54.528802+00:00 localhost sshd[1492]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5  user=root
+2026-12-11T08:40:54.986736+00:00 localhost sshd[1587]: Connection closed by authenticating user root 192.0.2.5 port 58208 [preauth]
+2026-12-11T08:40:56.347030+00:00 localhost sshd[1644]: Accepted publickey for root from 192.0.2.4 port 2718 ssh2: ED25519 SHA256:TestFingerprint00AAAAAAAAAAAAAAAAAAAAAAAAAA
+2026-12-11T08:40:56.349035+00:00 localhost sshd[1644]: pam_unix(sshd:session): session opened for user root(uid=0) by root(uid=0)
+2026-12-11T08:40:56.406516+00:00 localhost sshd[1492]: Failed password for root from 192.0.2.5 port 30398 ssh2
+2026-12-11T08:40:56.590646+00:00 localhost sshd[1644]: Received disconnect from 192.0.2.4 port 2718:11: disconnected by user
+2026-12-11T08:40:56.590815+00:00 localhost sshd[1644]: Disconnected from user root 192.0.2.4 port 2718
+2026-12-11T08:40:56.590851+00:00 localhost sshd[1644]: pam_unix(sshd:session): session closed for user root
+2026-12-11T08:40:56.964594+00:00 localhost sshd[1642]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5  user=root
+2026-12-11T08:40:57.372123+00:00 localhost sshd[1492]: Connection closed by authenticating user root 192.0.2.5 port 30398 [preauth]
+2026-12-11T08:40:59.589474+00:00 localhost sshd[1642]: Failed password for root from 192.0.2.5 port 14852 ssh2
+2026-12-11T08:41:01.938382+00:00 localhost sshd[1705]: Invalid user user from 192.0.2.5 port 14864
+2026-12-11T08:41:02.282912+00:00 localhost sshd[1705]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-11T08:41:02.283130+00:00 localhost sshd[1705]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5 
+2026-12-11T08:41:02.867832+00:00 localhost sshd[1642]: Connection closed by authenticating user root 192.0.2.5 port 14852 [preauth]
+2026-12-11T08:41:04.396727+00:00 localhost sshd[1705]: Failed password for invalid user user from 192.0.2.5 port 14864 ssh2
+2026-12-11T08:41:06.047939+00:00 localhost sshd[1705]: Connection closed by invalid user user 192.0.2.5 port 14864 [preauth]
+2026-12-11T08:41:08.013154+00:00 localhost sshd[1707]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5  user=root
+2026-12-11T08:41:10.483249+00:00 localhost sshd[1707]: Failed password for root from 192.0.2.5 port 46674 ssh2
+2026-12-11T08:41:14.056366+00:00 localhost sshd[1707]: Connection closed by authenticating user root 192.0.2.5 port 46674 [preauth]
+2026-12-11T08:41:14.073425+00:00 localhost sshd[1717]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5  user=root
+2026-12-11T08:41:16.031460+00:00 localhost sshd[1717]: Failed password for root from 192.0.2.5 port 46708 ssh2
+2026-12-11T08:41:17.347074+00:00 localhost sshd[1717]: Connection closed by authenticating user root 192.0.2.5 port 46708 [preauth]
+2026-12-11T08:41:19.240121+00:00 localhost sshd[1719]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5  user=root
+2026-12-11T08:41:21.218661+00:00 localhost sshd[1719]: Failed password for root from 192.0.2.5 port 16904 ssh2
+2026-12-11T08:41:22.254793+00:00 localhost sshd[1723]: Accepted publickey for root from 192.0.2.4 port 2731 ssh2: ED25519 SHA256:TestFingerprint00AAAAAAAAAAAAAAAAAAAAAAAAAA
+2026-12-11T08:41:22.256055+00:00 localhost sshd[1723]: pam_unix(sshd:session): session opened for user root(uid=0) by root(uid=0)
+2026-12-11T08:41:22.390449+00:00 localhost sshd[1719]: Connection closed by authenticating user root 192.0.2.5 port 16904 [preauth]
+2026-12-11T08:41:23.430753+00:00 localhost sshd[1721]: Invalid user shiv_test from 192.0.2.5 port 16952
+2026-12-11T08:41:24.189179+00:00 localhost sshd[1721]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-11T08:41:24.189325+00:00 localhost sshd[1721]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5 
+2026-12-11T08:41:25.991346+00:00 localhost sshd[1721]: Failed password for invalid user shiv_test from 192.0.2.5 port 16952 ssh2
+2026-12-11T08:41:26.847228+00:00 localhost sshd[1721]: Connection closed by invalid user shiv_test 192.0.2.5 port 16952 [preauth]
+2026-12-11T08:41:29.211732+00:00 localhost sshd[2071]: Invalid user ftpuser from 192.0.2.5 port 20706
+2026-12-11T08:41:29.725137+00:00 localhost sshd[2071]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-11T08:41:29.726185+00:00 localhost sshd[2071]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5 
+2026-12-11T08:41:31.546474+00:00 localhost sshd[2071]: Failed password for invalid user ftpuser from 192.0.2.5 port 20706 ssh2
+2026-12-11T08:41:32.219158+00:00 localhost sshd[2071]: Connection closed by invalid user ftpuser 192.0.2.5 port 20706 [preauth]
+2026-12-11T08:41:34.440340+00:00 localhost sshd[2144]: Invalid user devops from 192.0.2.5 port 21890
+2026-12-11T08:41:35.081807+00:00 localhost sshd[2144]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-11T08:41:35.082023+00:00 localhost sshd[2144]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5 
+2026-12-11T08:41:37.059479+00:00 localhost sshd[2144]: Failed password for invalid user devops from 192.0.2.5 port 21890 ssh2
+2026-12-11T08:41:37.785160+00:00 localhost sshd[2144]: Connection closed by invalid user devops 192.0.2.5 port 21890 [preauth]
+2026-12-11T08:41:40.433038+00:00 localhost sshd[2163]: Invalid user bhagwan from 192.0.2.5 port 21926
+2026-12-11T08:41:41.351068+00:00 localhost sshd[2163]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-11T08:41:41.351254+00:00 localhost sshd[2163]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5 
+2026-12-11T08:41:43.153489+00:00 localhost sshd[2163]: Failed password for invalid user bhagwan from 192.0.2.5 port 21926 ssh2
+2026-12-11T08:41:44.797346+00:00 localhost sshd[2163]: Connection closed by invalid user bhagwan 192.0.2.5 port 21926 [preauth]
+2026-12-11T08:41:45.156375+00:00 localhost sshd[2199]: Invalid user admin from 192.0.2.5 port 16142
+2026-12-11T08:41:45.801140+00:00 localhost sshd[2199]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-11T08:41:45.801318+00:00 localhost sshd[2199]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5 
+2026-12-11T08:41:47.151418+00:00 localhost sshd[2199]: Failed password for invalid user admin from 192.0.2.5 port 16142 ssh2
+2026-12-11T08:41:49.373548+00:00 localhost sshd[2199]: Connection closed by invalid user admin 192.0.2.5 port 16142 [preauth]
+2026-12-11T08:41:50.435506+00:00 localhost sshd[6615]: Invalid user bot from 192.0.2.5 port 16162
+2026-12-11T08:41:51.199216+00:00 localhost sshd[6615]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-11T08:41:51.199306+00:00 localhost sshd[6615]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.5 
+2026-12-11T08:41:53.040571+00:00 localhost sshd[6615]: Failed password for invalid user bot from 192.0.2.5 port 16162 ssh2
+2026-12-11T08:42:27.682379+00:00 localhost sshd[1723]: Received disconnect from 192.0.2.4 port 2731:11: disconnected by user
+2026-12-11T08:42:27.682497+00:00 localhost sshd[1723]: Disconnected from user root 192.0.2.4 port 2731
+2026-12-11T08:42:27.682522+00:00 localhost sshd[1723]: pam_unix(sshd:session): session closed for user root
+2026-12-11T08:42:36.298398+00:00 localhost sshd[8638]: Accepted publickey for root from 192.0.2.4 port 2709 ssh2: ED25519 SHA256:TestFingerprint00AAAAAAAAAAAAAAAAAAAAAAAAAA
+2026-12-11T08:42:36.300616+00:00 localhost sshd[8638]: pam_unix(sshd:session): session opened for user root(uid=0) by root(uid=0)
+2026-12-11T08:42:36.560007+00:00 localhost sshd[8638]: Received disconnect from 192.0.2.4 port 2709:11: disconnected by user
+
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 END authlog exit:0
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 BEGIN fail2ban -
+2026-12-11 08:41:51,841 fail2ban.server         [7223]: INFO    --------------------------------------------------
+2026-12-11 08:41:51,841 fail2ban.server         [7223]: INFO    Starting Fail2ban v1.0.2
+2026-12-11 08:41:51,841 fail2ban.observer       [7223]: INFO    Observer start...
+2026-12-11 08:41:51,850 fail2ban.database       [7223]: INFO    Connected to fail2ban persistent database '/var/lib/fail2ban/fail2ban.sqlite3'
+2026-12-11 08:41:51,854 fail2ban.database       [7223]: WARNING New database created. Version '4'
+2026-12-11 08:41:51,854 fail2ban.jail           [7223]: INFO    Creating new jail 'sshd'
+2026-12-11 08:41:52,052 fail2ban.jail           [7223]: INFO    Jail 'sshd' uses systemd {}
+2026-12-11 08:41:52,053 fail2ban.jail           [7223]: INFO    Initiated 'systemd' backend
+2026-12-11 08:41:52,054 fail2ban.filter         [7223]: INFO      maxLines: 1
+2026-12-11 08:41:52,075 fail2ban.filtersystemd  [7223]: INFO    [sshd] Added journal match for: '_SYSTEMD_UNIT=sshd.service + _COMM=sshd'
+2026-12-11 08:41:52,075 fail2ban.filter         [7223]: INFO      maxRetry: 5
+2026-12-11 08:41:52,075 fail2ban.filter         [7223]: INFO      findtime: 600
+2026-12-11 08:41:52,075 fail2ban.actions        [7223]: INFO      banTime: 600
+2026-12-11 08:41:52,075 fail2ban.filter         [7223]: INFO      encoding: UTF-8
+2026-12-11 08:41:52,078 fail2ban.jail           [7223]: INFO    Jail 'sshd' started
+2026-12-11 08:41:52,083 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:37:53
+2026-12-11 08:41:52,083 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:40:06
+2026-12-11 08:41:52,085 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:40:09
+2026-12-11 08:41:52,086 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:40:17
+2026-12-11 08:41:52,087 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:40:25
+2026-12-11 08:41:52,087 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:40:36
+2026-12-11 08:41:52,088 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:40:39
+2026-12-11 08:41:52,089 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:40:44
+2026-12-11 08:41:52,090 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:40:46
+2026-12-11 08:41:52,091 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:40:53
+2026-12-11 08:41:52,093 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:40:56
+2026-12-11 08:41:52,094 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:40:59
+2026-12-11 08:41:52,094 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:01
+2026-12-11 08:41:52,094 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:04
+2026-12-11 08:41:52,095 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:10
+2026-12-11 08:41:52,095 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:16
+2026-12-11 08:41:52,096 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:21
+2026-12-11 08:41:52,096 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:23
+2026-12-11 08:41:52,097 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:25
+2026-12-11 08:41:52,097 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:29
+2026-12-11 08:41:52,097 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:31
+2026-12-11 08:41:52,097 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:34
+2026-12-11 08:41:52,098 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:37
+2026-12-11 08:41:52,098 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:40
+2026-12-11 08:41:52,099 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:43
+2026-12-11 08:41:52,099 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:45
+2026-12-11 08:41:52,100 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:47
+2026-12-11 08:41:52,100 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:50
+2026-12-11 08:41:52,100 fail2ban.filtersystemd  [7223]: INFO    [sshd] Jail is in operation now (process new journal entries)
+2026-12-11 08:41:52,279 fail2ban.actions        [7223]: NOTICE  [sshd] Ban 192.0.2.5
+2026-12-11 08:41:52,393 fail2ban.actions        [7223]: NOTICE  [sshd] 192.0.2.5 already banned
+2026-12-11 08:41:52,403 fail2ban.actions        [7223]: NOTICE  [sshd] 192.0.2.5 already banned
+2026-12-11 08:41:52,403 fail2ban.actions        [7223]: WARNING [sshd] 192.0.2.5 already banned
+2026-12-11 08:41:52,403 fail2ban.actions        [7223]: WARNING [sshd] 192.0.2.5 already banned
+2026-12-11 08:41:53,302 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:41:53
+2026-12-11 08:51:43,895 fail2ban.actions        [7223]: NOTICE  [sshd] Unban 192.0.2.5
+2026-12-11 08:51:56,511 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 08:51:56
+2026-12-11 08:51:56,537 fail2ban.actions        [7223]: NOTICE  [sshd] Ban 192.0.2.5
+2026-12-11 09:01:56,739 fail2ban.actions        [7223]: NOTICE  [sshd] Unban 192.0.2.5
+2026-12-11 09:02:04,054 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 09:02:03
+2026-12-11 09:02:06,758 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 09:02:06
+2026-12-11 09:02:09,552 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 09:02:09
+2026-12-11 09:02:12,258 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 09:02:11
+2026-12-11 09:02:15,052 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 09:02:14
+2026-12-11 09:02:15,361 fail2ban.actions        [7223]: NOTICE  [sshd] Ban 192.0.2.5
+2026-12-11 09:02:17,553 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.5 - 2026-12-11 09:02:17
+2026-12-11 09:12:15,567 fail2ban.actions        [7223]: NOTICE  [sshd] Unban 192.0.2.5
+2026-12-11 09:18:29,053 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.6 - 2026-12-11 09:18:28
+2026-12-11 10:48:29,552 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.7 - 2026-12-11 10:48:29
+2026-12-11 11:17:16,943 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 11:17:16
+2026-12-11 11:18:36,441 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 11:18:36
+2026-12-11 11:19:16,803 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.9 - 2026-12-11 11:19:16
+2026-12-11 11:19:17,302 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.9 - 2026-12-11 11:19:17
+2026-12-11 11:19:19,302 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.9 - 2026-12-11 11:19:18
+2026-12-11 11:19:51,844 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 11:19:51
+2026-12-11 11:21:06,674 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 11:21:06
+2026-12-11 11:22:19,020 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 11:22:18
+2026-12-11 11:22:19,257 fail2ban.actions        [7223]: NOTICE  [sshd] Ban 192.0.2.8
+2026-12-11 11:32:19,457 fail2ban.actions        [7223]: NOTICE  [sshd] Unban 192.0.2.8
+2026-12-11 11:33:38,693 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 11:33:38
+2026-12-11 11:34:57,949 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 11:34:57
+2026-12-11 11:38:47,755 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 11:38:47
+2026-12-11 11:48:13,120 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 11:48:12
+2026-12-11 11:49:34,953 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 11:49:34
+2026-12-11 11:50:52,556 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 11:50:52
+2026-12-11 11:50:53,025 fail2ban.actions        [7223]: NOTICE  [sshd] Ban 192.0.2.8
+2026-12-11 12:00:52,435 fail2ban.actions        [7223]: NOTICE  [sshd] Unban 192.0.2.8
+2026-12-11 12:01:39,076 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 12:01:38
+2026-12-11 12:03:02,044 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 12:03:01
+2026-12-11 12:04:21,258 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 12:04:20
+2026-12-11 12:05:42,258 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 12:05:41
+2026-12-11 12:07:05,802 fail2ban.filter         [7223]: INFO    [sshd] Found 192.0.2.8 - 2026-12-11 12:07:05
+2026-12-11 12:07:06,565 fail2ban.actions        [7223]: NOTICE  [sshd] Ban 192.0.2.8
+
+@@SV-SEC-Ab12Cd34Ef56Gh78Ij90 END fail2ban exit:0

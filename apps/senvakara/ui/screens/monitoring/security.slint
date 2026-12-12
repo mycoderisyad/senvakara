@@ -1,0 +1,185 @@
+// The Security tab of an app (MON-IMPL-20): one block per host of its components with its
+// tiles and its lists, then the certificates of its web endpoints. Rust reads, counts and
+// words everything (`src/monitoring/security.rs`); a part that could not be read arrives as
+// its reason, never as a zero. Every text from a host is plain text, cut in Rust.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { Button, GroupTitle, Hint, StatusMark } from "../../components/widgets.slint";
+import { StatTile } from "../../components/monitoring/stat.slint";
+import { Monitoring, MonSecHost, MonSecRow, MonSecSection } from "model.slint";
+
+// One finding: its kind as a word with a shape, what it says, and when or how much.
+component SecRow inherits Rectangle {
+    in property <MonSecRow> item;
+
+    height: line.preferred-height;
+    accessible-role: list-item;
+    accessible-label: root.item.mark + (root.item.text == "" ? "" : ": " + root.item.text) + (root.item.detail == "" ? "" : ", " + root.item.detail);
+
+    line := HorizontalLayout {
+        padding-top: Theme.space-1;
+        padding-bottom: Theme.space-1;
+        spacing: Theme.space-3;
+
+        VerticalLayout {
+            width: Theme.sec-mark-column;
+            alignment: start;
+
+            HorizontalLayout {
+                alignment: start;
+
+                StatusMark {
+                    tone: root.item.tone;
+                    text: root.item.mark;
+                }
+            }
+        }
+
+        Hint {
+            horizontal-stretch: 1;
+            text: root.item.text;
+            ink: Theme.text;
+            mono: root.item.mono;
+        }
+
+        if root.item.detail != "": Hint {
+            width: Theme.sec-detail-column;
+            text: root.item.detail;
+        }
+    }
+}
+
+// One list of a host under its title, with what the list leaves out or why it is empty. The
+// Deploys tab draws its lists with it too.
+export component SecSection inherits Rectangle {
+    in property <MonSecSection> view;
+
+    height: body.preferred-height;
+    border-radius: Theme.radius-card;
+    background: Theme.surface;
+    accessible-role: list;
+    accessible-label: root.view.title;
+    accessible-description: root.view.note;
+
+    body := VerticalLayout {
+        padding: Theme.space-4;
+        spacing: Theme.space-1;
+
+        Text {
+            text: root.view.title;
+            color: Theme.text-muted;
+            font-size: Theme.text-small;
+            font-weight: Theme.weight-medium;
+            overflow: elide;
+        }
+
+        for item in root.view.rows: SecRow {
+            item: item;
+        }
+
+        if root.view.note != "": Hint {
+            text: root.view.note;
+            ink: Theme.text-faint;
+        }
+    }
+}
+
+component SecHost inherits VerticalLayout {
+    in property <MonSecHost> host;
+    // The room of the tab between its paddings.
+    in property <length> room;
+
+    private property <length> gap: Theme.space-3;
+    private property <int> tile-columns: Math.max(1, Math.floor((root.room + root.gap) / (Theme.stat-width + root.gap)));
+    private property <length> tile-width: (root.room - (root.tile-columns - 1) * root.gap) / root.tile-columns;
+
+    spacing: root.gap;
+
+    HorizontalLayout {
+        spacing: Theme.space-3;
+
+        GroupTitle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            vertical-alignment: center;
+            text: root.host.name;
+            overflow: elide;
+            accessible-role: text;
+            accessible-label: "Host " + root.host.name;
+        }
+    }
+
+    Hint {
+        text: root.host.status;
+        ink: root.host.tone == "live" ? Theme.text-muted : Theme.warning;
+    }
+
+    if root.host.facts.length > 0: Rectangle {
+        height: Math.ceil(root.host.facts.length / root.tile-columns) * (Theme.stat-height + root.gap) - root.gap;
+
+        for stat[index] in root.host.facts: StatTile {
+            x: Math.mod(index, root.tile-columns) * (root.tile-width + root.gap);
+            y: Math.floor(index / root.tile-columns) * (Theme.stat-height + root.gap);
+            width: root.tile-width;
+            view: stat;
+        }
+    }
+
+    for section in root.host.sections: SecSection {
+        view: section;
+    }
+}
+
+export component SecurityTab inherits ScrollView {
+    private property <length> room: Math.max(Theme.stat-width, self.visible-width - 2 * Theme.space-6);
+
+    VerticalLayout {
+        alignment: start;
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        padding-top: Theme.space-4;
+        padding-bottom: Theme.space-6;
+        spacing: Theme.space-4;
+
+        HorizontalLayout {
+            spacing: Theme.space-3;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+
+                Hint {
+                    text: Monitoring.sec-status;
+                    ink: Monitoring.sec-failed ? Theme.danger : Theme.text-muted;
+                    accessible-role: text;
+                    accessible-label: "Security state: " + Monitoring.sec-status;
+                }
+            }
+
+            Button {
+                text: "Read again";
+                accessible-label: "Read the security of the hosts again";
+                enabled: !Monitoring.sec-reading;
+                reason: "The hosts are being read.";
+                clicked => {
+                    Monitoring.sec-read();
+                }
+            }
+        }
+
+        for host in Monitoring.sec-hosts: SecHost {
+            host: host;
+            room: root.room;
+        }
+
+        if Monitoring.sec-certs.rows.length > 0: SecSection {
+            view: Monitoring.sec-certs;
+        }
+
+        if Monitoring.sec-note != "": Hint {
+            text: Monitoring.sec-note;
+            ink: Theme.text-faint;
+        }
+    }
+}

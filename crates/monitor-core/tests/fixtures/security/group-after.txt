@@ -1,0 +1,7 @@
+root:x:0:
+adm:x:4:syslog,alice
+sudo:x:27:alice,bob
+docker:x:999:deploy
+alice:x:1000:
+bob:x:1001:
+deploy:x:1002:

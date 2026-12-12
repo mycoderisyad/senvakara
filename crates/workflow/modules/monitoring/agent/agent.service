@@ -1,0 +1,52 @@
+# Installed by Senvakara (monitoring.agent). Change it there: the next run replaces this file.
+# The sandbox is the one MON-SPIKE-03 tested for a collector that reads /proc, cgroups and
+# the journal and answers on a local socket only.
+[Unit]
+Description=Senvakara monitoring agent
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/senvakara-agent run --config /etc/senvakara/agent.json
+User=senvakara-agent
+Group=senvakara-agent
+Restart=on-failure
+RestartSec=5
+StateDirectory=senvakara-agent
+StateDirectoryMode=0750
+RuntimeDirectory=senvakara
+RuntimeDirectoryMode=0750
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=
+KeyringMode=private
+RemoveIPC=yes
+UMask=0077
+# A member of the agent's group may fill every connection with requests that each start a
+# thread and a journalctl; past this the agent refuses new work instead of taking the host's pids.
+TasksMax=1024
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

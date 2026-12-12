@@ -1,0 +1,36 @@
+// The tray icon behind "Keep running in the tray" (MON-IMPL-31, ADR-045). Rust makes it only
+// while that setting is on (`src/tray.rs`). A left click opens the window; the menu has Open and
+// Quit. It shares no global with the window, so everything it shows is a property of its own.
+
+export component Tray inherits SystemTrayIcon {
+    // "Senvakara: 2 open alerts"
+    in property <string> status: "Senvakara";
+    callback open();
+    callback quit();
+
+    icon: @image-url("icons/app.png");
+    tooltip: root.status;
+    title: "Senvakara";
+
+    clicked => {
+        root.open();
+    }
+
+    Menu {
+        MenuItem {
+            title: "Open Senvakara";
+            activated => {
+                root.open();
+            }
+        }
+
+        MenuSeparator { }
+
+        MenuItem {
+            title: "Quit";
+            activated => {
+                root.quit();
+            }
+        }
+    }
+}

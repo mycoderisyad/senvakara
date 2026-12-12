@@ -1,0 +1,101 @@
+// One app: its name and state, what can be done to it, and its tabs. A tab is one file in this
+// folder and one line at the end of this component; Rust lists a tab in `Monitoring.tabs` only
+// when its feature is built and the app has a source for it (`src/monitoring/tabs.rs`).
+
+import { Theme } from "../../theme.slint";
+import { Button, Segmented, StatusMark } from "../../components/widgets.slint";
+import { Monitoring } from "model.slint";
+import { OverviewTab } from "overview.slint";
+import { MetricsTab } from "metrics.slint";
+import { LogsTab } from "logs.slint";
+import { AccessTab } from "access.slint";
+import { SecurityTab } from "security.slint";
+import { DeploysTab } from "deploys.slint";
+import { AlertsTab } from "alerts.slint";
+import { UptimeTab } from "uptime.slint";
+import { ErrorsTab } from "errors.slint";
+
+export component AppPage inherits VerticalLayout {
+    HorizontalLayout {
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        padding-top: Theme.space-4;
+        padding-bottom: Theme.space-3;
+        spacing: Theme.space-3;
+
+        Text {
+            vertical-alignment: center;
+            text: Monitoring.app-name;
+            color: Theme.text;
+            font-size: Theme.text-title;
+            font-weight: Theme.weight-strong;
+            overflow: elide;
+        }
+
+        StatusMark {
+            // Beside the name, not in the middle of the room left over.
+            horizontal-stretch: 0;
+            alignment: start;
+            whole: true;
+            tone: Monitoring.app-tone;
+            text: Monitoring.app-status;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        Button {
+            text: "Rename";
+            kind: "ghost";
+            accessible-label: "Rename app";
+            clicked => {
+                Monitoring.rename-app();
+            }
+        }
+
+        Button {
+            text: "Delete app";
+            kind: "danger";
+            clicked => {
+                Monitoring.delete-app();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        alignment: start;
+
+        Segmented {
+            // Nine tabs are wider than the narrowest page: the strip then takes the room there is.
+            preferred-width: Monitoring.tabs.length * Theme.monitoring-tab-width;
+            max-width: self.preferred-width;
+            min-width: 0px;
+            items: Monitoring.tabs;
+            current: Monitoring.tab;
+            picked(id) => {
+                Monitoring.pick-tab(id);
+            }
+        }
+    }
+
+    if Monitoring.tab == "overview": OverviewTab { }
+
+    if Monitoring.tab == "metrics": MetricsTab { }
+
+    if Monitoring.tab == "logs": LogsTab { }
+
+    if Monitoring.tab == "access": AccessTab { }
+
+    if Monitoring.tab == "security": SecurityTab { }
+
+    if Monitoring.tab == "uptime": UptimeTab { }
+
+    if Monitoring.tab == "errors": ErrorsTab { }
+
+    if Monitoring.tab == "deploys": DeploysTab { }
+
+    if Monitoring.tab == "alerts": AlertsTab { }
+}

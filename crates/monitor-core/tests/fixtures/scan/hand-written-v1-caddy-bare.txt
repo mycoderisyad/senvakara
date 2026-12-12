@@ -1,0 +1,29 @@
+@@SCAN 1
+@@UID 0
+@@MOUNTS
+tmpfs /sys/fs/cgroup tmpfs ro,nosuid,nodev,noexec,mode=755 0 0
+cgroup /sys/fs/cgroup/cpu,cpuacct cgroup rw,nosuid,nodev,noexec,relatime,cpu,cpuacct 0 0
+cgroup /sys/fs/cgroup/memory cgroup rw,nosuid,nodev,noexec,relatime,memory 0 0
+@@CGROUPS
+@@UNITS
+@@ABSENT
+@@DOCKER
+@@ABSENT
+@@LISTEN
+tcp LISTEN 0 511 0.0.0.0:3000 0.0.0.0:* users:(("node",pid=4242,fd=20))
+tcp LISTEN 0 511 127.0.0.1:3001 0.0.0.0:* users:(("node",pid=4242,fd=21))
+tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=800,fd=3))
+tcp LISTEN 0 4096 *:443 *:* users:(("caddy",pid=900,fd=7))
+@@PIDS
+800 
+900 
+4242 
+@@NGINX
+@@UNREADABLE /etc/nginx/conf.d
+@@FILE /etc/nginx/nginx.conf
+@@FILE /etc/nginx/sites-enabled/shop
+    server_name shop.example.com;
+@@CADDY
+{
+blog.example.com, www.blog.example.com {
+@@END

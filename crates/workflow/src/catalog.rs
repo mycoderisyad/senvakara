@@ -418,6 +418,95 @@ mod tests {
     }
 
     #[test]
+    fn the_agent_is_the_monitoring_module_that_installs() {
+        let catalog = Catalog::bundled().unwrap();
+        let agent = catalog.get("monitoring.agent").unwrap();
+        assert!(!agent.is_monitor(), "it runs like an installing module");
+        assert!(agent.manifest.needs.contains(&crate::Permission::Root));
+        let unit = agent
+            .manifest
+            .service
+            .as_ref()
+            .and_then(|s| s.unit.as_deref());
+        assert_eq!(unit, Some("senvakara-agent"));
+
+        let all = ["check.sh", "apply.sh", "health.sh", "remove.sh"];
+        let root = vec![crate::Permission::Root];
+        let like_agent = |id: &str, files: &[&str], needs: &[crate::Permission]| {
+            let mut m = agent.clone();
+            m.manifest.id = id.into();
+            m.manifest.needs = needs.to_vec();
+            m.files = files
+                .iter()
+                .map(|f| (f.to_string(), String::new()))
+                .collect();
+            m
+        };
+        let mut c = Catalog::default();
+        let no_remove = like_agent("monitoring.a", &all[..3], &root);
+        assert!(c.insert(no_remove).is_err(), "remove.sh is required");
+        let no_root = like_agent("monitoring.b", &all, &[]);
+        assert!(c.insert(no_root).is_err(), "it runs as root");
+        let mut no_service = like_agent("monitoring.c", &all, &root);
+        no_service.manifest.service = None;
+        assert!(c.insert(no_service).is_err(), "it names its service");
+        let mut probe = like_agent("monitoring.d", &["health.sh"], &[]);
+        assert!(c.insert(probe.clone()).is_err(), "a probe has no [service]");
+        probe.manifest.service = None;
+        c.insert(probe).unwrap();
+        c.insert(like_agent("monitoring.e", &all, &root)).unwrap();
+    }
+
+    #[test]
+    fn the_hub_installs_on_the_agents_service_with_its_settings_file() {
+        let catalog = Catalog::bundled().unwrap();
+        let hub = catalog.get("monitoring.hub").unwrap();
+        assert!(!hub.is_monitor(), "it runs like an installing module");
+        assert_eq!(hub.manifest.needs, vec![crate::Permission::Root]);
+        let unit = hub
+            .manifest
+            .service
+            .as_ref()
+            .and_then(|s| s.unit.as_deref());
+        assert_eq!(unit, Some("senvakara-agent"));
+        for file in [
+            "check.sh",
+            "apply.sh",
+            "health.sh",
+            "remove.sh",
+            "settings.bash",
+        ] {
+            assert!(hub.files.contains_key(file), "{file}");
+        }
+        let agent = catalog.get("monitoring.agent").unwrap();
+        assert_eq!(hub.manifest.os, agent.manifest.os, "the agent's systems");
+    }
+
+    #[test]
+    fn removing_the_agent_or_the_hub_takes_the_proxy_sites_down_before_the_port_is_free() {
+        // MON-IMPL-51: a hub site left behind forwards public intake (keys
+        // and tokens) to whoever binds the freed loopback port next.
+        let catalog = Catalog::bundled().unwrap();
+        for (module, frees_port) in [
+            (
+                "monitoring.agent",
+                "systemctl disable --now senvakara-agent",
+            ),
+            ("monitoring.hub", "systemctl restart senvakara-agent"),
+        ] {
+            let remove = &catalog.get(module).unwrap().files["remove.sh"];
+            let port = remove.find(frees_port).expect(frees_port);
+            for site in [
+                "/etc/caddy/conf.d/senvakara-hub.caddy",
+                "/etc/nginx/conf.d/senvakara-hub.conf",
+            ] {
+                let gone = remove.find(site).unwrap_or(usize::MAX);
+                assert!(gone < port, "{module} removes {site} first");
+            }
+        }
+    }
+
+    #[test]
     fn os_release_gives_id_and_version() {
         let text = "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\n\
                     VERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\n";

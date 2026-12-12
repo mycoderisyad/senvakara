@@ -1,0 +1,76 @@
+id = "monitoring.agent"
+name = "Monitoring agent"
+category = "monitoring"
+summary = "Installs the Senvakara monitoring agent that ships with this app as a sandboxed systemd service running as its own user. It samples the host, its services and containers into a capped store on the host and answers only on a local socket; it opens no port and downloads nothing. Senvakara checks the SHA-256 of the agent before it is uploaded and the host checks it again before installing. Remove leaves the collected data in place and says where."
+version = 2
+executor = "ssh_script"
+os = ["debian>=12", "ubuntu>=22.04", "fedora>=41", "rocky>=9", "almalinux>=9", "rhel>=9"]
+needs = ["root", "install"]
+timeout_secs = 300
+docs_url = "https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html"
+
+[[params]]
+name = "agent_sha256"
+label = "Agent SHA-256"
+kind = "text"
+required = true
+max_len = 64
+help = "Filled in by Senvakara from the hash compiled into this app. The host refuses an agent binary with any other hash."
+
+[[params]]
+name = "agent_version"
+label = "Agent version"
+kind = "text"
+required = true
+max_len = 32
+help = "Filled in by Senvakara: the version of the agent this app ships, such as 0.5.0."
+
+[[params]]
+name = "secret_sha256"
+label = "Write secret hash"
+kind = "text"
+required = true
+max_len = 64
+help = "Filled in by Senvakara: the SHA-256 of the per-host secret it keeps in Credential Manager. The secret itself never reaches the host, and the hash cannot be sent in its place."
+
+[[params]]
+name = "sample_interval_secs"
+label = "Sample every (seconds)"
+kind = "choice"
+options = ["5", "10", "15", "20", "30", "60"]
+default = "15"
+
+[[params]]
+name = "store_cap_mb"
+label = "Store size cap (MiB)"
+kind = "int"
+default = 256
+min = 16
+max = 65536
+help = "The agent drops its oldest samples to stay under this size."
+
+[[params]]
+name = "docker_gate"
+label = "Read-only Docker gate"
+kind = "bool"
+default = true
+help = "When Docker is installed: a socket that lets the agent list containers and read their logs and stats, and refuses every other Docker request. Off, or without Docker, the gate is not installed."
+
+[[params]]
+name = "add_session_user"
+label = "Let me read the agent"
+kind = "bool"
+default = true
+help = "Adds the account Senvakara signs in with to the senvakara-agent group, so it can query the agent and read its data, including the logs the agent reads. Takes effect at the next sign-in. Off removes the account from the group."
+
+[[params]]
+name = "force_downgrade"
+label = "Allow an older agent"
+kind = "bool"
+default = false
+help = "Off: when the host already runs a newer agent than this app ships, nothing is changed. On: install this app's older agent over it."
+
+[service]
+kind = "systemd"
+unit = "senvakara-agent"
+details = ["service", "journal"]

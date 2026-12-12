@@ -1,0 +1,594 @@
+// Error tracking (MON-IMPL-49): the issues of one project with state filter, order, text
+// filter and pages, and under the list the open issue with its events and one event's stack
+// trace, breadcrumbs, tags and request. The panel is drawn on the Hub page for every project
+// and as the Errors tab of an app for its own. Rust reads and words everything
+// (`src/monitoring/errors.rs`). All of an event is text an application sent: it is drawn as
+// plain text, never as markup, and nothing in it is opened as a link.
+
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme.slint";
+import { Button, Card, GroupTitle, Hint, Notice, Segmented, Select, StatusMark, TextField } from "../../components/widgets.slint";
+import { MonErrors, ErrIssue, ErrFrame, ErrPair } from "errors-model.slint";
+import { ErrorSetup } from "error-setup.slint";
+
+component IssueRow inherits Rectangle {
+    in property <ErrIssue> item;
+    in property <bool> open;
+    callback picked();
+
+    height: Theme.monitoring-row;
+    border-radius: Theme.radius;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+    background: root.open ? Theme.surface-selected : touch.has-hover ? Theme.surface-hover : Theme.surface;
+    accessible-role: list-item;
+    accessible-label: root.item.state + ", " + root.item.level + ": " + root.item.title + ". " + root.item.culprit + ". " + root.item.count + ". " + root.item.seen;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.open;
+    accessible-action-default => {
+        root.picked();
+    }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.picked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            focus.focus();
+            root.picked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-3;
+        padding-right: Theme.space-3;
+        spacing: Theme.space-3;
+
+        VerticalLayout {
+            width: Theme.deploy-state-column;
+            alignment: center;
+
+            HorizontalLayout {
+                alignment: start;
+
+                StatusMark {
+                    tone: root.item.tone;
+                    text: root.item.state;
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.item.title;
+                color: Theme.text;
+                font-size: Theme.text-body;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.item.level + "  ·  " + root.item.culprit;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+        }
+
+        VerticalLayout {
+            width: Theme.monitoring-list-width;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                horizontal-alignment: right;
+                text: root.item.count;
+                color: Theme.text;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+
+            Text {
+                horizontal-alignment: right;
+                text: root.item.seen;
+                color: Theme.text-muted;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// One frame: where it is, the minified place it was mapped from, and its line of code.
+component FrameRow inherits VerticalLayout {
+    in property <ErrFrame> frame;
+
+    spacing: 2px;
+    accessible-role: list-item;
+    accessible-label: (root.frame.own ? "Application frame: " : "Library frame: ") + root.frame.place + ". " + root.frame.raw + " " + root.frame.code;
+
+    Text {
+        text: (root.frame.own ? "> " : "  ") + root.frame.place;
+        color: root.frame.own ? Theme.text : Theme.text-muted;
+        font-family: Theme.mono;
+        font-size: Theme.text-small;
+        wrap: word-wrap;
+    }
+
+    if root.frame.raw != "": Text {
+        text: "  " + root.frame.raw;
+        color: Theme.text-faint;
+        font-family: Theme.mono;
+        font-size: Theme.text-small;
+        wrap: word-wrap;
+    }
+
+    if root.frame.code != "": Text {
+        text: "  " + root.frame.code;
+        color: Theme.text-muted;
+        font-family: Theme.mono;
+        font-size: Theme.text-small;
+        overflow: elide;
+    }
+}
+
+component Pairs inherits VerticalLayout {
+    in property <string> title;
+    in property <[ErrPair]> pairs;
+
+    spacing: Theme.space-1;
+    accessible-role: list;
+    accessible-label: root.title;
+
+    GroupTitle {
+        text: root.title;
+    }
+
+    for pair in root.pairs: HorizontalLayout {
+        spacing: Theme.space-3;
+        accessible-role: list-item;
+        accessible-label: pair.key + ": " + pair.value;
+
+        Text {
+            width: Theme.sec-mark-column;
+            text: pair.key;
+            color: Theme.text-muted;
+            font-family: Theme.mono;
+            font-size: Theme.text-small;
+            overflow: elide;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: pair.value;
+            color: Theme.text;
+            font-family: Theme.mono;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// The open issue: its facts and actions, its events, and one event in full.
+component IssueDetail inherits Card {
+    accessible-role: groupbox;
+    accessible-label: "Issue: " + MonErrors.issue-title;
+
+    HorizontalLayout {
+        spacing: Theme.space-3;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 2px;
+
+            Text {
+                text: MonErrors.issue-title;
+                color: Theme.text;
+                font-size: Theme.text-body + 2px;
+                font-weight: Theme.weight-strong;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: MonErrors.issue-culprit;
+                color: Theme.text-muted;
+                font-family: Theme.mono;
+                font-size: Theme.text-small;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            alignment: start;
+
+            StatusMark {
+                whole: true;
+                tone: MonErrors.issue-tone;
+                text: MonErrors.issue-state;
+            }
+        }
+    }
+
+    for fact in MonErrors.issue-facts: Hint {
+        text: fact;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-2;
+
+        if MonErrors.issue-state != "Resolved": Button {
+            text: "Resolve";
+            kind: "primary";
+            accessible-label: "Resolve this issue";
+            enabled: MonErrors.write-reason == "" && !MonErrors.acting;
+            reason: MonErrors.acting ? "The hub is being asked." : MonErrors.write-reason;
+            clicked => {
+                MonErrors.issue-act("resolve");
+            }
+        }
+
+        if MonErrors.issue-state == "Unresolved": Button {
+            text: "Ignore";
+            accessible-label: "Ignore this issue";
+            enabled: MonErrors.write-reason == "" && !MonErrors.acting;
+            reason: MonErrors.acting ? "The hub is being asked." : MonErrors.write-reason;
+            clicked => {
+                MonErrors.issue-act("ignore");
+            }
+        }
+
+        if MonErrors.issue-state != "Unresolved": Button {
+            text: "Reopen";
+            accessible-label: "Reopen this issue";
+            enabled: MonErrors.write-reason == "" && !MonErrors.acting;
+            reason: MonErrors.acting ? "The hub is being asked." : MonErrors.write-reason;
+            clicked => {
+                MonErrors.issue-act("reopen");
+            }
+        }
+
+        Button {
+            text: "Close";
+            kind: "ghost";
+            accessible-label: "Close the issue";
+            clicked => {
+                MonErrors.issue-toggle(MonErrors.open);
+            }
+        }
+    }
+
+    if MonErrors.issue-status != "": Hint {
+        text: MonErrors.issue-status;
+        accessible-role: AccessibleRole.text;
+        accessible-label: "Issue state: " + MonErrors.issue-status;
+    }
+
+    if MonErrors.events.length > 0: VerticalLayout {
+        spacing: Theme.space-1;
+        accessible-role: list;
+        accessible-label: "Events of the issue";
+
+        GroupTitle {
+            text: "Events";
+        }
+
+        for event in MonErrors.events: Rectangle {
+            height: Theme.row;
+            border-radius: Theme.radius-small;
+            background: event.current ? Theme.surface-selected : pick.has-hover ? Theme.surface-hover : transparent;
+            accessible-role: list-item;
+            accessible-label: event.text;
+            accessible-item-selectable: true;
+            accessible-item-selected: event.current;
+            accessible-action-default => {
+                MonErrors.event-picked(event.id);
+            }
+
+            pick := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    MonErrors.event-picked(event.id);
+                }
+            }
+
+            Text {
+                x: Theme.space-2;
+                width: parent.width - 2 * Theme.space-2;
+                vertical-alignment: center;
+                text: event.text;
+                color: event.current ? Theme.text : Theme.text-muted;
+                font-size: Theme.text-small;
+                overflow: elide;
+            }
+        }
+    }
+
+    if MonErrors.event-status != "": Hint {
+        text: MonErrors.event-status;
+        accessible-role: AccessibleRole.text;
+        accessible-label: "Event state: " + MonErrors.event-status;
+    }
+
+    if MonErrors.event-head != "": VerticalLayout {
+        spacing: Theme.space-3;
+
+        Rectangle {
+            height: 1px;
+            background: Theme.hairline;
+        }
+
+        Hint {
+            text: MonErrors.event-head;
+        }
+
+        for note in MonErrors.event-notes: Notice {
+            kind: "info";
+            text: note;
+        }
+
+        if MonErrors.event-message != "": Text {
+            text: MonErrors.event-message;
+            color: Theme.text;
+            font-family: Theme.mono;
+            font-size: Theme.text-small;
+            wrap: word-wrap;
+            accessible-role: AccessibleRole.text;
+            accessible-label: "Message: " + MonErrors.event-message;
+        }
+
+        for exception in MonErrors.exceptions: VerticalLayout {
+            spacing: Theme.space-1;
+            accessible-role: list;
+            accessible-label: "Stack trace of " + exception.title;
+
+            GroupTitle {
+                text: exception.title;
+                wrap: word-wrap;
+            }
+
+            if exception.detail != "": Hint {
+                text: exception.detail;
+            }
+
+            for frame in exception.frames: FrameRow {
+                frame: frame;
+            }
+        }
+
+        if MonErrors.frames.length > 0: VerticalLayout {
+            spacing: Theme.space-1;
+            accessible-role: list;
+            accessible-label: "Stack trace";
+
+            GroupTitle {
+                text: "Stack trace";
+            }
+
+            for frame in MonErrors.frames: FrameRow {
+                frame: frame;
+            }
+        }
+
+        if MonErrors.crumbs.length > 0: Pairs {
+            title: "Breadcrumbs";
+            pairs: MonErrors.crumbs;
+        }
+
+        if MonErrors.tags.length > 0: Pairs {
+            title: "Tags";
+            pairs: MonErrors.tags;
+        }
+
+        if MonErrors.request.length > 0: Pairs {
+            title: "Request";
+            pairs: MonErrors.request;
+        }
+    }
+}
+
+component Issues inherits VerticalLayout {
+    spacing: Theme.space-3;
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        Select {
+            width: Theme.sec-mark-column;
+            label: "Issue state";
+            model: MonErrors.state-names;
+            index: MonErrors.state-filter;
+            picked(index) => {
+                MonErrors.state-picked(index);
+            }
+        }
+
+        Select {
+            width: Theme.sec-mark-column;
+            label: "Order";
+            model: MonErrors.sorts;
+            index: MonErrors.sort;
+            picked(index) => {
+                MonErrors.sort-picked(index);
+            }
+        }
+
+        TextField {
+            horizontal-stretch: 1;
+            label: "Filter issues by title or place";
+            placeholder: "TypeError";
+            text <=> MonErrors.text;
+            accepted => {
+                MonErrors.search(self.text);
+            }
+        }
+
+        VerticalLayout {
+            alignment: end;
+
+            Button {
+                text: "Filter";
+                accessible-label: "Filter the issues";
+                enabled: !MonErrors.reading;
+                reason: "The hub is being asked.";
+                clicked => {
+                    MonErrors.search(MonErrors.text);
+                }
+            }
+        }
+    }
+
+    if MonErrors.issues.length > 0: ListView {
+        height: Math.min(Theme.build-log-list, MonErrors.issues.length * (Theme.monitoring-row + Theme.space-1));
+        accessible-role: list;
+        accessible-label: "Issues";
+
+        for item in MonErrors.issues: Rectangle {
+            height: Theme.monitoring-row + Theme.space-1;
+
+            IssueRow {
+                y: 0px;
+                item: item;
+                open: MonErrors.open == item.id;
+                picked => {
+                    MonErrors.issue-toggle(item.id);
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+
+            Hint {
+                text: MonErrors.page-note;
+                accessible-role: AccessibleRole.text;
+                accessible-label: "Issue list: " + MonErrors.page-note;
+            }
+        }
+
+        Button {
+            text: "Previous";
+            kind: "ghost";
+            accessible-label: "Previous page of issues";
+            enabled: MonErrors.has-previous && !MonErrors.reading;
+            reason: MonErrors.reading ? "The hub is being asked." : "This is the first page.";
+            clicked => {
+                MonErrors.page(-1);
+            }
+        }
+
+        Button {
+            text: "Next";
+            kind: "ghost";
+            accessible-label: "Next page of issues";
+            enabled: MonErrors.has-next && !MonErrors.reading;
+            reason: MonErrors.reading ? "The hub is being asked." : "This is the last page.";
+            clicked => {
+                MonErrors.page(1);
+            }
+        }
+    }
+
+    if MonErrors.open != "": IssueDetail { }
+}
+
+export component ErrorsPanel inherits VerticalLayout {
+    spacing: Theme.space-3;
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+
+        Select {
+            width: Theme.monitoring-list-width;
+            label: "Error project";
+            placeholder: "Choose a project";
+            model: MonErrors.projects;
+            index: MonErrors.project;
+            enabled: !MonErrors.reading;
+            picked(index) => {
+                MonErrors.project-picked(index);
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+
+            Hint {
+                text: MonErrors.status;
+                ink: MonErrors.failed ? Theme.danger : Theme.text-muted;
+                accessible-role: AccessibleRole.text;
+                accessible-label: "Errors state: " + MonErrors.status;
+            }
+        }
+
+        Button {
+            text: "Read again";
+            accessible-label: "Read the error projects again";
+            enabled: !MonErrors.reading;
+            reason: "The hub is being asked.";
+            clicked => {
+                MonErrors.read();
+            }
+        }
+
+        Button {
+            text: "Create project";
+            kind: "primary";
+            enabled: MonErrors.write-reason == "";
+            reason: MonErrors.write-reason;
+            clicked => {
+                MonErrors.project-create();
+            }
+        }
+    }
+
+    if MonErrors.project >= 0: HorizontalLayout {
+        alignment: start;
+
+        Segmented {
+            width: 2 * Theme.monitoring-tab-width;
+            items: [{ id: "issues", label: "Issues" }, { id: "setup", label: "Setup" }];
+            current: MonErrors.view;
+            picked(id) => {
+                MonErrors.view-picked(id);
+            }
+        }
+    }
+
+    if MonErrors.project >= 0 && MonErrors.view == "issues": Issues { }
+
+    if MonErrors.project >= 0 && MonErrors.view == "setup": ErrorSetup { }
+}
+
+export component ErrorsTab inherits ScrollView {
+    VerticalLayout {
+        alignment: start;
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        padding-top: Theme.space-4;
+        padding-bottom: Theme.space-6;
+        spacing: Theme.space-3;
+
+        ErrorsPanel { }
+    }
+}
