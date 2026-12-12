@@ -237,7 +237,6 @@ No finding was high. Each fix carries a regression test that failed before it, u
 | H-N1 to H-N4 | The `Host` header goes back in the upload URL to the token holder; the end record is parsed twice; heartbeat tokens reach the proxy's access log; maps inflate under the store lock | note |
 | H-L3 rest | Grouping hashes original lines before they are scrubbed | note |
 | — | A provider token passes through a Slint string before the field is emptied | note |
-| — | Upload token or DSN key for source maps (ADR-050) is the owner's choice; the code keeps them separate | decision |
 
 **Not covered by this review.** `apps/senvakara` (the Slint UI: token copies in Slint strings, how untrusted text is drawn, the second-launch named pipe, toast activation) was not reviewed. Nothing ran on a Linux host, against a live provider, or against a real agent or hub; the *(Linux)* tests of A-F1 were never compiled. The limits of 16 gzip members and 60 s per history series were judged, not measured.
 
