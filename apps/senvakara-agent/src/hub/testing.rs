@@ -69,7 +69,7 @@ pub(crate) fn hub_with(net: Net, config: HubConfig) -> TestHub {
     let events = Arc::new(Events::default());
     let store = HubStore::open_in_memory(config.store_cap_bytes).unwrap();
     let hub = Hub::with_parts(
-        store,
+        Arc::new(Mutex::new(store)),
         net,
         clock.clone(),
         events.clone(),
@@ -82,6 +82,23 @@ pub(crate) fn hub_with(net: Net, config: HubConfig) -> TestHub {
         clock,
         events,
     }
+}
+
+/// A hub that keeps its notices in its own store, as the hub service does
+/// (ADR-057), with the error role only.
+pub(crate) fn hub_with_notice_log() -> Arc<Hub> {
+    let store = HubStore::open_in_memory(64 * 1024 * 1024).unwrap();
+    let store = Arc::new(Mutex::new(store));
+    let sink = Arc::new(super::notices::NoticeLog::new(Arc::clone(&store)));
+    Arc::new(Hub::with_parts(
+        store,
+        Net::public(),
+        Arc::new(ManualMsClock::new(T0_MS)),
+        sink,
+        SecretHash::of_secret_hex(SECRET).unwrap(),
+        HubConfig::default(),
+        vec![Role::HubErrors],
+    ))
 }
 
 /// A self-signed Ed25519 certificate for `localhost` and 127.0.0.1.

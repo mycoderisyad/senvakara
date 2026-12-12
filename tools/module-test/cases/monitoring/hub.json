@@ -50,7 +50,7 @@
     }
   ],
   "remove_keeps": [
-    "/var/lib/senvakara-agent/hub.db"
+    "/var/lib/senvakara-hub/hub.db"
   ],
-  "notes": "Needs monitoring.agent, installed first from the agent built in the same workflow run (MODULE_TEST_AGENT_BIN, declared here too; skipped without it). Refused without changes: publishing through Caddy that is not installed, and an intake bound off loopback with no proxy named (the agent's own check-config refuses it). Then the hub on loopback with both roles, health probing the intake over HTTP, a change to error intake only, and remove keeping hub.db."
+  "notes": "Needs monitoring.agent, installed first from the agent built in the same workflow run (MODULE_TEST_AGENT_BIN, declared here too; skipped without it). Refused without changes: publishing through Caddy that is not installed, and an intake bound off loopback with no proxy named (the hub's own check-hub refuses it). Then the hub as its own service and user (senvakara-hub, ADR-057) on loopback with both roles, health probing the intake over HTTP, a change to error intake only, and remove keeping hub.db in /var/lib/senvakara-hub. The move of a hub that ran inside the agent is not run here: the runs cannot place the old drop-in (its folder name has a dot), so crates/workflow tests cover its order only."
 }

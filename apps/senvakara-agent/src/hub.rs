@@ -2,12 +2,16 @@
 //! ADR-047): uptime checks (`hub_uptime`) and error intake (`hub_errors`)
 //! with source maps (`sourcemaps.rs`, MON-IMPL-50).
 //!
-//! The hub is the same binary with roles switched on in its configuration.
-//! Its data lives in its own SQLite file, `hub.db` beside the metrics
-//! store (`store.rs`). Everything reaches the desktop through the protocol
-//! on the Unix socket (`hub.*` methods, `answer.rs`); incident and issue
-//! notices are appended to the agent's event log, so the desktop reads them
-//! with the one cursor of `events.since`.
+//! The hub is the same binary, run as its own service and system user
+//! (`senvakara-agent hub`, `service.rs`, ADR-057): the internet-facing
+//! intake never shares a process, a user or a sandbox with the collector.
+//! Its settings are the hub file (`config.rs`), its data its own SQLite
+//! file, `hub.db` in `/var/lib/senvakara-hub` (`store.rs`). It answers the
+//! `hub.*` methods (`answer.rs`) on a socket that only the agent's user may
+//! open; the agent forwards the desktop's hub requests there (`link.rs`).
+//! Incident and issue notices wait in `hub.db` (`notices.rs`) until the
+//! agent collects them into its event log, so the desktop reads them with
+//! the one cursor of `events.since`.
 //!
 //! No async runtime: blocking I/O on a few fixed threads with bounded
 //! queues (sizes in `checks/schedule.rs`).
@@ -18,12 +22,19 @@ mod config;
 mod errors;
 mod heartbeat;
 mod intake;
+mod link;
+mod notices;
+mod service;
 mod sourcemaps;
 mod store;
 mod uptime;
 
 pub use answer::answer;
-pub use config::{HubConfig, KEYS as CONFIG_KEYS};
+pub use config::{HubConfig, HubFile, DEFAULT_HUB_FILE, HUB_DATA_DIR, KEYS as CONFIG_KEYS};
+#[cfg(unix)]
+pub use link::UnixHub;
+pub use link::{forward, HubConn, HubConnect, HubLink};
+pub use service::{run_service, HubService, HUB_SOCKET};
 
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
@@ -35,24 +46,18 @@ use serde_json::Value;
 
 use checks::Net;
 use errors::NoticeGate;
+use notices::NoticeLog;
 use sourcemaps::MapCache;
 use store::HubStore;
 
 /// The hub's file inside the data directory.
 pub const HUB_DB: &str = "hub.db";
 
-/// Where incident and issue notices go: the agent's event log.
+/// Where incident and issue notices go: `hub.db`, until the agent collects
+/// them into its event log (`notices.rs`).
 pub trait EventSink: Send + Sync {
     /// Appends one event at Unix second `ts`.
     fn append(&self, ts: i64, kind: &str, body: &Value);
-}
-
-impl EventSink for Mutex<crate::store::Store> {
-    fn append(&self, ts: i64, kind: &str, body: &Value) {
-        if let Err(error) = self.lock().unwrap().append_event(ts, kind, body) {
-            log(format_args!("cannot record a {kind} event: {error}"));
-        }
-    }
 }
 
 /// Unix milliseconds; checks, incidents and issues are stamped with it.
@@ -96,7 +101,7 @@ impl MsClock for ManualMsClock {
 
 /// The hub: its store and the state its threads share.
 pub struct Hub {
-    store: Mutex<HubStore>,
+    store: Arc<Mutex<HubStore>>,
     net: Net,
     clock: Arc<dyn MsClock>,
     sink: Arc<dyn EventSink>,
@@ -119,7 +124,8 @@ pub struct Hub {
 }
 
 impl Hub {
-    /// Opens `hub.db` in `data_dir`.
+    /// Opens `hub.db` in `data_dir`; notices are kept there for the
+    /// agent.
     ///
     /// Fails with a sentence when the file cannot be opened or its schema
     /// is newer than this agent.
@@ -128,11 +134,12 @@ impl Hub {
         config: HubConfig,
         roles: Vec<Role>,
         secret: SecretHash,
-        sink: Arc<dyn EventSink>,
     ) -> Result<Arc<Self>, String> {
         let path = data_dir.join(HUB_DB);
         let store = HubStore::open(&path, config.store_cap_bytes)
             .map_err(|error| format!("cannot open the hub store {}: {error}", path.display()))?;
+        let store = Arc::new(Mutex::new(store));
+        let sink = Arc::new(NoticeLog::new(Arc::clone(&store)));
         Ok(Arc::new(Self::with_parts(
             store,
             Net::public(),
@@ -145,7 +152,7 @@ impl Hub {
     }
 
     fn with_parts(
-        store: HubStore,
+        store: Arc<Mutex<HubStore>>,
         net: Net,
         clock: Arc<dyn MsClock>,
         sink: Arc<dyn EventSink>,
@@ -154,7 +161,7 @@ impl Hub {
         roles: Vec<Role>,
     ) -> Self {
         Self {
-            store: Mutex::new(store),
+            store,
             net,
             clock,
             sink,
@@ -214,30 +221,6 @@ impl Hub {
         self.judge_heartbeats(now_ms);
         self.maintain(now_ms);
     }
-}
-
-/// The hub of `config` when a hub role is on, opened and started; `None`
-/// for a collector only.
-///
-/// Fails with a sentence when `hub.db` cannot be opened or a thread cannot
-/// be started.
-pub fn open_for(
-    config: &crate::config::Config,
-    store: Arc<Mutex<crate::store::Store>>,
-) -> Result<Option<Arc<Hub>>, String> {
-    let roles = &config.roles;
-    if !roles.contains(&Role::HubUptime) && !roles.contains(&Role::HubErrors) {
-        return Ok(None);
-    }
-    let hub = Hub::open(
-        &config.data_dir,
-        config.hub.clone(),
-        roles.clone(),
-        config.secret.clone(),
-        store,
-    )?;
-    hub.start()?;
-    Ok(Some(hub))
 }
 
 /// One line of the agent's log (the journal on Linux).

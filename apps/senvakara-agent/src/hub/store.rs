@@ -1,6 +1,6 @@
-//! The hub's own SQLite file, `hub.db` beside `metrics.db`, with its own
-//! migrations (`migrations/hub/`), size cap and pruning, so the metrics
-//! store's packed layout stays as it is.
+//! The hub's own SQLite file, `hub.db` in the hub's data directory
+//! (`/var/lib/senvakara-hub`, ADR-057), with its own migrations
+//! (`migrations/hub/`), size cap and pruning.
 //!
 //! Blocking: every method does disk I/O; the hub keeps one store behind a
 //! mutex shared by the check workers, the intake workers and the request
@@ -9,6 +9,7 @@
 mod checks;
 mod history;
 mod issues;
+mod notices;
 mod projects;
 mod prune;
 mod sourcemaps;
@@ -29,6 +30,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/hub/0002_errors.sql"),
     include_str!("../../migrations/hub/0003_sourcemaps.sql"),
     include_str!("../../migrations/hub/0004_paused.sql"),
+    include_str!("../../migrations/hub/0005_notices.sql"),
 ];
 
 /// Room kept below the cap for the write-ahead log.

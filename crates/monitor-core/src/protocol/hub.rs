@@ -3,9 +3,12 @@
 //!
 //! Every hub method starts with `hub.`. Read methods are open to whoever
 //! may use the agent's socket; write methods carry the per-host secret in
-//! `auth` ([`WriteAuth`]) like every write request of the protocol.
+//! `auth` ([`WriteAuth`]) like every write request of the protocol. The
+//! agent forwards them to the hub's own service (ADR-057), except the
+//! internal `hub.notices.since` ([`HubRequest::is_internal`]).
 
 mod errors;
+mod notices;
 mod sourcemaps;
 mod uptime;
 
@@ -15,6 +18,7 @@ pub use errors::{
     ProjectDelete, ProjectList, ProjectRow, MAX_EVENTS_PER_ISSUE, MAX_ISSUES_PER_LIST,
     MAX_ISSUE_OFFSET, MAX_ISSUE_TEXT, MAX_KEYS, MAX_PROJECTS,
 };
+pub use notices::{NoticesPage, NoticesQuery, MAX_NOTICES_PER_PAGE};
 pub use sourcemaps::{
     ReleaseMaps, SourceMapRow, SourceMapsDelete, SourceMapsList, SourceMapsQuery, UploadToken,
     UploadTokenNew, MAX_MAPS_PER_LIST,
@@ -57,6 +61,8 @@ pub enum HubRequest {
     SourceMapsToken(UploadTokenNew),
     SourceMapsList(SourceMapsQuery),
     SourceMapsDelete(SourceMapsDelete),
+    /// Internal: the agent collects the hub's notices (ADR-057).
+    NoticesSince(NoticesQuery),
 }
 
 impl HubRequest {
@@ -83,7 +89,14 @@ impl HubRequest {
             HubRequest::SourceMapsToken(_) => "hub.sourcemaps.token",
             HubRequest::SourceMapsList(_) => "hub.sourcemaps.list",
             HubRequest::SourceMapsDelete(_) => "hub.sourcemaps.delete",
+            HubRequest::NoticesSince(_) => "hub.notices.since",
         }
+    }
+
+    /// Whether only the agent may send it, on the hub's socket; the agent
+    /// refuses it from the desktop.
+    pub fn is_internal(&self) -> bool {
+        matches!(self, HubRequest::NoticesSince(_))
     }
 
     /// The secret of a write request; `None` for a read request.
@@ -121,6 +134,7 @@ impl HubRequest {
             HubRequest::SourceMapsToken(params) => json!(params),
             HubRequest::SourceMapsList(params) => json!(params),
             HubRequest::SourceMapsDelete(params) => json!(params),
+            HubRequest::NoticesSince(params) => json!(params),
             HubRequest::ChecksGet
             | HubRequest::Status
             | HubRequest::MaintenanceGet
@@ -153,6 +167,7 @@ impl HubRequest {
             "hub.sourcemaps.token" => HubRequest::SourceMapsToken(typed(method, params)?),
             "hub.sourcemaps.list" => HubRequest::SourceMapsList(typed(method, params)?),
             "hub.sourcemaps.delete" => HubRequest::SourceMapsDelete(typed(method, params)?),
+            "hub.notices.since" => HubRequest::NoticesSince(typed(method, params)?),
             _ => return Err(RequestError::UnknownMethod(method.to_owned())),
         })
     }
@@ -245,6 +260,10 @@ mod tests {
                 project_id: 2,
                 release: String::new(),
             }),
+            HubRequest::NoticesSince(NoticesQuery {
+                cursor: 7,
+                limit: 100,
+            }),
         ];
         for request in requests {
             let request = Request::Hub(request);
@@ -270,6 +289,16 @@ mod tests {
         };
         assert_eq!((port, warn_days), (443, 14));
         assert!(HubRequest::Status.auth().is_none());
+        let notices = HubRequest::parse("hub.notices.since", json!({})).unwrap();
+        assert_eq!(
+            notices,
+            HubRequest::NoticesSince(NoticesQuery {
+                cursor: 0,
+                limit: MAX_NOTICES_PER_PAGE
+            })
+        );
+        assert!(notices.is_internal() && notices.auth().is_none());
+        assert!(!HubRequest::Status.is_internal());
         let list = HubRequest::parse("hub.sourcemaps.list", json!({"project_id": 1})).unwrap();
         assert!(list.auth().is_none());
         assert_eq!(

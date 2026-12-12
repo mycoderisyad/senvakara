@@ -157,6 +157,26 @@ put_unit() { # module file, installed name
   fi
   return 1
 }
+# A hub from before ADR-057 ran inside the agent from this drop-in. The agent no longer runs
+# one, so the drop-in goes; its proxy sites go first, while the agent still holds the intake
+# port, so no public traffic reaches whoever binds the port next. monitoring.hub starts the
+# hub again as its own service and moves its data.
+old_hub=$units/senvakara-agent.service.d/senvakara-hub.conf
+if [ -e "$old_hub" ]; then
+  for proxy in caddy nginx; do
+    site=/etc/caddy/conf.d/senvakara-hub.caddy
+    if [ "$proxy" = nginx ]; then site=/etc/nginx/conf.d/senvakara-hub.conf; fi
+    [ -e "$site" ] || continue
+    rm -f "$site"
+    if systemctl is-active --quiet "$proxy"; then
+      systemctl reload "$proxy" || echo "$proxy did not reload; its own check says why."
+    fi
+  done
+  rm -f "$old_hub"
+  rmdir "$units/senvakara-agent.service.d" 2>/dev/null || true
+  reload=1; restart=1; changed=1
+  echo "The hub ran inside the agent; it is stopped and its proxy sites are down until monitoring.hub runs it as its own service. Its data stays in $data/hub.db until then."
+fi
 put_unit agent.service senvakara-agent.service && restart=1
 
 want_gate=0

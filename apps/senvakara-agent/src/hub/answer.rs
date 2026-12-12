@@ -2,7 +2,9 @@
 //!
 //! Read methods are open to whoever may use the socket; write methods are
 //! refused with code 7 unless they carry the per-host secret, before any
-//! of their params is acted on.
+//! of their params is acted on. On the hub service (ADR-057) only the
+//! agent's user may use the socket, and the agent has checked the secret
+//! already; the hub checks it again here.
 
 use std::io;
 use std::sync::atomic::AtomicBool;
@@ -86,6 +88,9 @@ pub fn answer(
         HubRequest::SourceMapsDelete(params) => hub
             .delete_source_maps(params.project_id, &params.release)
             .and_then(|list| response(id, &list)),
+        HubRequest::NoticesSince(query) => hub
+            .notices_since(&query)
+            .and_then(|page| response(id, &page)),
     };
     Ok(last.unwrap_or_else(|reply| reply.to_frame(id)))
 }
@@ -145,7 +150,7 @@ fn role_of(request: &HubRequest) -> Option<Role> {
         | HubRequest::SourceMapsToken(_)
         | HubRequest::SourceMapsList(_)
         | HubRequest::SourceMapsDelete(_) => Some(Role::HubErrors),
-        HubRequest::Signals => None,
+        HubRequest::Signals | HubRequest::NoticesSince(_) => None,
     }
 }
 

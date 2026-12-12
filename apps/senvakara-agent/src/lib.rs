@@ -4,7 +4,9 @@
 //! user. It keeps a metrics store with tiers, rolls it up and prunes it to a
 //! disk cap, and answers the desktop over a Unix socket that the desktop
 //! reaches through the host's SSH connection. It opens no TCP port and never
-//! connects out.
+//! connects out. On a hub host the same binary also runs the hub service
+//! (`senvakara-agent hub`, [`hub`], ADR-057) as another user in its own
+//! unit; the agent forwards the desktop's hub requests to it.
 //!
 //! The library holds everything; `main.rs` only calls [`cli::main`]. The
 //! store, configuration and protocol logic build and are tested on any

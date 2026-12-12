@@ -1,6 +1,7 @@
 # Installed by Senvakara (monitoring.agent). Change it there: the next run replaces this file.
 # The sandbox is the one MON-SPIKE-03 tested for a collector that reads /proc, cgroups and
-# the journal and answers on a local socket only.
+# the journal and answers on a local socket only. The collector uses no IP socket at all: the
+# hub, which does, runs as its own service (ADR-057), and the agent reaches it over AF_UNIX.
 [Unit]
 Description=Senvakara monitoring agent
 
@@ -27,7 +28,7 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictAddressFamilies=AF_UNIX
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
@@ -46,7 +47,6 @@ UMask=0077
 # thread and a journalctl; past this the agent refuses new work instead of taking the host's pids.
 TasksMax=1024
 IPAddressDeny=any
-IPAddressAllow=localhost
 
 [Install]
 WantedBy=multi-user.target

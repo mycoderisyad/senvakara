@@ -190,7 +190,7 @@ The SQL is a **starting model**, not a migration to execute blindly. Validate ti
 
 ### Hub store (`hub.db`, plan phase 13)
 
-The hub roles of the Linux agent keep their data in a SQLite file of their own, `hub.db`, beside the agent's `metrics.db`, so the metrics store and its migrations stay as they are (`apps/senvakara-agent/src/hub/store.rs`). It is not a desktop database: the desktop reaches it only through the agent's `hub.*` methods (API.md sections 12 and 13). Its migrations are `apps/senvakara-agent/migrations/hub/0001` to `0004`; `PRAGMA user_version` holds how many have been applied. Times are Unix milliseconds. The tables below are written from the SQL files; the retention periods are those the migrations state.
+The hub keeps its data in a SQLite file of its own, `hub.db` (`apps/senvakara-agent/src/hub/store.rs`). Since ADR-057 it is in `/var/lib/senvakara-hub` (0700, owned by the hub's user `senvakara-hub`), apart from the agent's `metrics.db` in `/var/lib/senvakara-agent`, where it was before; `monitoring.hub` moves an existing one (`hub.db-wal`, `hub.db-shm`, then `hub.db`) and refuses to run when both folders hold one. It is not a desktop database: the desktop reaches it only through the agent's `hub.*` methods, which the agent passes on to the hub's service (API.md sections 12 and 13). Its migrations are `apps/senvakara-agent/migrations/hub/0001` to `0005`; `PRAGMA user_version` holds how many have been applied. Times are Unix milliseconds. The tables below are written from the SQL files; the retention periods are those the migrations state.
 
 - **`0001_uptime` (schema 1, MON-IMPL-42 to 44).**
   - `meta(key PK, value INTEGER)`: the version of the check set (`checks_version`) and the end of the last hour rolled up (`rolled_up_to_ms`).
@@ -212,8 +212,9 @@ The hub roles of the Linux agent keep their data in a SQLite file of their own, 
   - `source_maps(id AUTOINCREMENT, bundle_id → bundles ON DELETE CASCADE, project_id, debug_id NULL, release NULL, dist NULL, url, size, created_ms, body BLOB)` with indexes by debug id and by bundle: maps as uploaded, at most 32 MiB each; past `sourcemaps_cap_mb` for all maps together the oldest release goes first.
   - `source_map_files(map_id → source_maps ON DELETE CASCADE, project_id, release, dist, url, PK on project_id, release, dist, url and map_id)` with an index by map: the minified files each map is for, for the lookup by release.
 - **`0004_paused` (schema 4).** `ALTER TABLE checks ADD COLUMN paused INTEGER NOT NULL DEFAULT 0`: a check the user paused is neither run nor judged and reports no signal; its state and history stay. This column is the only place the flag is kept; the spec JSON is stored without it.
-- **Secrets.** No credential is stored: heartbeat and upload tokens are kept as SHA-256 only, DSN keys are public, and the hub's write secret is the agent's per-host secret (its hash lives with the agent).
-- **Tests.** Not run on a Linux host. Tests that touch this store are in `apps/senvakara-agent/src/hub/errors/tests.rs` and `hub/sourcemaps/tests`; they ran on the development PC.
+- **`0005_notices` (schema 5, MON-IMPL-56, ADR-057).** `notices(seq AUTOINCREMENT, ts, kind, body)`: incident and issue notices (`hub.*` kinds, `body` as JSON text, `ts` in Unix seconds) waiting for the agent to pull them into its event log (API.md section 13.5). A pull deletes the notices up to the cursor it asks from; at most the newest 10,000 are kept.
+- **Secrets.** No credential is stored: heartbeat and upload tokens are kept as SHA-256 only, DSN keys are public, and the hub's write secret is the agent's per-host secret (its hash is in `agent.json` and, copied by `monitoring.hub`, in `hub.json`).
+- **Tests.** Not run on a Linux host. Tests that touch this store are in `apps/senvakara-agent/src/hub/errors/tests.rs`, `hub/sourcemaps/tests` and `hub/notices.rs`; they ran on the development PC.
 
 ## 3. Runtime vs persisted state
 

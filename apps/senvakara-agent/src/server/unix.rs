@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use senvakara_monitor_core::protocol::{ErrorCode, ErrorReply, CONNECTION_ID};
 
-use super::{serve_connection, Context, Outcome};
+use super::{serve_connection, Outcome, Responder};
 use crate::log;
 
 /// A connection that sends nothing for this long is presumed dead; the
@@ -69,8 +69,12 @@ pub fn bind(path: &Path) -> io::Result<UnixListener> {
 /// `max_connections` at once; one more is answered with ERROR busy and
 /// closed.
 ///
-/// Blocking: this is the agent's main loop.
-pub fn serve(listener: UnixListener, ctx: Arc<Context>, max_connections: usize) -> io::Result<()> {
+/// Blocking: this is the main loop of the agent and of the hub service.
+pub fn serve<A: Responder>(
+    listener: UnixListener,
+    ctx: Arc<A>,
+    max_connections: usize,
+) -> io::Result<()> {
     let active = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
         let stream = match stream {
@@ -107,7 +111,7 @@ pub fn serve(listener: UnixListener, ctx: Arc<Context>, max_connections: usize) 
 fn turn_away(stream: &UnixStream, max_connections: usize) {
     let reply = ErrorReply::new(
         ErrorCode::Busy,
-        format!("the agent serves at most {max_connections} connections"),
+        format!("at most {max_connections} connections are served"),
     );
     if let Ok(bytes) = reply.to_frame(CONNECTION_ID).encode() {
         let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
@@ -116,7 +120,7 @@ fn turn_away(stream: &UnixStream, max_connections: usize) {
     }
 }
 
-fn run_connection(stream: UnixStream, ctx: Arc<Context>) -> Outcome {
+fn run_connection<A: Responder>(stream: UnixStream, ctx: Arc<A>) -> Outcome {
     let prepared = stream
         .set_read_timeout(Some(IDLE))
         .and_then(|()| stream.set_write_timeout(Some(SEND_TIMEOUT)))

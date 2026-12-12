@@ -1,0 +1,19 @@
+# Installed by Senvakara (monitoring.hub) as senvakara-hub.socket. Change it there.
+# The hub's way in from the agent (ADR-057). The socket belongs to the agent's user with mode
+# 0600: only the agent (and root) may connect, not the members of the agent's group and not the
+# hub itself. The agent forwards the desktop's hub requests here and collects the hub's notices.
+# The listening socket is handed to senvakara-hub.service on its stdin (Accept=no).
+[Unit]
+Description=Senvakara monitoring hub: the agent's way in
+
+[Socket]
+ListenStream=/run/senvakara-hub/hub.sock
+SocketUser=senvakara-agent
+SocketGroup=senvakara-agent
+SocketMode=0600
+DirectoryMode=0755
+Accept=no
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

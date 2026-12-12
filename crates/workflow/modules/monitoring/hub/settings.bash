@@ -1,16 +1,22 @@
 # Sourced by check.sh and apply.sh (not run on its own): reads and checks the settings, and
-# renders the hub file, the agent unit's drop-in and the proxy site from them. A refusal exits
-# 2 before anything changes. Defines no command that writes.
+# renders the hub file, the hub unit's network drop-in and the proxy site from them. A refusal
+# exits 2 before anything changes. Defines no command that writes.
+# The hub runs as its own user and unit, senvakara-hub (ADR-057). Before that it ran inside the
+# agent from a drop-in of the agent's unit, with its data in the agent's folder (old_*).
 bin=/usr/local/bin/senvakara-agent
 agent_conf=/etc/senvakara/agent.json
 hub_conf=/etc/senvakara/hub.json
 units=/etc/systemd/system
-dropin_dir=$units/senvakara-agent.service.d
-dropin=$dropin_dir/senvakara-hub.conf
+net_dir=$units/senvakara-hub.service.d
+net_dropin=$net_dir/network.conf
+old_dropin=$units/senvakara-agent.service.d/senvakara-hub.conf
+hub_data=/var/lib/senvakara-hub
+old_data=/var/lib/senvakara-agent
 caddy_site=/etc/caddy/conf.d/senvakara-hub.caddy
 nginx_site=/etc/nginx/conf.d/senvakara-hub.conf
 agent_exec='ExecStart=/usr/local/bin/senvakara-agent run --config /etc/senvakara/agent.json'
-hub_exec="$agent_exec --hub-config $hub_conf"
+# The write secret hash the agent checks; the hub checks it too (require_agent reads it).
+secret=
 uptime="${SV_UPTIME_CHECKS:-1}"
 errors="${SV_ERROR_INTAKE:-1}"
 port="${SV_INTAKE_PORT:-8790}"
@@ -25,8 +31,11 @@ quota="${SV_ERRORS_PROJECT_QUOTA_MB:-64}"
 maps_cap="${SV_SOURCEMAPS_CAP_MB:-64}"
 
 refuse() { echo "$1"; exit 2; }
+for f in hub.service hub.socket; do
+  [ -f "$SV_MODULE_DIR/$f" ] || refuse "The module file $f was not uploaded. Nothing was changed."
+done
 in_range() { [[ $1 =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]; }
-# Only the characters of an IPv4 or IPv6 address; the agent checks the rest (check-config).
+# Only the characters of an IPv4 or IPv6 address; the hub checks the rest (check-hub).
 ip_like() { [[ $1 =~ ^[0-9A-Fa-f.:]{2,45}$ ]] && [[ $1 == *[.:]* ]]; }
 
 for flag in "$uptime" "$errors"; do
@@ -79,21 +88,24 @@ render_hub() {
   if [ "$uptime" = 1 ]; then roles='"hub_uptime"'; fi
   if [ "$errors" = 1 ]; then roles="${roles:+$roles, }\"hub_errors\""; fi
   for p in "${list[@]}"; do json_proxies="${json_proxies:+$json_proxies, }\"$p\""; done
-  printf '{\n  "roles": [%s],\n  "intake_bind": "%s",\n  "intake_port": %s,\n' "$roles" "$bind" "$port"
+  printf '{\n  "roles": [%s],\n  "secret_sha256": "%s",\n' "$roles" "$secret"
+  printf '  "intake_bind": "%s",\n  "intake_port": %s,\n' "$bind" "$port"
   printf '  "intake_trust_forwarded_for": %s,\n  "intake_trusted_proxies": [%s],\n' "$trust" "$json_proxies"
   printf '  "hub_store_cap_mb": %s,\n  "errors_project_quota_mb": %s,\n  "sourcemaps_cap_mb": %s\n}\n' \
     "$store_cap" "$quota" "$maps_cap"
 }
 
-render_dropin() {
+# The hub's unit allows loopback only; this opens what the chosen settings need beyond it.
+render_network() {
   printf '# Installed by Senvakara (monitoring.hub). Change it there: the next run replaces this file.\n'
-  printf '# Starts the agent with the hub file and opens only the network the hub needs.\n'
-  printf '[Service]\nExecStart=\n%s\n' "$hub_exec"
+  printf '# Opens only the network the hub needs beyond loopback.\n[Service]\n'
   if [ "$uptime" = 1 ]; then
     printf '# Uptime checks reach the addresses they are given; the intake still accepts\n'
     printf '# only loopback and the trusted proxies.\nIPAddressAllow=any\n'
   elif [ "$loopback" = 0 ]; then
     printf '# The proxies in front of the intake.\nIPAddressAllow=%s\n' "${list[*]}"
+  else
+    printf '# Loopback only: nothing is added.\n'
   fi
 }
 
@@ -136,9 +148,9 @@ render_nginx() {
   printf '    location / {\n        return 404;\n    }\n}\n'
 }
 
-# The agent must be installed by monitoring.agent, start from its own unit line, and read
-# hub files (a feature of agents from MON-IMPL-47 on). check-config also checks the settings
-# with the agent's own rules, so nothing is written that the agent would refuse.
+# The agent must be installed by monitoring.agent and start from its own unit line: the hub
+# uses its binary, and its socket is for the agent's user. check-hub (agents from ADR-057 on)
+# also checks the settings with the hub's own rules, so nothing is written that it would refuse.
 require_agent() {
   local out rc=0
   if [ ! -x "$bin" ] || [ ! -f "$units/senvakara-agent.service" ] || [ ! -f "$agent_conf" ]; then
@@ -147,12 +159,24 @@ require_agent() {
   if ! grep -qxF "$agent_exec" "$units/senvakara-agent.service"; then
     refuse "The agent unit does not start the agent as monitoring.agent writes it; run monitoring.agent again."
   fi
-  out=$(render_hub | "$bin" check-config --config "$agent_conf" --hub-config /dev/stdin 2>&1) || rc=$?
+  secret=$(sed -n 's/^  "secret_sha256": "\([0-9a-f]\{64\}\)"$/\1/p' "$agent_conf")
+  if ! [[ $secret =~ ^[0-9a-f]{64}$ ]]; then
+    refuse "The agent configuration holds no write secret hash; run monitoring.agent again."
+  fi
+  out=$(render_hub | "$bin" check-hub --config /dev/stdin 2>&1) || rc=$?
   case $rc in
     0) ;;
-    2) refuse "The installed agent cannot run a hub; update it with monitoring.agent first." ;;
-    *) refuse "The agent refused these settings: $(printf '%s' "$out" | tail -n 1)" ;;
+    2) refuse "The installed agent cannot run the hub as its own service; update it with monitoring.agent first." ;;
+    *) refuse "The hub refused these settings: $(printf '%s' "$out" | tail -n 1)" ;;
   esac
+}
+
+# The hub's data moves from the agent's folder once (apply.sh). Two stores would mean one of
+# them is lost, so that is left to the operator.
+require_one_store() {
+  if [ -e "$old_data/hub.db" ] && [ -e "$hub_data/hub.db" ]; then
+    refuse "Hub data is in both $old_data/hub.db and $hub_data/hub.db. Keep one (with its -wal and -shm files) and run again. Nothing was changed."
+  fi
 }
 
 require_proxy() {

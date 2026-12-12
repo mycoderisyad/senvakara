@@ -91,6 +91,9 @@ same_file() {
 if ! same_file "$SV_MODULE_DIR/agent.service" "$units/senvakara-agent.service"; then
   echo "The agent service is not written yet or differs."; exit 10
 fi
+if [ -e "$units/senvakara-agent.service.d/senvakara-hub.conf" ]; then
+  echo "The agent still starts a hub inside itself, as before ADR-057."; exit 10
+fi
 
 want_gate=0
 if [ "$gate" = 1 ] && getent group docker >/dev/null; then want_gate=1; fi

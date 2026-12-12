@@ -11,6 +11,10 @@
 //! read through the Docker gate at `docker_gate_socket`; without it the
 //! followers read containers' journals and the list says the gate is
 //! absent.
+//!
+//! The agent runs no hub role and opens no TCP port (ADR-057): `hub.*`
+//! requests are forwarded to the hub service's socket, and a thread
+//! collects that service's notices into the event log every few seconds.
 
 use crate::config::Config;
 
@@ -26,6 +30,7 @@ pub fn run(config: &Config) -> Result<(), String> {
     use crate::collector::Scheduler;
     use crate::follow::{Followers, SystemLogFiles, SystemSpawn};
     use crate::gate::{GateConnect, UnixGate};
+    use crate::hub::{HubLink, UnixHub, HUB_SOCKET};
     use crate::rules::{Board, Rules};
     use crate::server::{self, Context};
     use crate::store::{Store, StoreOptions};
@@ -60,11 +65,17 @@ pub fn run(config: &Config) -> Result<(), String> {
     .map_err(|error| format!("cannot start the log followers: {error}"))?;
     let followers = Arc::new(followers);
     let store = Arc::new(Mutex::new(store));
+    let hub = Arc::new(HubLink::new(Box::new(UnixHub::new(HUB_SOCKET))));
     let mut ctx = Context::new(Arc::clone(&store), Arc::clone(&clock), config.roles.clone())
         .with_secret(config.secret.clone())
         .with_rules(Arc::clone(&rules))
-        .with_follow(Arc::clone(&followers));
-    ctx.hub = crate::hub::open_for(config, Arc::clone(&store))?;
+        .with_follow(Arc::clone(&followers))
+        .with_hub(Arc::clone(&hub));
+    let noticed = Arc::clone(&store);
+    thread::Builder::new()
+        .name("hub-notices".into())
+        .spawn(move || pull_notices(&hub, &noticed))
+        .map_err(|error| format!("cannot start the hub notice reader: {error}"))?;
     if collector {
         let watch = Arc::new(ContainerWatch::new(Arc::clone(&clock)));
         let watching = Arc::clone(&watch);
@@ -154,5 +165,28 @@ fn commit_follow(
         if let Err(error) = followers.commit(store) {
             crate::log(format_args!("log followers: {error}"));
         }
+    }
+}
+
+/// How often the hub service is asked for new notices.
+#[cfg(unix)]
+const NOTICE_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Moves the hub service's notices into the event log every few seconds.
+/// A failure is logged when it first happens, not on every round.
+#[cfg(unix)]
+fn pull_notices(hub: &crate::hub::HubLink, store: &std::sync::Mutex<crate::store::Store>) {
+    let mut last_failure = None;
+    loop {
+        match hub.pull(store) {
+            Ok(_) => last_failure = None,
+            Err(error) => {
+                if last_failure.as_ref() != Some(&error) {
+                    crate::log(format_args!("hub notices: {error}"));
+                }
+                last_failure = Some(error);
+            }
+        }
+        std::thread::sleep(NOTICE_EVERY);
     }
 }
