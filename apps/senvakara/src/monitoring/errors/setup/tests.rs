@@ -25,6 +25,7 @@ fn maps(releases: Vec<ReleaseMaps>) -> SourceMapsList {
         total_bytes: 0,
         cap_bytes: 0,
         has_token: false,
+        event_bytes: None,
     }
 }
 

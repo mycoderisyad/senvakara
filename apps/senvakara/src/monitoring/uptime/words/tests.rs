@@ -20,6 +20,7 @@ fn check(target: Target) -> CheckView {
                 failures: 3,
             },
             allow_private: false,
+            paused: false,
             target,
         },
         paused: false,

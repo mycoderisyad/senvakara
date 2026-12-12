@@ -34,6 +34,8 @@ pub use settings::AlertSettings;
 
 #[cfg(test)]
 pub(crate) use engine::evaluate_round;
-pub(crate) use engine::{fold_agent, fold_rounds, observer, poll_providers, tell_agent, Heard, State};
+pub(crate) use engine::{
+    fold_agent, fold_rounds, observer, poll_providers, tell_agent, Heard, State,
+};
 pub(crate) use observe::{Round, COMPONENT_SIGNALS, HOST_SIGNALS};
 pub(crate) use rules::{parse as parse_rule, seed_quietly};
