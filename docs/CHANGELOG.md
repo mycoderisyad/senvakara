@@ -16,12 +16,16 @@ On the branch `integration/monitoring` and its lane branches; not released. Unit
 - Connections page for provider tokens (Vercel, Cloudflare, Supabase) kept in Credential Manager, with the permissions to grant, a check before saving, recheck, reconnect and removal; provider components can be added to an app from a connection or from GitHub. (MON-IMPL-22, 23)
 - Deploys tab with deployments, build logs (Vercel), health, domains, traffic and GitHub security alerts (Dependabot, code scanning, secret scanning). (MON-IMPL-24 to 27)
 - Alerts: default rules per component and host that can be edited, muted, removed and reset; an alert engine on live reads and provider polls; an inbox with acknowledge, timed mute, history and a jump to the cause; open-alert counts on app rows, in "All apps" and on the Monitoring entry. (MON-IMPL-28 to 30)
-- Background polling while the window is hidden, for apps with the background switch on, every 60 s by default and never under 30 s, reading only what an enabled rule needs. The desktop does not hide to a tray yet, so nothing starts it. (MON-IMPL-32)
+- Background polling while the window is hidden, for apps with the background switch on, every 60 s by default and never under 30 s, reading only what an enabled rule needs. The window hides to a tray icon when "Keep running in the tray" is on, which starts it. (MON-IMPL-32)
 - The Linux monitoring agent (`apps/senvakara-agent`) for `x86_64` and `aarch64`: a store in three tiers, collectors for the host, units and containers, log followers with saved positions, rules that keep running while Senvakara is closed, and events since a cursor. It ships with the app, hash-checked from build to install. (MON-IMPL-34 to 38)
 - The `Monitoring agent` workflow module installs, updates and removes the agent (its data is kept) and installs a read-only Docker gate; the agent reads container names, logs, restarts and health through that gate. (MON-IMPL-39)
-- Desktop side of the agent (no screen yet): history for charts, missed alerts caught up after a start, rules handed to the host, install, update and remove as a workflow run. (MON-IMPL-40)
-- Monitoring hub: uptime checks (HTTP and HTTPS, TCP, DNS, certificate, ping), status window, incidents, maintenance windows and heartbeats; error intake for the unmodified Sentry SDKs with grouping, issue states, regressions and scrubbing; the `Monitoring hub` workflow module, which publishes intake through Caddy, nginx or Cloudflare Tunnel. No screen for uptime or errors yet. (MON-IMPL-42 to 44, 46 to 48)
+- Desktop side of the agent: history for charts, missed alerts caught up after a start, rules handed to the host, install, update and remove as a workflow run. (MON-IMPL-40)
+- Agent set-up, update and removal from the Hosts page: each host card shows the agent's state, "Set up monitoring" opens a dialog with the agent's options and asks for the sudo password of the run, and Update, Check again, Remove agent and Forget agent are on the card. (MON-IMPL-40)
+- Agent history in the Metrics charts: with an agent on the component's host the 6 h, 24 h, 7 d and 30 d ranges can be picked and the part before the 60-minute live window is read from the agent; without an agent those ranges are locked and the tab says why. (MON-IMPL-40)
+- Tray icon with Open and Quit and desktop notifications for alerts, with settings under the Alerts tab (keep running in the tray, generic notification text, the background interval, the background switch per app). Starting Senvakara a second time shows the window of the first. (MON-IMPL-31, 33)
+- Monitoring hub: uptime checks (HTTP and HTTPS, TCP, DNS, certificate, ping), status window, incidents, maintenance windows and heartbeats; error intake for the unmodified Sentry SDKs with grouping, issue states, regressions and scrubbing; the `Monitoring hub` workflow module, which publishes intake through Caddy, nginx or Cloudflare Tunnel. (MON-IMPL-42 to 44, 46 to 48)
 - Errors hub: upload of source maps from the bundler plugins (artifact bundles) with an upload token per project; stack frames of browser errors are resolved to their original file, line and function before grouping. (MON-IMPL-50, hub half)
+- Monitoring: Hub page to set up, update and remove the hub on a host with an agent; Uptime tab with checks, history, incidents, availability and maintenance windows; Errors tab with projects, issues, symbolicated stack traces, DSN keys, SDK snippets and source maps. Alerts about an issue open it on the Errors tab. All apps has an Uptime column. Not yet seen in the running app and not run against a hub. (MON-IMPL-45, 49, 50)
 - Hostile-input tests for every parser of `monitor-core`, the intake listener and the desktop's agent client. (MON-IMPL-52)
 
 ### Changed — App monitoring
@@ -29,6 +33,12 @@ On the branch `integration/monitoring` and its lane branches; not released. Unit
 - `crates/metrics` is absorbed into `crates/monitor-core` (ADR-049); the host metrics on Home read the same values through it.
 - The GitHub client uses the shared HTTPS client of `crates/adapters-providers` with a closed list of hosts (ADR-046).
 - The GitHub App needs three more read permissions for the security alerts (GITHUB_APP_SETUP.md).
+
+### Security — App monitoring
+
+From the review of MON-IMPL-51; the requirements, findings and open items are in `SECURITY.md` section 11.
+
+- Monitoring security review: followed log paths refuse FIFOs and symbolic links; user FUSE mounts are not measured; the Docker gate is reachable only by the agent's user; the hub counts issue rows toward a project's quota, throttles new-issue notices, splits large issue pages, bounds slow clients (partly: `SECURITY.md` section 11.3, H-M3) and source-map parsing, and scrubs more event fields; the desktop accepts from an agent only what its own host may say; provider errors and stored notes are redacted; removing the agent or hub takes the proxy sites down first; the release token is read-only while builds run.
 
 ## [0.5.0] - 2026-12-07
 
