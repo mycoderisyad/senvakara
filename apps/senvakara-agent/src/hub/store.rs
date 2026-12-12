@@ -28,6 +28,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/hub/0001_uptime.sql"),
     include_str!("../../migrations/hub/0002_errors.sql"),
     include_str!("../../migrations/hub/0003_sourcemaps.sql"),
+    include_str!("../../migrations/hub/0004_paused.sql"),
 ];
 
 /// Room kept below the cap for the write-ahead log.

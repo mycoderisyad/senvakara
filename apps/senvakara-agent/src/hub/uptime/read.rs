@@ -45,6 +45,7 @@ impl Hub {
                 kind: check.spec.target.kind().to_owned(),
                 status: check.tracker.status(),
                 days_left: check.days_left,
+                paused: check.spec.paused,
             });
         }
         Ok(StatusList { checks })
@@ -142,10 +143,14 @@ impl Hub {
     }
 
     /// `uptime.status` of every check and `tls.days_left` of every
-    /// certificate check that has read its certificate.
+    /// certificate check that has read its certificate. A paused check
+    /// gives neither: its rules see no value, not a stale one.
     pub(crate) fn uptime_signals(&self, into: &mut SignalList) -> Result<(), ErrorReply> {
         let store = self.store.lock().unwrap();
         for check in store.stored_checks().map_err(store_failed)? {
+            if check.spec.paused {
+                continue;
+            }
             into.signals.push(HubSignal {
                 subject: check.spec.id.clone(),
                 signal: "uptime.status".to_owned(),

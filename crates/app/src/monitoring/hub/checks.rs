@@ -2,11 +2,13 @@
 //! the draft, its checks against the hub's own limits (`docs/API.md`
 //! §13.2), heartbeat tokens, and pauses.
 //!
-//! - The hub has no pause. A paused check is a maintenance window of its
-//!   own: the check id, from the moment of the pause for ten years, under
-//!   the label [`PAUSE_LABEL`]. The check still runs and its results are
-//!   kept, but it opens no incident and the time counts as maintenance;
-//!   its alerts are not observed while it is paused.
+//! - A paused check carries the hub's flag `CheckSpec::paused`: the hub
+//!   neither runs nor judges it and gives no signal for it. A hub older
+//!   than the flag drops it, so there a pause falls back to what this
+//!   desktop did before: a maintenance window of the check's own, from the
+//!   moment of the pause for ten years, labelled [`PAUSE_LABEL`]. Such a
+//!   window, also one an older desktop wrote, still reads as paused: the
+//!   check runs but opens no incident and its alerts are not observed.
 //! - A heartbeat token is 64 random hex digits made here, sent once with
 //!   `hub.checks.put` and handed to the user once with its ping URL. The
 //!   hub keeps its SHA-256; nothing keeps the token here.
@@ -19,7 +21,8 @@ use senvakara_monitor_core::uptime::{MaintenanceWindow, StatusWindow};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-/// The label of the maintenance window that stands for a pause.
+/// The label of the maintenance window that stood for a pause before the
+/// hub had a flag; still read and still written to an older hub.
 pub(crate) const PAUSE_LABEL: &str = "senvakara:paused";
 /// How long a pause lasts unless it is lifted.
 const PAUSE_MS: i64 = 10 * 365 * 86_400_000;
@@ -296,7 +299,8 @@ pub(crate) fn problem(spec: &CheckSpec) -> Option<String> {
     target_problem(&spec.target)
 }
 
-/// The spec of `draft` under `id`, keeping the heartbeat token out.
+/// The spec of `draft` under `id`, keeping the heartbeat token out; not
+/// paused.
 pub(crate) fn spec_of(id: &str, draft: &CheckDraft) -> CheckSpec {
     let mut target = draft.target.clone();
     if let Target::Heartbeat { token, .. } = &mut target {
@@ -310,6 +314,7 @@ pub(crate) fn spec_of(id: &str, draft: &CheckDraft) -> CheckSpec {
         window: draft.window,
         allow_private: draft.allow_private,
         target,
+        paused: false,
     }
 }
 

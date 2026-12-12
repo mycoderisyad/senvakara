@@ -285,6 +285,30 @@ mod tests {
     }
 
     #[test]
+    fn the_paused_flag_is_sent_only_when_set_and_defaults_to_running() {
+        let mut check: CheckSpec = serde_json::from_value(json!({
+            "id": "db",
+            "target": {"type": "tcp", "host": "db.example.org", "port": 5432}
+        }))
+        .unwrap();
+        assert!(!check.paused, "a set from an older desktop runs");
+        assert!(serde_json::to_value(&check)
+            .unwrap()
+            .get("paused")
+            .is_none());
+        check.paused = true;
+        let sent = serde_json::to_value(&check).unwrap();
+        assert_eq!(sent["paused"], json!(true));
+        assert_eq!(serde_json::from_value::<CheckSpec>(sent).unwrap(), check);
+        let status: CheckStatus = serde_json::from_value(json!({
+            "id": "db", "name": "", "kind": "tcp", "status": "up",
+            "last": null, "open_incident": null, "days_left": null
+        }))
+        .unwrap();
+        assert!(!status.paused, "an older hub's status reads as running");
+    }
+
+    #[test]
     fn debug_output_of_every_type_with_a_token_or_secret_hides_it() {
         const TOKEN: &str = "hb_token_0123456789abcdef0123456789abcdef";
         const UPLOAD: &str = "svk_upload_feedfacefeedfacefeedfacefeedface";

@@ -47,11 +47,12 @@ impl Schedule {
 
     /// Takes a new set. A check that keeps its id and interval keeps its
     /// due time; a new one is spread over its first interval by its
-    /// position, so a set pushed at once does not all run at once.
+    /// position, so a set pushed at once does not all run at once. A
+    /// paused check is left out until it is resumed.
     pub(crate) fn reload(&mut self, specs: Vec<CheckSpec>, now_ms: i64) {
         let old = std::mem::take(&mut self.entries);
         for (position, spec) in specs.into_iter().enumerate() {
-            if matches!(spec.target, Target::Heartbeat { .. }) {
+            if spec.paused || matches!(spec.target, Target::Heartbeat { .. }) {
                 continue;
             }
             let interval = interval_ms(&spec);
@@ -243,5 +244,16 @@ mod tests {
         assert_eq!(ids(&schedule.due(12_000)), ["new"]);
         assert_eq!(schedule.wait_ms(12_000), 1_000);
         assert_eq!(schedule.wait_ms(59_995), 10);
+    }
+
+    #[test]
+    fn a_paused_check_does_not_run_until_it_is_resumed() {
+        let mut schedule = Schedule::new();
+        let mut paused = spec("a", 60);
+        paused.paused = true;
+        schedule.reload(vec![paused, spec("b", 60)], 0);
+        assert_eq!(ids(&schedule.due(120_000)), ["b"]);
+        schedule.reload(vec![spec("a", 60), spec("b", 60)], 130_000);
+        assert_eq!(ids(&schedule.due(130_000)), ["a"]);
     }
 }

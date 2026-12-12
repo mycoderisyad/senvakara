@@ -27,7 +27,7 @@ pub(crate) enum PutRefused {
     NoToken(String),
 }
 
-const COLUMNS: &str = "spec, token_sha256, tracker, heartbeat, days_left";
+const COLUMNS: &str = "spec, token_sha256, tracker, heartbeat, days_left, paused";
 
 /// SHA-256 of a heartbeat token.
 pub(crate) fn token_hash(token: &str) -> [u8; 32] {
@@ -38,9 +38,16 @@ pub(crate) fn json_error(what: &str) -> HubStoreError {
     HubStoreError::Bad(format!("a stored {what} is not valid"))
 }
 
-/// One `checks` row as read: spec, token hash, tracker, heartbeat state
-/// and days left.
-type Raw = (String, Option<Vec<u8>>, String, Option<String>, Option<i64>);
+/// One `checks` row as read: spec, token hash, tracker, heartbeat state,
+/// days left and the paused flag.
+type Raw = (
+    String,
+    Option<Vec<u8>>,
+    String,
+    Option<String>,
+    Option<i64>,
+    bool,
+);
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Raw> {
     Ok((
@@ -49,12 +56,16 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Raw> {
         row.get(2)?,
         row.get(3)?,
         row.get(4)?,
+        row.get(5)?,
     ))
 }
 
-fn parse((spec, token, tracker, heartbeat, days_left): Raw) -> Result<StoredCheck> {
+fn parse((spec, token, tracker, heartbeat, days_left, paused): Raw) -> Result<StoredCheck> {
+    let mut spec: CheckSpec = serde_json::from_str(&spec).map_err(|_| json_error("check"))?;
+    // The column is the flag's one home (migration 0004).
+    spec.paused = paused;
     Ok(StoredCheck {
-        spec: serde_json::from_str(&spec).map_err(|_| json_error("check"))?,
+        spec,
         token_sha256: token.and_then(|bytes| bytes.try_into().ok()),
         tracker: serde_json::from_str(&tracker).map_err(|_| json_error("check state"))?,
         heartbeat: match heartbeat {
@@ -70,7 +81,9 @@ fn parse((spec, token, tracker, heartbeat, days_left): Raw) -> Result<StoredChec
 impl HubStore {
     /// Replaces the check set with `checks` at `version`. A check that
     /// keeps its id and kind keeps its state and history; a removed check
-    /// loses both. Heartbeat tokens are stored as their SHA-256.
+    /// loses both. Heartbeat tokens are stored as their SHA-256. A
+    /// heartbeat that is resumed is given a whole period from now, so the
+    /// silence of its pause does not count against it.
     ///
     /// The set must already be valid (`checks::spec::set_problem`).
     pub(crate) fn put_checks(
@@ -89,6 +102,7 @@ impl HubStore {
             let old = before.iter().find(|old| old.spec.id == check.id);
             let same_kind = old.is_some_and(|old| old.spec.target.kind() == check.target.kind());
             let mut spec = check.clone();
+            spec.paused = false;
             let mut token_sha256 = None;
             if let Target::Heartbeat { token, .. } = &mut spec.target {
                 token_sha256 = match (token.take(), old) {
@@ -99,9 +113,11 @@ impl HubStore {
             }
             let kept = old.filter(|_| same_kind);
             let tracker = kept.map_or_else(Tracker::new, |old| old.tracker.clone());
+            let resumed = kept.is_some_and(|old| old.spec.paused) && !check.paused;
             let heartbeat = match &spec.target {
                 Target::Heartbeat { .. } => Some(
-                    kept.and_then(|old| old.heartbeat.clone())
+                    kept.filter(|_| !resumed)
+                        .and_then(|old| old.heartbeat.clone())
                         .unwrap_or_else(|| HeartbeatState::new(now_ms)),
                 ),
                 _ => None,
@@ -112,10 +128,12 @@ impl HubStore {
                 tx.execute("DELETE FROM checks WHERE id = ?1", [&check.id])?;
             }
             tx.execute(
-                "INSERT INTO checks (id, spec, token_sha256, tracker, heartbeat, days_left)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                "INSERT INTO checks
+                     (id, spec, token_sha256, tracker, heartbeat, days_left, paused)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                  ON CONFLICT (id) DO UPDATE SET spec = excluded.spec,
-                     token_sha256 = excluded.token_sha256",
+                     token_sha256 = excluded.token_sha256, heartbeat = excluded.heartbeat,
+                     paused = excluded.paused",
                 params![
                     check.id,
                     to_json(&spec),
@@ -123,6 +141,7 @@ impl HubStore {
                     to_json(&tracker),
                     heartbeat.as_ref().map(to_json),
                     days_left,
+                    check.paused,
                 ],
             )?;
         }

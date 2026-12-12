@@ -81,7 +81,9 @@ impl App {
     }
 }
 
-/// `hub.status` with pauses and links; kept for the All apps view.
+/// `hub.status` with pauses and links; kept for the All apps view. A
+/// check is paused by the hub's flag or, from an older hub, by the old
+/// pause window ([`paused`]).
 pub(crate) async fn check_status(app: &Arc<App>) -> CmdResult<Vec<CheckStatusView>> {
     let hub = open(app, Need::Uptime).await?;
     let list: StatusList = call(&hub, HubRequest::Status, Need::Uptime).await?;
@@ -100,7 +102,7 @@ pub(crate) async fn check_status(app: &Arc<App>) -> CmdResult<Vec<CheckStatusVie
                 tidy_incident(incident);
             }
             CheckStatusView {
-                paused: paused(&windows, &c.id, now),
+                paused: c.paused || paused(&windows, &c.id, now),
                 component_id: links.get(&c.id).cloned(),
                 name: text::line(&c.name, SHORT),
                 kind: text::line(&c.kind, 32),

@@ -289,3 +289,60 @@ fn signals_carry_the_status_and_the_days_left() {
     assert!(found.contains(&("site", "uptime.status", Value::Text("up".into()))));
     assert!(found.contains(&("cert", "tls.days_left", Value::Number(9.0))));
 }
+
+#[test]
+fn a_paused_check_keeps_its_state_but_is_neither_judged_nor_signalled() {
+    let paused = |paused: bool| {
+        json!([
+            {"id": "site", "paused": paused,
+             "target": {"type": "http", "url": "https://example.org/"}},
+            {"id": "beat", "paused": paused,
+             "target": {"type": "heartbeat", "token": "nightly-backup-0123456789abcdef0123",
+                        "period_secs": 3600, "grace_secs": 600}}
+        ])
+    };
+    let test = with_checks(paused(true));
+    record(&test, up(0));
+    let list: ChecksList = reply(&test.hub, HubRequest::ChecksGet);
+    assert!(list.checks.iter().all(|c| c.paused), "{list:?}");
+    let (column, spec): (bool, String) = test
+        .hub
+        .store
+        .lock()
+        .unwrap()
+        .conn
+        .query_row(
+            "SELECT paused, spec FROM checks WHERE id = 'site'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(
+        column && !spec.contains("paused"),
+        "the column holds the flag"
+    );
+    let status: StatusList = reply(&test.hub, HubRequest::Status);
+    assert!(status.checks.iter().all(|c| c.paused));
+    let signals: SignalList = reply(&test.hub, HubRequest::Signals);
+    assert!(signals.signals.is_empty(), "{signals:?}");
+
+    // Two days of silence: a paused heartbeat is not judged.
+    test.clock.advance(2 * DAY_MS);
+    test.hub.judge_heartbeats(test.clock.now_ms());
+    assert!(test.events.kinds().is_empty());
+
+    // Resumed, it has a whole period from now; the history stayed.
+    let resume = HubRequest::ChecksPut(ChecksPut {
+        auth: auth(),
+        version: 2,
+        checks: serde_json::from_value(paused(false)).unwrap(),
+    });
+    let list: ChecksList = reply(&test.hub, resume);
+    assert!(list.checks.iter().all(|c| !c.paused));
+    test.clock.advance(MINUTE);
+    test.hub.judge_heartbeats(test.clock.now_ms());
+    assert!(test.events.kinds().is_empty(), "{:?}", test.events.kinds());
+    let signals: SignalList = reply(&test.hub, HubRequest::Signals);
+    let site = signals.signals.iter().find(|s| s.subject == "site");
+    assert_eq!(site.map(|s| &s.value), Some(&Value::Text("up".into())));
+}

@@ -43,6 +43,16 @@ pub struct CheckSpec {
     #[serde(default)]
     pub allow_private: bool,
     pub target: Target,
+    /// The user paused the check: the hub neither runs nor judges it and
+    /// gives no signal for it until it is resumed; its state and history
+    /// stay. Sent only when set. A hub older than the flag ignores it and
+    /// answers without it, which is how the desktop tells.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub paused: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn default_interval() -> u32 {
@@ -240,6 +250,10 @@ pub struct CheckStatus {
     pub open_incident: Option<IncidentRow>,
     /// Days until the certificate expires, for certificate checks.
     pub days_left: Option<i64>,
+    /// The check is paused ([`CheckSpec::paused`]); its status is the one
+    /// it had when paused. Absent from a hub older than the flag.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub paused: bool,
 }
 
 /// Answer to `hub.status`.

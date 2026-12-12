@@ -33,6 +33,9 @@ pub(crate) struct FakeHub {
     pub event: Mutex<Option<EventFull>>,
     pub maps: Mutex<Vec<ReleaseMaps>>,
     pub has_token: Mutex<bool>,
+    /// Answers as a hub older than the check's `paused` flag: it drops
+    /// what it does not know.
+    pub old: Mutex<bool>,
 }
 
 fn reply<T: Serialize>(id: u32, answer: &T) -> Vec<Frame> {
@@ -83,7 +86,9 @@ impl FakeHub {
                     return error(id, ErrorCode::BadParams, "version is not newer");
                 }
                 let mut stored = put.checks;
+                let old = *self.old.lock().unwrap();
                 for spec in &mut stored {
+                    spec.paused &= !old;
                     if let Target::Heartbeat { token, .. } = &mut spec.target {
                         if let Some(token) = token.take() {
                             self.tokens.lock().unwrap().insert(spec.id.clone(), token);
