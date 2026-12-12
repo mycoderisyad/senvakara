@@ -4,7 +4,8 @@
 //! The agent never joins the `docker` group, which Docker's documentation
 //! calls root-level. Container names, state, logs, stats and events come
 //! through this gate instead: a socket unit of the install module listens on
-//! [`SOCKET_PATH`] (mode 0660, the agent's group) and starts one gate process
+//! [`SOCKET_PATH`] (mode 0600, the agent's user only: members of the agent's
+//! group must not read every container's logs) and starts one gate process
 //! per connection (`Accept=yes`), as its own system user that alone holds the
 //! `docker` group, with the connection on stdin and stdout.
 //!
