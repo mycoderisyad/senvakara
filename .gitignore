@@ -36,3 +36,5 @@ Thumbs.db
 
 # Test host credentials of spikes and local runs: never commit
 *.local
+docs/generated
+docs/generated-savant
