@@ -1,0 +1,42 @@
+Cargo.lock
+target/
+.DS_Store
+.vscode/
+.idea/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ruff_cache/
+package-lock.json
+
+# === Lockfiles (Besar & tidak perlu dibaca AI) ===
+Cargo.lock
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+bun.lockb
+skills-lock.json
+
+# === Build Artifacts & Dependencies ===
+target/
+node_modules/
+dist/
+build/
+out/
+.next/
+.turbo/
+coverage/
+
+# === Python Cache & Virtual Env ===
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# === Secrets (Penting agar AI tidak membaca kredensial) ===
+.env
+.env.*
+!.env.example
