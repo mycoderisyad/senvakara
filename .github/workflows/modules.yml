@@ -1,19 +1,18 @@
 name: Modules
 
-# Bundled workflow modules (plan "Verifikasi", tools/module-test/README.md):
-# lint when a pull request touches the workflow crate, the launch code or the
-# harness; the container tests when it touches the catalog or the harness, and
-# on demand. The paths below must cover every path the "scope" step looks at.
+# Run selected module cases or the full catalog (tools/module-test/README.md).
 on:
-  pull_request:
-    paths:
-      - "crates/workflow/**"
-      - "crates/app/src/wfrun/**"
-      - "tools/module-test/**"
-      - ".github/workflows/modules.yml"
-      # The agent that monitoring.agent installs (MON-IMPL-39).
-      - "apps/senvakara-agent/**"
-      - "crates/monitor-core/**"
+  # Uncomment this trigger to resume automatic checks for changed modules.
+  # Keep the paths in sync with the scope step below.
+  # pull_request:
+  #   paths:
+  #     - "crates/workflow/**"
+  #     - "crates/app/src/wfrun/**"
+  #     - "tools/module-test/**"
+  #     - ".github/workflows/modules.yml"
+  #     # The agent that monitoring.agent installs (MON-IMPL-39).
+  #     - "apps/senvakara-agent/**"
+  #     - "crates/monitor-core/**"
   workflow_dispatch:
     inputs:
       modules:

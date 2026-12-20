@@ -19,7 +19,7 @@ key.sh (deploy modules) -> check (10) -> [guarded: prepare (0) -> arm] -> apply 
 | `lint.sh` | Static checks: syntax, shellcheck, the script contract, a case per module, version bumps. |
 | `images/Dockerfile`, `images/Dockerfile.rhel` | The stand-in for a fresh VPS, one image per system (Debian and Ubuntu; Rocky 9 and Fedora). |
 | `../../crates/workflow/examples/module_case/` | Turns cases into the exact files the app uploads (see "How it mirrors the app"). |
-| `../../.github/workflows/modules.yml` | CI: lint when a pull request touches the workflow crate, the launch code or the harness; container tests when the catalog or harness changes. |
+| `../../.github/workflows/modules.yml` | Manual lint and container tests for selected modules or the full catalog. |
 
 ## Running it
 
@@ -168,28 +168,26 @@ with `exit 0`, uses no sudo, and outside `monitoring` runs no curl, wget or dock
 runs no package, service, file, user, firewall, sysctl or compose change and redirects only to
 `/dev/null`/stderr; `remove.sh` deletes no volume or `/var/lib` data; every host module has a
 case and every case a module; with `--base <ref>`, a module whose files changed bumped its
-`version` (CI passes the pull request base).
+`version`. Run `bash tools/module-test/lint.sh --base origin/main` locally to check version bumps.
 
 ## CI and cost
 
-`.github/workflows/modules.yml`:
+In **Actions → Modules → Run workflow**, select a branch. Enter space-separated module IDs
+such as `monitoring.agent monitoring.hub` or leave the field empty to run every case.
 
-- `lint` on a pull request that touches `crates/workflow/`, `crates/app/src/wfrun/`, `tools/module-test/` or the workflow file (about a minute: checkout, shellcheck image pull, lint).
-- `agent` builds the Linux agent for x86_64 (cargo-zigbuild, as `release.yml`) when the
-  containers job runs; the containers job downloads it and names it in `MODULE_TEST_AGENT_BIN`
-  for the `monitoring.agent` case.
-- `containers` (matrix of the six systems, in parallel; a module is only tested on the systems its `os` list names) when a pull request touches the catalog,
-  the harness, the example or the launch code, and by manual dispatch (optionally with module
-  ids). A pull request that changes only some module folders tests only those modules. Each job
-  builds the `module_case` example (cached), emits the scripts, builds its image, runs the cases
-  and uploads `logs/` and `summary.md` as an artifact; the table also goes to the job summary.
+- `lint` checks the module scripts on every manual run.
+- `agent` builds the x86_64 Linux agent when the selection includes `monitoring.agent` or
+  `monitoring.hub`, including full runs.
+- `containers` runs six systems in parallel. Each job builds the `module_case` example,
+  emits the scripts and runs the selected cases supported by that system. It uploads
+  `logs/` and `summary.md` as an artifact and adds the table to the job summary.
 
 Cost, from the first local run (2 CPUs, 3 GB WSL2, home connection): the 25 modules without
 Docker took 20 to 40 minutes per system, the 10 Docker app cases about 35 minutes on Debian 12
 (1.5 to 6.5 minutes each, Docker Engine installed inside every container). So the whole catalog
 is roughly 60 to 80 runner minutes per system: about 4 to 5 runner hours for a full run of all
 four systems, about 1 to 1.5 hours of wall time because they run in parallel. The job timeout is
-150 minutes. A pull request that changes one module costs a few minutes per system.
+150 minutes. Selecting a single module typically takes a few minutes per system.
 
 ## Limits
 
