@@ -171,7 +171,7 @@ Every brand of a bundled module that is a third-party product, as read on 2026-1
 The following MPL-2.0 components are used unmodified. Their source code is available from the listed repositories (and, for Rust crates, from https://crates.io).
 
 
-## Components (528)
+## Components (531)
 
 | Component | Version | Kind | License | License texts |
 |---|---|---|---|---|
@@ -237,6 +237,7 @@ The following MPL-2.0 components are used unmodified. Their source code is avail
 | const-field-offset-macro | 0.2.1 | Rust crate | MIT OR Apache-2.0 | — |
 | const-oid | 0.10.3 | Rust crate | Apache-2.0 OR MIT | [e8541ea93f02](#text-e8541ea93f02) [ea753cf1e3ec](#text-ea753cf1e3ec) |
 | const-oid | 0.9.6 | Rust crate (senvakara-rdp.exe only) | Apache-2.0 OR MIT | [e8541ea93f02](#text-e8541ea93f02) [045a1c4f9aa0](#text-045a1c4f9aa0) |
+| constant_time_eq | 0.6.2 | Rust crate (Linux agent only) | CC0-1.0 OR MIT-0 OR Apache-2.0 | [85ad950cce87](#text-85ad950cce87) [6d489af62926](#text-6d489af62926) [ee3c852dd133](#text-ee3c852dd133) |
 | convert_case | 0.10.0 | Rust crate | MIT | [aed7b1758e35](#text-aed7b1758e35) |
 | countme | 3.0.1 | Rust crate | MIT OR Apache-2.0 | [954f335b8baf](#text-954f335b8baf) [30fefc3a7d6a](#text-30fefc3a7d6a) |
 | cpubits | 0.1.1 | Rust crate | MIT OR Apache-2.0 | [e8541ea93f02](#text-e8541ea93f02) [34a493355890](#text-34a493355890) |
@@ -545,7 +546,7 @@ The following MPL-2.0 components are used unmodified. Their source code is avail
 | scrypt | 0.12.0 | Rust crate | MIT OR Apache-2.0 | [e8541ea93f02](#text-e8541ea93f02) [d9479c49b689](#text-d9479c49b689) |
 | sec1 | 0.8.1 | Rust crate | Apache-2.0 OR MIT | [e8541ea93f02](#text-e8541ea93f02) [d9479c49b689](#text-d9479c49b689) |
 | secrecy | 0.10.3 | Rust crate (senvakara-rdp.exe only) | Apache-2.0 OR MIT | [283ea6cc2997](#text-283ea6cc2997) [08c5a3f03d65](#text-08c5a3f03d65) |
-| senvakara | 0.5.0 | Rust crate | Apache-2.0 | — |
+| senvakara | 1.5.0 | Rust crate | Apache-2.0 | — |
 | serde | 1.0.229 | Rust crate | MIT OR Apache-2.0 | [85ad950cce87](#text-85ad950cce87) [30fefc3a7d6a](#text-30fefc3a7d6a) |
 | serde_bytes | 0.11.19 | Rust crate | MIT OR Apache-2.0 | [85ad950cce87](#text-85ad950cce87) [30fefc3a7d6a](#text-30fefc3a7d6a) |
 | serde_core | 1.0.229 | Rust crate | MIT OR Apache-2.0 | [85ad950cce87](#text-85ad950cce87) [30fefc3a7d6a](#text-30fefc3a7d6a) |
@@ -627,6 +628,7 @@ The following MPL-2.0 components are used unmodified. Their source code is avail
 | tracing-attributes | 0.1.31 | Rust crate | MIT | [c1e08ee9a728](#text-c1e08ee9a728) |
 | tracing-core | 0.1.36 | Rust crate | MIT | [c1e08ee9a728](#text-c1e08ee9a728) |
 | typed-index-collections | 3.5.0 | Rust crate | MIT OR Apache-2.0 | [85ad950cce87](#text-85ad950cce87) [675bbc9dfe23](#text-675bbc9dfe23) |
+| typed-path | 0.13.0 | Rust crate (Linux agent only) | MIT OR Apache-2.0 | [85ad950cce87](#text-85ad950cce87) [30fefc3a7d6a](#text-30fefc3a7d6a) |
 | typenum | 1.20.1 | Rust crate | MIT OR Apache-2.0 | [db11fec99467](#text-db11fec99467) [65dc2a869ff7](#text-65dc2a869ff7) [87ebb37988ef](#text-87ebb37988ef) |
 | unicase | 2.10.0 | Rust crate | MIT OR Apache-2.0 | [954f335b8baf](#text-954f335b8baf) [05f344491a7d](#text-05f344491a7d) |
 | unicode-bidi | 0.3.18 | Rust crate | MIT OR Apache-2.0 | [7c7940368dc9](#text-7c7940368dc9) [954f335b8baf](#text-954f335b8baf) [033a9383ff21](#text-033a9383ff21) |
@@ -669,7 +671,7 @@ The following MPL-2.0 components are used unmodified. Their source code is avail
 | windows-link | 0.2.1 | Rust crate | MIT OR Apache-2.0 | [783829b43aac](#text-783829b43aac) [ff82c90f8494](#text-ff82c90f8494) |
 | windows-native-keyring-store | 1.1.0 | Rust crate | MIT OR Apache-2.0 | [6205fe4502da](#text-6205fe4502da) [b5e6923cd7c0](#text-b5e6923cd7c0) |
 | windows-numerics | 0.3.1 | Rust crate | MIT OR Apache-2.0 | [783829b43aac](#text-783829b43aac) [ff82c90f8494](#text-ff82c90f8494) |
-| windows-registry | 0.6.1 | Rust crate (senvakara-rdp.exe only) | MIT OR Apache-2.0 | [783829b43aac](#text-783829b43aac) [ff82c90f8494](#text-ff82c90f8494) |
+| windows-registry | 0.6.1 | Rust crate | MIT OR Apache-2.0 | [783829b43aac](#text-783829b43aac) [ff82c90f8494](#text-ff82c90f8494) |
 | windows-result | 0.4.1 | Rust crate | MIT OR Apache-2.0 | [783829b43aac](#text-783829b43aac) [ff82c90f8494](#text-ff82c90f8494) |
 | windows-strings | 0.5.1 | Rust crate | MIT OR Apache-2.0 | [783829b43aac](#text-783829b43aac) [ff82c90f8494](#text-ff82c90f8494) |
 | windows-sys | 0.52.0 | Rust crate | MIT OR Apache-2.0 | [783829b43aac](#text-783829b43aac) [ff82c90f8494](#text-ff82c90f8494) |
@@ -696,10 +698,11 @@ The following MPL-2.0 components are used unmodified. Their source code is avail
 | zerofrom | 0.1.8 | Rust crate | Unicode-3.0 | [cde87abe221f](#text-cde87abe221f) |
 | zerofrom-derive | 0.1.8 | Rust crate | Unicode-3.0 | [cde87abe221f](#text-cde87abe221f) |
 | zeroize | 1.9.2 | Rust crate | Apache-2.0 OR MIT | [283ea6cc2997](#text-283ea6cc2997) [836ed921bbad](#text-836ed921bbad) |
-| zeroize_derive | 1.5.0 | Rust crate (senvakara-rdp.exe only) | Apache-2.0 OR MIT | [283ea6cc2997](#text-283ea6cc2997) [1038b7737a0a](#text-1038b7737a0a) |
+| zeroize_derive | 1.5.0 | Rust crate (Linux agent, senvakara-rdp.exe only) | Apache-2.0 OR MIT | [283ea6cc2997](#text-283ea6cc2997) [1038b7737a0a](#text-1038b7737a0a) |
 | zerotrie | 0.2.5 | Rust crate | Unicode-3.0 | [cde87abe221f](#text-cde87abe221f) |
 | zerovec | 0.11.9 | Rust crate | Unicode-3.0 | [cde87abe221f](#text-cde87abe221f) |
 | zerovec-derive | 0.11.7 | Rust crate | Unicode-3.0 | [cde87abe221f](#text-cde87abe221f) |
+| zip | 9.9.0 | Rust crate (Linux agent only) | MIT | [6ac8711fb340](#text-6ac8711fb340) |
 | zmij | 1.0.23 | Rust crate | MIT | [30fefc3a7d6a](#text-30fefc3a7d6a) |
 | zune-core | 0.5.3 | Rust crate | MIT OR Apache-2.0 OR Zlib | [283ea6cc2997](#text-283ea6cc2997) [4ae441972cdd](#text-4ae441972cdd) [b8cba0284c86](#text-b8cba0284c86) |
 | zune-jpeg | 0.5.15 | Rust crate | MIT OR Apache-2.0 OR Zlib | [283ea6cc2997](#text-283ea6cc2997) [4ae441972cdd](#text-4ae441972cdd) [b8cba0284c86](#text-b8cba0284c86) |
@@ -738,7 +741,7 @@ These are covered by the license named in their package metadata, with copyright
 - russh 0.65.2 — Apache-2.0 — Copyright (c) Pierre-Étienne Meunier — https://github.com/warp-tech/russh
 - russh-cryptovec 0.62.0 — Apache-2.0 — Copyright (c) Pierre-Étienne Meunier, Eugeny — https://github.com/warp-tech/russh
 - russh-util 0.52.0 — Apache-2.0 — Copyright (c) the authors — https://github.com/warp-tech/russh
-- senvakara 0.5.0 — Apache-2.0 — Copyright (c) the authors
+- senvakara 1.5.0 — Apache-2.0 — Copyright (c) the authors
 - slint 1.19.0 — GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 — Copyright (c) Slint Developers — https://github.com/slint-ui/slint
 - slint-macros 1.19.0 — GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 — Copyright (c) Slint Developers — https://github.com/slint-ui/slint
 - taffy 0.15.1 — MIT — Copyright (c) Alice Cecile, Johnathan Kelley, Nico Burns — https://github.com/DioxusLabs/taffy
@@ -980,7 +983,7 @@ limitations under the License.
 <a id="text-30fefc3a7d6a"></a>
 ### 30fefc3a7d6a
 
-Used by: adler2 2.0.1 (LICENSE-MIT), allocator-api2 0.2.21 (LICENSE-MIT), anyhow 1.0.104 (LICENSE-MIT), async-recursion 1.2.0 (LICENSE-MIT), atomic-waker 1.1.2 (LICENSE-MIT), concurrent-queue 2.5.0 (LICENSE-MIT), countme 3.0.1 (LICENSE-MIT), curve25519-dalek-derive 0.1.1 (LICENSE-MIT), displaydoc 0.2.7 (LICENSE-MIT), fastrand 2.5.0 (LICENSE-MIT), glow 0.18.0 (LICENSE-MIT), group 0.14.0 (LICENSE-MIT), home 0.5.12 (LICENSE-MIT), ironrdp-async 0.12.0 (LICENSE-MIT), ironrdp-connector 0.12.0 (LICENSE-MIT), ironrdp-core 0.3.1 (LICENSE-MIT), ironrdp-displaycontrol 0.10.0 (LICENSE-MIT), ironrdp-dvc 0.10.0 (LICENSE-MIT), ironrdp-egfx 0.5.0 (LICENSE-MIT), ironrdp-error 0.2.1 (LICENSE-MIT), ironrdp-graphics 0.11.0 (LICENSE-MIT), ironrdp-input 0.9.0 (LICENSE-MIT), ironrdp-pdu 0.11.0 (LICENSE-MIT), ironrdp-session 0.13.0 (LICENSE-MIT), ironrdp-svc 0.10.0 (LICENSE-MIT), ironrdp-tokio 0.12.0 (LICENSE-MIT), itoa 1.0.19 (LICENSE-MIT), lazy_static 1.5.1 (LICENSE-MIT), linux-raw-sys 0.12.1 (LICENSE-MIT), minimal-lexical 0.2.1 (LICENSE-MIT), num_enum 0.7.6 (LICENSE-MIT), num_enum_derive 0.7.6 (LICENSE-MIT), once_cell 1.21.4 (LICENSE-MIT), picky 7.0.0-rc.26 (LICENSE-MIT), picky-asn1 0.10.2 (LICENSE-MIT), picky-asn1-der 0.5.8 (LICENSE-MIT), picky-asn1-x509 0.15.6 (LICENSE-MIT), picky-krb 0.12.4 (LICENSE-MIT), pin-project 1.2.0 (LICENSE-MIT), pin-project-internal 1.2.0 (LICENSE-MIT), pin-project-lite 0.2.18 (LICENSE-MIT), pin-project-lite 0.2.19 (LICENSE-MIT), piper 0.2.5 (LICENSE-MIT), polling 3.11.0 (LICENSE-MIT), portable-atomic 1.15.0 (LICENSE-MIT), proc-macro-crate 3.5.0 (LICENSE-MIT), proc-macro2 1.0.107 (LICENSE-MIT), quote 1.0.47 (LICENSE-MIT), rowan 0.17.0 (LICENSE-MIT), rsa 0.10.0 (LICENSE-MIT), rsa 0.10.0-rc.18 (LICENSE-MIT), rustc-hash 1.1.0 (LICENSE-MIT), rustix 1.1.6 (LICENSE-MIT), rustversion 1.0.23 (LICENSE-MIT), serde 1.0.229 (LICENSE-MIT), serde_bytes 0.11.19 (LICENSE-MIT), serde_core 1.0.229 (LICENSE-MIT), serde_derive 1.0.229 (LICENSE-MIT), serde_json 1.0.154 (LICENSE-MIT), serde_json 1.0.155 (LICENSE-MIT), smol_str 0.2.2 (LICENSE-MIT), smol_str 0.3.7 (LICENSE-MIT), spin_on 0.1.1 (LICENSE-MIT), sspi 0.23.0 (LICENSE-MIT), syn 2.0.119 (LICENSE-MIT), syn 3.0.10 (LICENSE-MIT), text-size 1.1.1 (LICENSE-MIT), thiserror 1.0.69 (LICENSE-MIT), thiserror 2.0.21 (LICENSE-MIT), thiserror-impl 1.0.69 (LICENSE-MIT), thiserror-impl 2.0.21 (LICENSE-MIT), unicode-ident 1.0.27 (LICENSE-MIT), utf8-zero 0.8.1 (LICENSE-MIT), zmij 1.0.23 (LICENSE-MIT)
+Used by: adler2 2.0.1 (LICENSE-MIT), allocator-api2 0.2.21 (LICENSE-MIT), anyhow 1.0.104 (LICENSE-MIT), async-recursion 1.2.0 (LICENSE-MIT), atomic-waker 1.1.2 (LICENSE-MIT), concurrent-queue 2.5.0 (LICENSE-MIT), countme 3.0.1 (LICENSE-MIT), curve25519-dalek-derive 0.1.1 (LICENSE-MIT), displaydoc 0.2.7 (LICENSE-MIT), fastrand 2.5.0 (LICENSE-MIT), glow 0.18.0 (LICENSE-MIT), group 0.14.0 (LICENSE-MIT), home 0.5.12 (LICENSE-MIT), ironrdp-async 0.12.0 (LICENSE-MIT), ironrdp-connector 0.12.0 (LICENSE-MIT), ironrdp-core 0.3.1 (LICENSE-MIT), ironrdp-displaycontrol 0.10.0 (LICENSE-MIT), ironrdp-dvc 0.10.0 (LICENSE-MIT), ironrdp-egfx 0.5.0 (LICENSE-MIT), ironrdp-error 0.2.1 (LICENSE-MIT), ironrdp-graphics 0.11.0 (LICENSE-MIT), ironrdp-input 0.9.0 (LICENSE-MIT), ironrdp-pdu 0.11.0 (LICENSE-MIT), ironrdp-session 0.13.0 (LICENSE-MIT), ironrdp-svc 0.10.0 (LICENSE-MIT), ironrdp-tokio 0.12.0 (LICENSE-MIT), itoa 1.0.19 (LICENSE-MIT), lazy_static 1.5.1 (LICENSE-MIT), linux-raw-sys 0.12.1 (LICENSE-MIT), minimal-lexical 0.2.1 (LICENSE-MIT), num_enum 0.7.6 (LICENSE-MIT), num_enum_derive 0.7.6 (LICENSE-MIT), once_cell 1.21.4 (LICENSE-MIT), picky 7.0.0-rc.26 (LICENSE-MIT), picky-asn1 0.10.2 (LICENSE-MIT), picky-asn1-der 0.5.8 (LICENSE-MIT), picky-asn1-x509 0.15.6 (LICENSE-MIT), picky-krb 0.12.4 (LICENSE-MIT), pin-project 1.2.0 (LICENSE-MIT), pin-project-internal 1.2.0 (LICENSE-MIT), pin-project-lite 0.2.18 (LICENSE-MIT), pin-project-lite 0.2.19 (LICENSE-MIT), piper 0.2.5 (LICENSE-MIT), polling 3.11.0 (LICENSE-MIT), portable-atomic 1.15.0 (LICENSE-MIT), proc-macro-crate 3.5.0 (LICENSE-MIT), proc-macro2 1.0.107 (LICENSE-MIT), quote 1.0.47 (LICENSE-MIT), rowan 0.17.0 (LICENSE-MIT), rsa 0.10.0 (LICENSE-MIT), rsa 0.10.0-rc.18 (LICENSE-MIT), rustc-hash 1.1.0 (LICENSE-MIT), rustix 1.1.6 (LICENSE-MIT), rustversion 1.0.23 (LICENSE-MIT), serde 1.0.229 (LICENSE-MIT), serde_bytes 0.11.19 (LICENSE-MIT), serde_core 1.0.229 (LICENSE-MIT), serde_derive 1.0.229 (LICENSE-MIT), serde_json 1.0.154 (LICENSE-MIT), serde_json 1.0.155 (LICENSE-MIT), smol_str 0.2.2 (LICENSE-MIT), smol_str 0.3.7 (LICENSE-MIT), spin_on 0.1.1 (LICENSE-MIT), sspi 0.23.0 (LICENSE-MIT), syn 2.0.119 (LICENSE-MIT), syn 3.0.10 (LICENSE-MIT), text-size 1.1.1 (LICENSE-MIT), thiserror 1.0.69 (LICENSE-MIT), thiserror 2.0.21 (LICENSE-MIT), thiserror-impl 1.0.69 (LICENSE-MIT), thiserror-impl 2.0.21 (LICENSE-MIT), typed-path 0.13.0 (LICENSE-MIT), unicode-ident 1.0.27 (LICENSE-MIT), utf8-zero 0.8.1 (LICENSE-MIT), zmij 1.0.23 (LICENSE-MIT)
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -1668,7 +1671,7 @@ limitations under the License.
 <a id="text-85ad950cce87"></a>
 ### 85ad950cce87
 
-Used by: allocator-api2 0.2.21 (LICENSE-APACHE), anyhow 1.0.104 (LICENSE-APACHE), itoa 1.0.19 (LICENSE-APACHE), libc 0.2.191 (LICENSE-APACHE), num_enum 0.7.6 (LICENSE-APACHE), num_enum_derive 0.7.6 (LICENSE-APACHE), parley_engine 0.12.0 (LICENSE-APACHE), proc-macro2 1.0.107 (LICENSE-APACHE), quote 1.0.47 (LICENSE-APACHE), rustversion 1.0.23 (LICENSE-APACHE), serde 1.0.229 (LICENSE-APACHE), serde_bytes 0.11.19 (LICENSE-APACHE), serde_core 1.0.229 (LICENSE-APACHE), serde_derive 1.0.229 (LICENSE-APACHE), serde_json 1.0.154 (LICENSE-APACHE), serde_json 1.0.155 (LICENSE-APACHE), syn 2.0.119 (LICENSE-APACHE), syn 3.0.10 (LICENSE-APACHE), thiserror 1.0.69 (LICENSE-APACHE), thiserror 2.0.21 (LICENSE-APACHE), thiserror-impl 1.0.69 (LICENSE-APACHE), thiserror-impl 2.0.21 (LICENSE-APACHE), typed-index-collections 3.5.0 (LICENSE-APACHE), unicode-ident 1.0.27 (LICENSE-APACHE), utf8-zero 0.8.1 (LICENSE-APACHE), vte 0.15.0 (LICENSE-APACHE)
+Used by: allocator-api2 0.2.21 (LICENSE-APACHE), anyhow 1.0.104 (LICENSE-APACHE), constant_time_eq 0.6.2 (LICENSE-APACHE), itoa 1.0.19 (LICENSE-APACHE), libc 0.2.191 (LICENSE-APACHE), num_enum 0.7.6 (LICENSE-APACHE), num_enum_derive 0.7.6 (LICENSE-APACHE), parley_engine 0.12.0 (LICENSE-APACHE), proc-macro2 1.0.107 (LICENSE-APACHE), quote 1.0.47 (LICENSE-APACHE), rustversion 1.0.23 (LICENSE-APACHE), serde 1.0.229 (LICENSE-APACHE), serde_bytes 0.11.19 (LICENSE-APACHE), serde_core 1.0.229 (LICENSE-APACHE), serde_derive 1.0.229 (LICENSE-APACHE), serde_json 1.0.154 (LICENSE-APACHE), serde_json 1.0.155 (LICENSE-APACHE), syn 2.0.119 (LICENSE-APACHE), syn 3.0.10 (LICENSE-APACHE), thiserror 1.0.69 (LICENSE-APACHE), thiserror 2.0.21 (LICENSE-APACHE), thiserror-impl 1.0.69 (LICENSE-APACHE), thiserror-impl 2.0.21 (LICENSE-APACHE), typed-index-collections 3.5.0 (LICENSE-APACHE), typed-path 0.13.0 (LICENSE-APACHE), unicode-ident 1.0.27 (LICENSE-APACHE), utf8-zero 0.8.1 (LICENSE-APACHE), vte 0.15.0 (LICENSE-APACHE)
 
 ```text
 Apache License
@@ -4232,6 +4235,157 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+```
+
+<a id="text-6d489af62926"></a>
+### 6d489af62926
+
+Used by: constant_time_eq 0.6.2 (LICENSE-CC0), imgref 1.12.3 (LICENSE-CC0)
+
+```text
+Creative Commons Legal Code
+
+CC0 1.0 Universal
+
+    CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE
+    LEGAL SERVICES. DISTRIBUTION OF THIS DOCUMENT DOES NOT CREATE AN
+    ATTORNEY-CLIENT RELATIONSHIP. CREATIVE COMMONS PROVIDES THIS
+    INFORMATION ON AN "AS-IS" BASIS. CREATIVE COMMONS MAKES NO WARRANTIES
+    REGARDING THE USE OF THIS DOCUMENT OR THE INFORMATION OR WORKS
+    PROVIDED HEREUNDER, AND DISCLAIMS LIABILITY FOR DAMAGES RESULTING FROM
+    THE USE OF THIS DOCUMENT OR THE INFORMATION OR WORKS PROVIDED
+    HEREUNDER.
+
+Statement of Purpose
+
+The laws of most jurisdictions throughout the world automatically confer
+exclusive Copyright and Related Rights (defined below) upon the creator
+and subsequent owner(s) (each and all, an "owner") of an original work of
+authorship and/or a database (each, a "Work").
+
+Certain owners wish to permanently relinquish those rights to a Work for
+the purpose of contributing to a commons of creative, cultural and
+scientific works ("Commons") that the public can reliably and without fear
+of later claims of infringement build upon, modify, incorporate in other
+works, reuse and redistribute as freely as possible in any form whatsoever
+and for any purposes, including without limitation commercial purposes.
+These owners may contribute to the Commons to promote the ideal of a free
+culture and the further production of creative, cultural and scientific
+works, or to gain reputation or greater distribution for their Work in
+part through the use and efforts of others.
+
+For these and/or other purposes and motivations, and without any
+expectation of additional consideration or compensation, the person
+associating CC0 with a Work (the "Affirmer"), to the extent that he or she
+is an owner of Copyright and Related Rights in the Work, voluntarily
+elects to apply CC0 to the Work and publicly distribute the Work under its
+terms, with knowledge of his or her Copyright and Related Rights in the
+Work and the meaning and intended legal effect of CC0 on those rights.
+
+1. Copyright and Related Rights. A Work made available under CC0 may be
+protected by copyright and related or neighboring rights ("Copyright and
+Related Rights"). Copyright and Related Rights include, but are not
+limited to, the following:
+
+  i. the right to reproduce, adapt, distribute, perform, display,
+     communicate, and translate a Work;
+ ii. moral rights retained by the original author(s) and/or performer(s);
+iii. publicity and privacy rights pertaining to a person's image or
+     likeness depicted in a Work;
+ iv. rights protecting against unfair competition in regards to a Work,
+     subject to the limitations in paragraph 4(a), below;
+  v. rights protecting the extraction, dissemination, use and reuse of data
+     in a Work;
+ vi. database rights (such as those arising under Directive 96/9/EC of the
+     European Parliament and of the Council of 11 March 1996 on the legal
+     protection of databases, and under any national implementation
+     thereof, including any amended or successor version of such
+     directive); and
+vii. other similar, equivalent or corresponding rights throughout the
+     world based on applicable law or treaty, and any national
+     implementations thereof.
+
+2. Waiver. To the greatest extent permitted by, but not in contravention
+of, applicable law, Affirmer hereby overtly, fully, permanently,
+irrevocably and unconditionally waives, abandons, and surrenders all of
+Affirmer's Copyright and Related Rights and associated claims and causes
+of action, whether now known or unknown (including existing as well as
+future claims and causes of action), in the Work (i) in all territories
+worldwide, (ii) for the maximum duration provided by applicable law or
+treaty (including future time extensions), (iii) in any current or future
+medium and for any number of copies, and (iv) for any purpose whatsoever,
+including without limitation commercial, advertising or promotional
+purposes (the "Waiver"). Affirmer makes the Waiver for the benefit of each
+member of the public at large and to the detriment of Affirmer's heirs and
+successors, fully intending that such Waiver shall not be subject to
+revocation, rescission, cancellation, termination, or any other legal or
+equitable action to disrupt the quiet enjoyment of the Work by the public
+as contemplated by Affirmer's express Statement of Purpose.
+
+3. Public License Fallback. Should any part of the Waiver for any reason
+be judged legally invalid or ineffective under applicable law, then the
+Waiver shall be preserved to the maximum extent permitted taking into
+account Affirmer's express Statement of Purpose. In addition, to the
+extent the Waiver is so judged Affirmer hereby grants to each affected
+person a royalty-free, non transferable, non sublicensable, non exclusive,
+irrevocable and unconditional license to exercise Affirmer's Copyright and
+Related Rights in the Work (i) in all territories worldwide, (ii) for the
+maximum duration provided by applicable law or treaty (including future
+time extensions), (iii) in any current or future medium and for any number
+of copies, and (iv) for any purpose whatsoever, including without
+limitation commercial, advertising or promotional purposes (the
+"License"). The License shall be deemed effective as of the date CC0 was
+applied by Affirmer to the Work. Should any part of the License for any
+reason be judged legally invalid or ineffective under applicable law, such
+partial invalidity or ineffectiveness shall not invalidate the remainder
+of the License, and in such case Affirmer hereby affirms that he or she
+will not (i) exercise any of his or her remaining Copyright and Related
+Rights in the Work or (ii) assert any associated claims and causes of
+action with respect to the Work, in either case contrary to Affirmer's
+express Statement of Purpose.
+
+4. Limitations and Disclaimers.
+
+ a. No trademark or patent rights held by Affirmer are waived, abandoned,
+    surrendered, licensed or otherwise affected by this document.
+ b. Affirmer offers the Work as-is and makes no representations or
+    warranties of any kind concerning the Work, express, implied,
+    statutory or otherwise, including without limitation warranties of
+    title, merchantability, fitness for a particular purpose, non
+    infringement, or the absence of latent or other defects, accuracy, or
+    the present or absence of errors, whether or not discoverable, all to
+    the greatest extent permissible under applicable law.
+ c. Affirmer disclaims responsibility for clearing rights of other persons
+    that may apply to the Work or any use thereof, including without
+    limitation any person's Copyright and Related Rights in the Work.
+    Further, Affirmer disclaims responsibility for obtaining any necessary
+    consents, permissions or other rights required for any use of the
+    Work.
+ d. Affirmer understands and acknowledges that Creative Commons is not a
+    party to this document and has no duty or obligation with respect to
+    this CC0 or use of the Work.
+```
+
+<a id="text-ee3c852dd133"></a>
+### ee3c852dd133
+
+Used by: constant_time_eq 0.6.2 (LICENSE-MIT0)
+
+```text
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 <a id="text-aed7b1758e35"></a>
@@ -9133,135 +9287,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-<a id="text-6d489af62926"></a>
-### 6d489af62926
-
-Used by: imgref 1.12.3 (LICENSE-CC0)
-
-```text
-Creative Commons Legal Code
-
-CC0 1.0 Universal
-
-    CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE
-    LEGAL SERVICES. DISTRIBUTION OF THIS DOCUMENT DOES NOT CREATE AN
-    ATTORNEY-CLIENT RELATIONSHIP. CREATIVE COMMONS PROVIDES THIS
-    INFORMATION ON AN "AS-IS" BASIS. CREATIVE COMMONS MAKES NO WARRANTIES
-    REGARDING THE USE OF THIS DOCUMENT OR THE INFORMATION OR WORKS
-    PROVIDED HEREUNDER, AND DISCLAIMS LIABILITY FOR DAMAGES RESULTING FROM
-    THE USE OF THIS DOCUMENT OR THE INFORMATION OR WORKS PROVIDED
-    HEREUNDER.
-
-Statement of Purpose
-
-The laws of most jurisdictions throughout the world automatically confer
-exclusive Copyright and Related Rights (defined below) upon the creator
-and subsequent owner(s) (each and all, an "owner") of an original work of
-authorship and/or a database (each, a "Work").
-
-Certain owners wish to permanently relinquish those rights to a Work for
-the purpose of contributing to a commons of creative, cultural and
-scientific works ("Commons") that the public can reliably and without fear
-of later claims of infringement build upon, modify, incorporate in other
-works, reuse and redistribute as freely as possible in any form whatsoever
-and for any purposes, including without limitation commercial purposes.
-These owners may contribute to the Commons to promote the ideal of a free
-culture and the further production of creative, cultural and scientific
-works, or to gain reputation or greater distribution for their Work in
-part through the use and efforts of others.
-
-For these and/or other purposes and motivations, and without any
-expectation of additional consideration or compensation, the person
-associating CC0 with a Work (the "Affirmer"), to the extent that he or she
-is an owner of Copyright and Related Rights in the Work, voluntarily
-elects to apply CC0 to the Work and publicly distribute the Work under its
-terms, with knowledge of his or her Copyright and Related Rights in the
-Work and the meaning and intended legal effect of CC0 on those rights.
-
-1. Copyright and Related Rights. A Work made available under CC0 may be
-protected by copyright and related or neighboring rights ("Copyright and
-Related Rights"). Copyright and Related Rights include, but are not
-limited to, the following:
-
-  i. the right to reproduce, adapt, distribute, perform, display,
-     communicate, and translate a Work;
- ii. moral rights retained by the original author(s) and/or performer(s);
-iii. publicity and privacy rights pertaining to a person's image or
-     likeness depicted in a Work;
- iv. rights protecting against unfair competition in regards to a Work,
-     subject to the limitations in paragraph 4(a), below;
-  v. rights protecting the extraction, dissemination, use and reuse of data
-     in a Work;
- vi. database rights (such as those arising under Directive 96/9/EC of the
-     European Parliament and of the Council of 11 March 1996 on the legal
-     protection of databases, and under any national implementation
-     thereof, including any amended or successor version of such
-     directive); and
-vii. other similar, equivalent or corresponding rights throughout the
-     world based on applicable law or treaty, and any national
-     implementations thereof.
-
-2. Waiver. To the greatest extent permitted by, but not in contravention
-of, applicable law, Affirmer hereby overtly, fully, permanently,
-irrevocably and unconditionally waives, abandons, and surrenders all of
-Affirmer's Copyright and Related Rights and associated claims and causes
-of action, whether now known or unknown (including existing as well as
-future claims and causes of action), in the Work (i) in all territories
-worldwide, (ii) for the maximum duration provided by applicable law or
-treaty (including future time extensions), (iii) in any current or future
-medium and for any number of copies, and (iv) for any purpose whatsoever,
-including without limitation commercial, advertising or promotional
-purposes (the "Waiver"). Affirmer makes the Waiver for the benefit of each
-member of the public at large and to the detriment of Affirmer's heirs and
-successors, fully intending that such Waiver shall not be subject to
-revocation, rescission, cancellation, termination, or any other legal or
-equitable action to disrupt the quiet enjoyment of the Work by the public
-as contemplated by Affirmer's express Statement of Purpose.
-
-3. Public License Fallback. Should any part of the Waiver for any reason
-be judged legally invalid or ineffective under applicable law, then the
-Waiver shall be preserved to the maximum extent permitted taking into
-account Affirmer's express Statement of Purpose. In addition, to the
-extent the Waiver is so judged Affirmer hereby grants to each affected
-person a royalty-free, non transferable, non sublicensable, non exclusive,
-irrevocable and unconditional license to exercise Affirmer's Copyright and
-Related Rights in the Work (i) in all territories worldwide, (ii) for the
-maximum duration provided by applicable law or treaty (including future
-time extensions), (iii) in any current or future medium and for any number
-of copies, and (iv) for any purpose whatsoever, including without
-limitation commercial, advertising or promotional purposes (the
-"License"). The License shall be deemed effective as of the date CC0 was
-applied by Affirmer to the Work. Should any part of the License for any
-reason be judged legally invalid or ineffective under applicable law, such
-partial invalidity or ineffectiveness shall not invalidate the remainder
-of the License, and in such case Affirmer hereby affirms that he or she
-will not (i) exercise any of his or her remaining Copyright and Related
-Rights in the Work or (ii) assert any associated claims and causes of
-action with respect to the Work, in either case contrary to Affirmer's
-express Statement of Purpose.
-
-4. Limitations and Disclaimers.
-
- a. No trademark or patent rights held by Affirmer are waived, abandoned,
-    surrendered, licensed or otherwise affected by this document.
- b. Affirmer offers the Work as-is and makes no representations or
-    warranties of any kind concerning the Work, express, implied,
-    statutory or otherwise, including without limitation warranties of
-    title, merchantability, fitness for a particular purpose, non
-    infringement, or the absence of latent or other defects, accuracy, or
-    the present or absence of errors, whether or not discoverable, all to
-    the greatest extent permissible under applicable law.
- c. Affirmer disclaims responsibility for clearing rights of other persons
-    that may apply to the Work or any use thereof, including without
-    limitation any person's Copyright and Related Rights in the Work.
-    Further, Affirmer disclaims responsibility for obtaining any necessary
-    consents, permissions or other rights required for any use of the
-    Work.
- d. Affirmer understands and acknowledges that Creative Commons is not a
-    party to this document and has no duty or obligation with respect to
-    this CC0 or use of the Work.
 ```
 
 <a id="text-4f2ac128e429"></a>
@@ -15638,7 +15663,7 @@ SOFTWARE.
 <a id="text-6ac8711fb340"></a>
 ### 6ac8711fb340
 
-Used by: spin 0.9.9 (LICENSE)
+Used by: spin 0.9.9 (LICENSE), zip 9.9.0 (LICENSE)
 
 ```text
 The MIT License (MIT)
