@@ -299,5 +299,5 @@ Removing the agent removes the hub too.
 ## Tests
 
 - Every module that runs something on a host needs a case file `tools/module-test/cases/<category>/<id>.json` (see `tools/module-test/README.md`); `tools/module-test/lint.sh` fails without it. Run it before you push.
-- Bump `version` in `module.toml` whenever any file of the module changes; `lint.sh --base <ref>` enforces it (CI passes the pull request base).
+- Bump `version` in `module.toml` whenever any file of the module changes. Run `bash tools/module-test/lint.sh --base origin/main` from the repository root to check it.
 - `lint.sh` applies the `check.sh`, `health.sh` and `remove.sh` rules to their `.apt.sh` and `.dnf.sh` variants too, refuses a variant without its base, and enforces the dnf-family rule above.

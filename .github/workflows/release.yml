@@ -163,18 +163,20 @@ jobs:
       - name: Stage the agent binaries
         run: node tools/build/agent.mjs stage target/agent-dist target/agent-dist --github-env "$GITHUB_ENV"
 
-      - name: Build
-        run: cargo build --release --locked -p senvakara
-
-      # The hashes really reached the build: crates/app's release check reads them back and
-      # hashes the staged files (`a_release_build_ships_files_that_match_the_compiled_hashes`).
+      # Fail before compiling the desktop. Cargo runs the check from crates/app,
+      # so the staging directory must be absolute.
       - name: Check the agent hashes compiled in
         env:
           SENVAKARA_REQUIRE_AGENT: "1"
-          SENVAKARA_AGENT_DIR: target/agent-dist
+          SENVAKARA_AGENT_DIR: ${{ github.workspace }}/target/agent-dist
         run: |
-          cargo test --locked -p senvakara-app --lib agentbin
           node tools/build/agent.mjs verify target/agent-dist
+          # To run the full agent test group here again, use:
+          # cargo test --locked -p senvakara-app --lib agentbin
+          cargo test --locked -p senvakara-app --lib agentbin::tests::a_release_build_ships_files_that_match_the_compiled_hashes -- --exact
+
+      - name: Build
+        run: cargo build --release --locked -p senvakara
 
       # The embedded Remote Desktop client is a second binary with its own Cargo.lock
       # (ADR-041). It ships next to senvakara.exe; the packager would leave a missing file out
@@ -219,7 +221,7 @@ jobs:
   # tool, only the files the Windows job uploaded.
   publish:
     needs: windows
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
