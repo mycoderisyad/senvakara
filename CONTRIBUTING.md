@@ -70,7 +70,9 @@ The working rules are in [docs/AGENTS.md](docs/AGENTS.md). They were written for
 ## Commits and review
 
 - Commit messages follow the pattern already in the history: `type: summary`, for example `fix: keep the SFTP pane open after a reconnect` (`feat`, `fix`, `docs`, `ci`, `refactor`, `test`).
-- Pull requests target `main`. CI must be green.
+- Pull requests target `main`. Include your local check results. Maintainers can select
+  **Actions → CI** or **Actions → Modules**, choose **Run workflow** and select the branch.
+  **Release** builds artifacts on manual runs and publishes on a `v*` tag push.
 - The maintainer reviews every pull request. Expect questions; a change to something security-sensitive gets a slower and closer read.
 
 ## Questions

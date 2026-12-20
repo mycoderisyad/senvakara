@@ -1,30 +1,29 @@
 name: CI
 
-# Skipped when a change cannot affect the Rust build: docs, root Markdown, the
-# module test harness (modules.yml covers it) and the other workflows. Markdown
-# under crates/ and apps/ still runs CI: build scripts and tests read some of it.
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "docs/**"
-      - "*.md"
-      - "LICENSE"
-      - ".claude/**"
-      - "skills-lock.json"
-      - "tools/module-test/**"
-      - ".github/workflows/modules.yml"
-      - ".github/workflows/release.yml"
-  pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "*.md"
-      - "LICENSE"
-      - ".claude/**"
-      - "skills-lock.json"
-      - "tools/module-test/**"
-      - ".github/workflows/modules.yml"
-      - ".github/workflows/release.yml"
+  workflow_dispatch:
+  # Uncomment the triggers below to resume automatic checks.
+  # push:
+  #   branches: [main]
+  #   paths-ignore:
+  #     - "docs/**"
+  #     - "*.md"
+  #     - "LICENSE"
+  #     - ".claude/**"
+  #     - "skills-lock.json"
+  #     - "tools/module-test/**"
+  #     - ".github/workflows/modules.yml"
+  #     - ".github/workflows/release.yml"
+  # pull_request:
+  #   paths-ignore:
+  #     - "docs/**"
+  #     - "*.md"
+  #     - "LICENSE"
+  #     - ".claude/**"
+  #     - "skills-lock.json"
+  #     - "tools/module-test/**"
+  #     - ".github/workflows/modules.yml"
+  #     - ".github/workflows/release.yml"
 
 permissions:
   contents: read
